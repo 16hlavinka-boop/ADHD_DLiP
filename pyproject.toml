@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "adhd-dlip"
+version = "0.1.0"
+description = "A research prototype comparing neural networks and an LLM on ADHD classification from children's pupil responses."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [
+  { name = "Filip Hlavinka" },  { name = "Teodora Iliescu" },  { name = "Mariia Turchina" }]
+dependencies = ["typer"]
+keywords = ["ADHD", "pupillometry", "pupil diameter", "time series", "deep learning", "CNN", "LSTM", "LLM comparison", "medication state", "Machine learning", "Neurobiology", "Statistics and probability"]
+classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+quality = ["pre-commit", "ruff", "mypy"]
+docs = ["zensical", "mkdocstrings[python]"]
+
+[project.scripts]
+"adhd-dlip" = "adhd_dlip.adapters.cli.app:main"
+
+[project.urls]
+"Source Code" = "https://github.com/16hlavinka-boop/ADHD_DLiP"
+Homepage = "https://16hlavinka-boop.github.io/adhd_dlip"
+Documentation = "https://16hlavinka-boop.github.io/adhd_dlip"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+  "B",
+  "E",
+  "F",
+  "I",
+  "SIM",
+  "UP",
+]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.mypy]
+strict = true
+warn_unused_configs = true
+
+[[tool.mypy.overrides]]
+module = [
+  "fastapi.*",
+  "typer.*",
+]
+ignore_missing_imports = true

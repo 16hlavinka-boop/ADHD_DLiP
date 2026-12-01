@@ -1,0 +1,25 @@
+{
+  "@context": [
+    "https://w3id.org/codemeta/3.1",
+    {"schema": "https://schema.org/"}
+  ],
+  "@type": "SoftwareSourceCode",
+  "name": "ADHD_DLiP",
+  "description": "This project investigates whether learned features from pupil-diameter time series can distinguish children with ADHD from controls and how these predictions compare with a hand-engineered-feature baseline and a general-purpose LLM. The proposal specifies a 1D CNN, with an LSTM variant, using the public ADHD Pupil Size Dataset. Balanced accuracy, ROC-AUC, cross-validation, and bootstrap confidence intervals are planned for evaluation. Medication-state classification and an autoencoder trained on control trials are optional extensions. ",
+  "version": "0.1.0",
+  "developmentStatus": "wip",
+  "applicationCategory": "Command-line tool",
+  "applicationSubCategory": ["http://edamontology.org/topic_3474", "http://edamontology.org/topic_3304", "http://edamontology.org/topic_2269"],
+  "schema:featureList": ["http://edamontology.org/operation_3435", "http://edamontology.org/operation_3664", "http://edamontology.org/operation_2990", "http://edamontology.org/operation_2238", "http://edamontology.org/operation_3658"],
+  "programmingLanguage": [{"@type": "ComputerLanguage", "name": "Python", "version": ">=3.12"}],
+  "author": [{"@type": "Person", "name": "Filip Hlavinka", "givenName": "Filip", "familyName": "Hlavinka", "affiliation": {"@type": "Organization", "name": "University of Amsterdam", "@id": "https://ror.org/04dkp9463"}}, {"@type": "Person", "name": "Teodora Iliescu", "givenName": "Teodora", "familyName": "Iliescu", "affiliation": {"@type": "Organization", "name": "University of Amstedam", "@id": "https://ror.org/04dkp9463"}}, {"@type": "Person", "name": "Mariia Turchina", "@id": "https://orcid.org/0000-0002-0852-4752", "givenName": "Mariia", "familyName": "Steeghs-Turchina", "affiliation": {"@type": "Organization", "name": "University of Amsterdam", "@id": "https://ror.org/04dkp9463"}}],
+  "identifier": [{"@type": "PropertyValue", "propertyID": "placeholder", "value": "REPLACE_WITH_PERSISTENT_IDENTIFIER"}],
+  "keywords": ["ADHD", "pupillometry", "pupil diameter", "time series", "deep learning", "CNN", "LSTM", "LLM comparison", "medication state", "Machine learning", "Neurobiology", "Statistics and probability"],
+  "codeRepository": "https://github.com/16hlavinka-boop/ADHD_DLiP",
+  "continuousIntegration": "https://github.com/16hlavinka-boop/ADHD_DLiP/actions",
+  "license": "https://spdx.org/licenses/Apache-2.0.html",
+  "url": "https://16hlavinka-boop.github.io/adhd_dlip",
+  "softwareHelp": {"@type": "CreativeWork", "url": "https://16hlavinka-boop.github.io/adhd_dlip"},
+  "operatingSystem": ["Platform independent"],
+  "referencePublication": [{"@type": "ScholarlyArticle", "@id": "https://doi.org/10.1038/s41598-021-95673-5", "name": "A Robust Machine Learning Based Framework for the Automated Detection of ADHD Using Pupillometric Biomarkers and Time Series Analysis"}, {"@type": "ScholarlyArticle", "@id": "https://doi.org/10.6084/m9.figshare.7218725.v3", "name": "Pupil Size, Eye-tracking and Neuropsychological Dataset from ADHD-diagnosed and control participants performing a cognitive task."}]
+}
