@@ -1,0 +1,22 @@
+name: Set up Python project
+description: Install the selected project manager and all generated dependency groups.
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version-file: pyproject.toml
+    - name: Set up uv
+      uses: astral-sh/setup-uv@v10.0.1
+      with:
+        enable-cache: true
+    - name: Install project dependencies
+      shell: bash
+      run: |
+        if [[ -f uv.lock ]]; then
+          uv sync --locked --all-extras
+        else
+          uv sync --all-extras
+        fi
