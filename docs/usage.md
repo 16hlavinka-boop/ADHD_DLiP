@@ -16,10 +16,6 @@ uv sync
 uv run adhd-dlip process
 ```
 
-## Available functions
-
-See [Functions and operations](functions.md) for supported operations, inputs, outputs, and command examples.
-
 ## Access interfaces
 
 - Command-line tool (Stable)

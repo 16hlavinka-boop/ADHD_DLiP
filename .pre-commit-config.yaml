@@ -16,20 +16,20 @@ repos:
     hooks:
       - id: ruff-check
         name: Ruff lint
-        entry: ruff check
+        entry: uv run ruff check
         language: system
         types_or:
           - python
           - pyi
       - id: ruff-format
         name: Ruff format
-        entry: ruff format --check
+        entry: uv run ruff format --check
         language: system
         types_or:
           - python
           - pyi
       - id: mypy
         name: Mypy
-        entry: mypy src
+        entry: uv run mypy src
         language: system
         pass_filenames: false

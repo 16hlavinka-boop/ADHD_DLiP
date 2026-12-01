@@ -11,7 +11,12 @@ from adhd_dlip.adapters.cli.commands import process
 
 # The Typer app is the command registry. Add new commands by importing their
 # modules and registering them below.
-app = typer.Typer(help="A research prototype comparing neural networks and an LLM on ADHD classification from children's pupil responses.")
+app = typer.Typer(
+    help=(
+        "A research prototype comparing neural networks and an LLM on ADHD "
+        "classification from children's pupil responses."
+    )
+)
 
 
 @app.callback()

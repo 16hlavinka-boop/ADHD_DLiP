@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "A research prototype comparing neural networks and an LLM on ADHD classification from children's pupil responses."
 readme = "README.md"
 requires-python = ">=3.12"
+license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [
   { name = "Filip Hlavinka" },  { name = "Teodora Iliescu" },  { name = "Mariia Turchina" }]

@@ -10,7 +10,10 @@ locations, and keep public files synchronized with that metadata.
 
 ```bash
 uv sync --all-extras
+uv run pre-commit install
 ```
+
+Install the hooks once per clone to run the configured checks before each commit.
 
 ## Local checks
 

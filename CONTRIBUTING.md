@@ -17,7 +17,15 @@ pull request template when one is available.
 ## Development setup
 
 ```bash
-uv sync
+uv sync --all-extras
+uv run pre-commit install
+```
+
+Run the hook installation once per clone. Hooks run automatically before each
+commit. To check the entire repository manually, run:
+
+```bash
+uv run pre-commit run --all-files
 ```
 
 Add a dependency with:
