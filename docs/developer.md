@@ -49,4 +49,5 @@ Update package docstrings to change these descriptions. CLI help and API details
 are generated in the [CLI](cli.md) and [Python API](api.md) references.
 
 See [documentation setup](documentation.md) for previewing docs and
-[CONTRIBUTING.md](../CONTRIBUTING.md) for contribution guidelines.
+[CONTRIBUTING.md](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md)
+for contribution guidelines.
