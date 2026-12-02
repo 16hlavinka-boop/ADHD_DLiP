@@ -24,7 +24,11 @@ classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS In
 [project.optional-dependencies]
 test = ["pytest"]
 quality = ["pre-commit", "ruff", "mypy"]
-docs = ["zensical", "mkdocstrings[python]"]
+docs = [
+    "zensical",
+    "mkdocstrings[python]",
+    "mkdocs-typer2>=0.4.2",
+]
 
 [project.scripts]
 "adhd-dlip" = "adhd_dlip.adapters.cli.app:main"

@@ -27,6 +27,9 @@ toc.permalink = true
 "pymdownx.details" = {}
 # Improve fenced code blocks, especially inside admonitions.
 "pymdownx.superfences" = {}
+# Generate CLI commands, options and defaults directly from the Typer app.
+tables = {}
+"mkdocs_typer2.markdown:makeExtension" = { engine = "native", pretty = true }
 
 # Generate the technical reference from public NumPy-style Python docstrings.
 [project.plugins.mkdocstrings.handlers.python]
