@@ -1,71 +1,52 @@
 # Developer guide
 
-## Architecture
-
-The project metadata describes its public functions, interfaces, quality tools,
-and collaboration policy. Keep implementation code and tests in clearly owned
-locations, and keep public files synchronized with that metadata.
-
-## Development setup
+## Setup
 
 ```bash
 uv sync --all-extras
 uv run pre-commit install
 ```
 
-Install the hooks once per clone to run the configured checks before each commit.
+Install the hooks once per clone.
 
-## Local checks
+## Checks
 
-| Check | Command |
-| --- | --- |
-| Format | `uv run ruff format --check .` |
-| Lint | `uv run ruff check .` |
-| Type check | `uv run mypy src` |
-| Tests | `uv run pytest` |
-
-See `CONTRIBUTING.md` in the repository root for the complete contribution policy.
-
-## Function metadata
-
-The implemented commands, accepted inputs, emitted outputs should stay aligned with README `biotools-function` metadata blocks.
-
-## Interface contracts
-
-Keep public interface descriptions aligned with implementation files, documentation, and stability status.
-
-- Command-line tool (Stable)
-
-## Project architecture
-
-The Python package uses a `src` layout.
-Runtime dependencies point inward: public entry points delegate reusable
-behavior to the service layer.
-
-```text
-public entry points
-    -> adapters/
-    -> services/
+```bash
+uv run ruff format --check .
+uv run ruff check .
+uv run mypy src
+uv run pytest
+uv run zensical build --strict
 ```
 
-Services must not import interface adapters.
+## Architecture
 
-Component paths:
-- `src/adhd_dlip/services/`
-- `src/adhd_dlip/adapters/`
-- `tests/`
+CLI adapters call reusable services. Services must not import adapters.
+Descriptions below come from package docstrings.
 
-### Command-line tool
+::: adhd_dlip.adapters
+    options:
+      members: false
+      show_root_heading: true
+      heading_level: 3
+      show_source: false
 
-See the component paths above.
+::: adhd_dlip.services
+    options:
+      members: false
+      show_root_heading: true
+      heading_level: 3
+      show_source: false
 
-## Automation
+::: adhd_dlip.services.parsing
+    options:
+      members: false
+      show_root_heading: true
+      heading_level: 3
+      show_source: false
 
-- `docs.yml`
-- `metadata.yml`
-- `quality.yml`
-- `tests.yml`
+Update package docstrings to change these descriptions. CLI help and API details
+are generated in the [CLI](cli.md) and [Python API](api.md) references.
 
-## Documentation publishing
-
-The documentation workflow builds on pushes and pull requests, and deploys to GitHub Pages only from the default branch. In repository Settings → Pages, select **GitHub Actions** as the build source before the first deployment.
+See [documentation setup](documentation.md) for previewing docs and
+[CONTRIBUTING.md](../CONTRIBUTING.md) for contribution guidelines.
