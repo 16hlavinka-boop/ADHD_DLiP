@@ -1,7 +1,5 @@
 # Usage
 
-A research prototype comparing neural networks and an LLM on ADHD classification from children's pupil responses.
-
 ## Installation
 
 Install from a source checkout:
@@ -10,22 +8,17 @@ Install from a source checkout:
 uv sync
 ```
 
-## Run the software
+## Available commands
+
+From the repository root, list the available commands and options:
 
 ```bash
-uv run adhd-dlip process
+uv run adhd-dlip --help
 ```
 
-## Access interfaces
+See the [generated CLI reference](cli.md) for
+available commands, arguments and defaults, or the [dataset guide](data.md) for
+a worked example.
 
-- Command-line tool (Stable)
-
-## Platform support
-
-- Platform independent
-
-## Entry points
-
-```bash
-uv run adhd-dlip process "example input"
-```
+For help with a specific command, use `uv run adhd-dlip <command> --help`,
+for example `uv run adhd-dlip data --help`.
