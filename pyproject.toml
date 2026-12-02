@@ -12,7 +12,12 @@ license = "Apache-2.0"
 license-files = ["LICENSE"]
 authors = [
   { name = "Filip Hlavinka" },  { name = "Teodora Iliescu" },  { name = "Mariia Turchina" }]
-dependencies = ["typer"]
+dependencies = [
+    "h5py>=3.16.0",
+    "numpy>=2.5.5",
+    "pyarrow>=26.0.1",
+    "typer",
+]
 keywords = ["ADHD", "pupillometry", "pupil diameter", "time series", "deep learning", "CNN", "LSTM", "LLM comparison", "medication state", "Machine learning", "Neurobiology", "Statistics and probability"]
 classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent"]
 
@@ -55,7 +60,8 @@ warn_unused_configs = true
 
 [[tool.mypy.overrides]]
 module = [
-  "fastapi.*",
+  "h5py.*",
+  "pyarrow.*",
   "typer.*",
 ]
 ignore_missing_imports = true
