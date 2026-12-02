@@ -1,5 +1,1 @@
-"""Service package for ADHD_DLiP.
-
-Service modules contain reusable project logic behind interface-specific entry
-points.
-"""
+"""Reusable project logic, independent of the command-line interface."""

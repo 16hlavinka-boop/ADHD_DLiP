@@ -1,4 +1,4 @@
-"""Download, convert and prepare the pupil dataset."""
+"""Download the pupil dataset, convert MATLAB to Parquet, and export NumPy signals."""
 
 from adhd_dlip.services.parsing.download import DatasetSource, download_dataset
 from adhd_dlip.services.parsing.matlab import convert_dataset
