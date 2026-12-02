@@ -9,7 +9,7 @@ import logging
 
 import typer
 
-from adhd_dlip.adapters.cli.commands import data, process
+from adhd_dlip.adapters.cli.commands import data
 
 # The Typer app is the command registry. Add new commands by importing their
 # modules and registering them below.
@@ -26,7 +26,6 @@ def root() -> None:
     """Run the application's subcommands."""
 
 
-app.command(name="process")(process.command)
 app.command(name="data")(data.command)
 
 
