@@ -41,5 +41,17 @@ trace = X[rows[0]]
 - Split training and test data by `subject_id` to keep each child's trials together.
 - Source processing and NaNs are preserved; model preprocessing is still needed.
 
+## Clean and subsample
+
+```python
+from adhd_dlip.services.preprocessing.missing_values_clean import clean_trials
+
+X_clean, y_clean = clean_trials(X, y, subsample_factor=5)
+# Use subsample_factor=10 for fewer samples per trial.
+```
+
+This removes fully missing trials, interpolates internal gaps up to 500 samples,
+averages samples in groups of the selected size, and standardizes each trial.
+
 See the [CLI reference](cli.md) for source and path options, or the
 [Python API reference](api.md) for individual preparation functions.
