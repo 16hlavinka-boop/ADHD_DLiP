@@ -9,7 +9,7 @@ from adhd_dlip.services.parsing.arrays import export_arrays
 
 
 def test_export_arrays_writes_off_medication_adhd_subset(tmp_path):
-    """The secondary output pairs controls with off-medication ADHD trials."""
+    """The prepared output pairs controls with off-medication ADHD trials."""
     input_path = tmp_path / "input.parquet"
     output_dir = tmp_path / "prepared"
     signals = [[0.0, 0.1], [1.0, 1.1], [2.0, 2.1], [3.0, 3.1]]
@@ -27,17 +27,18 @@ def test_export_arrays_writes_off_medication_adhd_subset(tmp_path):
 
     export_arrays(input_path, output_dir)
 
-    np.testing.assert_array_equal(np.load(output_dir / "X.npy"), signals)
     np.testing.assert_array_equal(
-        np.load(output_dir / "X2.npy"), [signals[0], signals[2], signals[3]]
+        np.load(output_dir / "X.npy"), [signals[0], signals[2], signals[3]]
     )
     trials = pq.read_table(output_dir / "trials.parquet")
-    trials2 = pq.read_table(output_dir / "trials2.parquet")
-    assert trials["signal_row"].to_pylist() == [0, 1, 2, 3]
-    assert trials2["signal_row"].to_pylist() == [0, 1, 2]
-    assert trials2["subject_id"].to_pylist() == [10, 12, 13]
-    assert trials2["adhd_label"].to_pylist() == [1, 0, 1]
-    assert trials2["on_medication"].to_pylist() == [False, None, False]
+    assert trials["signal_row"].to_pylist() == [0, 1, 2]
+    assert trials["subject_id"].to_pylist() == [10, 12, 13]
+    assert trials["adhd_label"].to_pylist() == [1, 0, 1]
+    assert trials["on_medication"].to_pylist() == [False, None, False]
+    assert sorted(path.name for path in output_dir.iterdir()) == [
+        "X.npy",
+        "trials.parquet",
+    ]
 
 
 def test_export_arrays_requires_medication_state(tmp_path):
@@ -58,8 +59,8 @@ def test_export_arrays_requires_medication_state(tmp_path):
         export_arrays(input_path, tmp_path / "prepared")
 
 
-def test_export_arrays_supports_empty_secondary_subset(tmp_path):
-    """A cohort without controls or off-medication ADHD can have empty X2."""
+def test_export_arrays_supports_empty_filtered_subset(tmp_path):
+    """A cohort without controls or off-medication ADHD can have empty output."""
     input_path = tmp_path / "input.parquet"
     output_dir = tmp_path / "prepared"
     pq.write_table(
@@ -76,5 +77,5 @@ def test_export_arrays_supports_empty_secondary_subset(tmp_path):
 
     export_arrays(input_path, output_dir)
 
-    assert np.load(output_dir / "X2.npy").shape == (0, 2)
-    assert pq.read_table(output_dir / "trials2.parquet").num_rows == 0
+    assert np.load(output_dir / "X.npy").shape == (0, 2)
+    assert pq.read_table(output_dir / "trials.parquet").num_rows == 0

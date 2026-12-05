@@ -4,30 +4,30 @@ import pyarrow.parquet as pq
 import pandas as pd
 import matplotlib.pyplot as plt
 # importing the data into python envirnonment
-X2 = np.load("data/prepared/X2.npy", mmap_mode="r")
-trials2 = pq.read_table(
-    "data/prepared/trials2.parquet",
+X = np.load("data/prepared/X.npy", mmap_mode="r")
+trials = pq.read_table(
+    "data/prepared/trials.parquet",
     columns=["signal_row", "subject_id", "adhd_label"],
 )
-rows2 = trials2["signal_row"].to_numpy()
-y2 = trials2["adhd_label"].to_numpy()
-trace2 = X2[rows2[0]]
+rows = trials["signal_row"].to_numpy()
+y = trials["adhd_label"].to_numpy()
+trace = X[rows[0]]
 
 
 
 
 #checking + dealing with missing values
-X2s = np.asarray(X2[rows2])
+Xs = np.asarray(X[rows])
 
 #how are missing values encoded? (NaN, 0, negative values)
-nan_mask  = np.isnan(X2s)
-zero_mask = (X2s == 0)
-neg_mask  = (X2s < 0)
+nan_mask  = np.isnan(Xs)
+zero_mask = (Xs == 0)
+neg_mask  = (Xs < 0)
 print("NaN:", nan_mask.mean(), " zero:", zero_mask.mean(), " negative:", neg_mask.mean())
-print("quantiles of valid values:", np.nanquantile(X2s[~zero_mask], [0, .001, .01, .5, .99, .999, 1]))
+print("quantiles of valid values:", np.nanquantile(Xs[~zero_mask], [0, .001, .01, .5, .99, .999, 1]))
 #missing values are NaN, so we can use np.nanmean and np.nanstd to compute per-trial mean and std
 # per-trial missing fraction
-bad = np.isnan(X2s)
+bad = np.isnan(Xs)
 frac = bad.mean(axis=1)
 
 
@@ -44,7 +44,7 @@ gaps = np.concatenate([run_lengths(b) for b in bad])
 print(pd.Series(gaps).describe(percentiles=[.5, .75, .9, .95, .99]))
 
 # are traces already standardized per trial?
-m, s = np.nanmean(X2s, axis=1), np.nanstd(X2s, axis=1)
+m, s = np.nanmean(Xs, axis=1), np.nanstd(Xs, axis=1)
 print("per-trial mean:", pd.Series(m).describe()[["mean", "std", "min", "max"]].values)
 print("per-trial std: ", pd.Series(s).describe()[["mean", "std", "min", "max"]].values)
 
@@ -75,9 +75,9 @@ plt.tight_layout(); plt.show();plt.savefig("plot.png", dpi=150, bbox_inches="tig
 
 #looking at gaps, blinks or just loss of tracking? (blink-sized gaps are < 500 samples, long gaps are > 500 samples)
 df = pd.DataFrame(
-    {"subject_id": trials2["subject_id"].to_numpy(), "adhd_label": y2}
+    {"subject_id": trials["subject_id"].to_numpy(), "adhd_label": y}
 )
-bad = np.isnan(X2s)                                   # X2s = X2[rows2], rows2 follow trials2 order
+bad = np.isnan(Xs)                                   # Xs = X[rows], rows follow trials order
 df["frac"] = bad.mean(axis=1)
 df["fully_missing"] = df["frac"] == 1
 

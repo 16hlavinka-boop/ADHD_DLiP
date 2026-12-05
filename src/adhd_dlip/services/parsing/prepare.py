@@ -42,23 +42,10 @@ def _converted(
 
 
 def _prepared(directory: Path, source: DatasetSource | None = None) -> Path:
-    """Check that existing signals and their trial metadata align."""
-    if (
-        not (directory / "X2.npy").is_file()
-        or not (directory / "trials2.parquet").is_file()
-    ):
-        raise ValueError(
-            "Prepared data is missing X2.npy or trials2.parquet; re-export the "
-            "processed trials to a new output directory."
-        )
+    """Check that the filtered signals and trial metadata align."""
     signals = np.load(directory / "X.npy", mmap_mode="r", allow_pickle=False)
     metadata = pq.read_table(
         directory / "trials.parquet",
-        columns=["signal_row", "subject_id", "adhd_label", "on_medication"],
-    )
-    signals2 = np.load(directory / "X2.npy", mmap_mode="r", allow_pickle=False)
-    metadata2 = pq.read_table(
-        directory / "trials2.parquet",
         columns=["signal_row", "adhd_label", "on_medication"],
     )
     if (
@@ -70,19 +57,14 @@ def _prepared(directory: Path, source: DatasetSource | None = None) -> Path:
     ):
         raise ValueError("Prepared data has another source; use a new --data-dir.")
     rows = metadata["signal_row"].to_numpy()
-    rows2 = metadata2["signal_row"].to_numpy()
     if (
         signals.ndim != 2
-        or not len(signals)
         or not np.array_equal(np.sort(rows), np.arange(len(signals)))
-        or signals2.ndim != 2
-        or signals2.shape[1] != signals.shape[1]
-        or not np.array_equal(np.sort(rows2), np.arange(len(signals2)))
         or not all(
             label == 0 or (label == 1 and medication is False)
             for label, medication in zip(
-                metadata2["adhd_label"].to_pylist(),
-                metadata2["on_medication"].to_pylist(),
+                metadata["adhd_label"].to_pylist(),
+                metadata["on_medication"].to_pylist(),
                 strict=True,
             )
         )
