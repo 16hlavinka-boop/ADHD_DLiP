@@ -5,9 +5,11 @@ services. Command modules stay small so they are easy to test separately from
 terminal formatting.
 """
 
+import logging
+
 import typer
 
-from adhd_dlip.adapters.cli.commands import process
+from adhd_dlip.adapters.cli.commands import data
 
 # The Typer app is the command registry. Add new commands by importing their
 # modules and registering them below.
@@ -24,9 +26,14 @@ def root() -> None:
     """Run the application's subcommands."""
 
 
-app.command(name="process")(process.command)
+app.command(name="data")(data.command)
 
 
 def main() -> None:
     """Run the command-line application."""
-    app()
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    try:
+        app()
+    except (OSError, ValueError, KeyError) as error:
+        typer.echo(f"Error: {error}", err=True)
+        raise SystemExit(1) from error

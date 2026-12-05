@@ -31,9 +31,16 @@ uv sync
 
 ## Usage
 
+From the repository root, list the available commands and options:
+
 ```bash
-uv run adhd-dlip process
+uv run adhd-dlip --help
 ```
+
+For help with a specific command, add `--help` after its name, for example
+`uv run adhd-dlip data --help`.
+
+See the [usage guide](docs/usage.md) for data preparation and examples.
 
 ## Functions
 

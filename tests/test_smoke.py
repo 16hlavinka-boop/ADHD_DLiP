@@ -1,11 +1,11 @@
-"""Smoke tests for the generated Python package."""
+"""Smoke tests for the package and data CLI."""
 
 from importlib.metadata import PackageNotFoundError, version
 
-import pytest
+from typer.testing import CliRunner
 
-from adhd_dlip import __version__, process_text
-from adhd_dlip.main import main
+from adhd_dlip import __version__
+from adhd_dlip.adapters.cli.app import app
 
 
 def test_package_has_version():
@@ -18,22 +18,11 @@ def test_package_has_version():
     assert __version__ == installed_version
 
 
-def test_main_is_callable():
-    """Ensure the runtime entry point can be imported."""
-    assert callable(main)
+def test_cli_lists_data_command():
+    """Ensure the CLI exposes the data workflow without the scaffold demo."""
+    runner = CliRunner()
+    result = runner.invoke(app, ["--help"])
 
-
-def test_library_api_processes_text():
-    """Ensure reusable service logic is available from the package API."""
-    result = process_text("example")
-
-    assert result.input_text == "example"
-    assert result.output_text == "EXAMPLE"
-
-
-def test_cli_entry_point_imports():
-    """Ensure the selected command-line application imports."""
-    pytest.importorskip("typer")
-    from adhd_dlip.adapters.cli.app import app
-
-    assert callable(app)
+    assert result.exit_code == 0
+    assert "data" in result.stdout
+    assert runner.invoke(app, ["process"]).exit_code == 2

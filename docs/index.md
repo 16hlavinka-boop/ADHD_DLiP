@@ -10,5 +10,6 @@ A research prototype comparing neural networks and an LLM on ADHD classification
 - [Releases](release.md)
 - [Usage](usage.md)
 - [Developer guide](developer.md)
-- [Technical reference](reference.md)
+- [CLI reference](cli.md)
+- [Python API reference](api.md)
 - [Build and view the documentation](documentation.md)
