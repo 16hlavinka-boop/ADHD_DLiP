@@ -1,9 +1,10 @@
-
-import numpy as np
-import pyarrow.parquet as pq
-import pandas as pd
 import matplotlib.pyplot as plt
-# importing the data into python envirnonment
+import numpy as np
+import pandas as pd  # type: ignore[import-untyped]
+import pyarrow.parquet as pq
+import seaborn as sns  # type: ignore[import-untyped]
+from scipy import stats  # type: ignore[import-untyped]
+
 X = np.load("data/prepared/X.npy", mmap_mode="r")
 trials = pq.read_table(
     "data/prepared/trials.parquet",
@@ -13,35 +14,38 @@ rows = trials["signal_row"].to_numpy()
 y = trials["adhd_label"].to_numpy()
 trace = X[rows[0]]
 
-
-
-
-#checking + dealing with missing values
+# checking + dealing with missing values
 Xs = np.asarray(X[rows])
 
-#how are missing values encoded? (NaN, 0, negative values)
-nan_mask  = np.isnan(Xs)
-zero_mask = (Xs == 0)
-neg_mask  = (Xs < 0)
-print("NaN:", nan_mask.mean(), " zero:", zero_mask.mean(), " negative:", neg_mask.mean())
-print("quantiles of valid values:", np.nanquantile(Xs[~zero_mask], [0, .001, .01, .5, .99, .999, 1]))
-#missing values are NaN, so we can use np.nanmean and np.nanstd to compute per-trial mean and std
+# how are missing values encoded? (NaN, 0, negative values)
+nan_mask = np.isnan(Xs)
+zero_mask = Xs == 0
+neg_mask = Xs < 0
+print(
+    "NaN:", nan_mask.mean(), " zero:", zero_mask.mean(), " negative:", neg_mask.mean()
+)
+print(
+    "quantiles of valid values:",
+    np.nanquantile(Xs[~zero_mask], [0, 0.001, 0.01, 0.5, 0.99, 0.999, 1]),
+)
+# Missing values are NaN, so per-trial mean and standard deviation can use
+# nan-aware functions.
 # per-trial missing fraction
 bad = np.isnan(Xs)
 frac = bad.mean(axis=1)
 
 
-def run_lengths(b):
+def run_lengths(b: np.ndarray) -> np.ndarray:
     d = np.diff(np.r_[0, b.astype(int), 0])
     return np.flatnonzero(d == -1) - np.flatnonzero(d == 1)
 
 
-print(pd.Series(frac).describe(percentiles=[.5, .75, .9, .95, .99]))
+print(pd.Series(frac).describe(percentiles=[0.5, 0.75, 0.9, 0.95, 0.99]))
 
-print("fully missing trials:", (frac == 1).sum(), " >50% missing:", (frac > .5).sum())
+print("fully missing trials:", (frac == 1).sum(), " >50% missing:", (frac > 0.5).sum())
 
 gaps = np.concatenate([run_lengths(b) for b in bad])
-print(pd.Series(gaps).describe(percentiles=[.5, .75, .9, .95, .99]))
+print(pd.Series(gaps).describe(percentiles=[0.5, 0.75, 0.9, 0.95, 0.99]))
 
 # are traces already standardized per trial?
 m, s = np.nanmean(Xs, axis=1), np.nanstd(Xs, axis=1)
@@ -49,10 +53,7 @@ print("per-trial mean:", pd.Series(m).describe()[["mean", "std", "min", "max"]].
 print("per-trial std: ", pd.Series(s).describe()[["mean", "std", "min", "max"]].values)
 
 
-
-
-# visualiazations for missing values,gaps and normalization
-
+# visualizations for missing values, gaps and normalization
 
 fig, ax = plt.subplots(1, 3, figsize=(15, 4))
 
@@ -62,66 +63,75 @@ ax[0].set(title="Missing fraction per trial", xlabel="fraction NaN", ylabel="n t
 
 # 2. gap lengths (log-log makes the short/long modes visible)
 ax[1].hist(gaps, bins=np.logspace(0, np.log10(8000), 50))
-ax[1].set(xscale="log", yscale="log", title="Gap lengths",
-          xlabel="gap length (samples)", ylabel="n gaps")
+ax[1].set(
+    xscale="log",
+    yscale="log",
+    title="Gap lengths",
+    xlabel="gap length (samples)",
+    ylabel="n gaps",
+)
 
 # 3. per-trial mean and std (are traces already standardized?)
-ax[2].scatter(m, s, s=3, alpha=.3)
+ax[2].scatter(m, s, s=3, alpha=0.3)
 ax[2].set(title="Per-trial mean vs std", xlabel="mean", ylabel="std")
 
-plt.tight_layout(); plt.show();plt.savefig("plot.png", dpi=150, bbox_inches="tight")
-
-
-
-#looking at gaps, blinks or just loss of tracking? (blink-sized gaps are < 500 samples, long gaps are > 500 samples)
-df = pd.DataFrame(
-    {"subject_id": trials["subject_id"].to_numpy(), "adhd_label": y}
-)
-bad = np.isnan(Xs)                                   # Xs = X[rows], rows follow trials order
+# looking at gaps, blinks, or tracking loss (short gaps are up to 500 samples)
+df = pd.DataFrame({"subject_id": trials["subject_id"].to_numpy(), "adhd_label": y})
+bad = np.isnan(Xs)  # Xs = X[rows], rows follow trials order
 df["frac"] = bad.mean(axis=1)
 df["fully_missing"] = df["frac"] == 1
 
 # sanity check: should be one label per subject
-print(df.groupby("subject_id")["adhd_label"].nunique().max())   # should be 1
+print(df.groupby("subject_id")["adhd_label"].nunique().max())  # should be 1
 
-# split missing samples into blink-sized vs long gaps
-def run_lengths(b):
-    d = np.diff(np.r_[0, b.astype(int), 0])
-    return np.flatnonzero(d == -1) - np.flatnonzero(d == 1)
 
-def gap_stats(b, cut=500):
-    g = run_lengths(b) #  lengths of every NaN run in this trial
-    return pd.Series({"n_gaps": len(g),
-                      "short_samples": g[g <= cut].sum(),     # blink-sized  NaN samples in gaps of 500 ms or less
-                      "long_samples":  g[g > cut].sum()})     # tracking loss / looking away longer than 500ms
+def gap_stats(b: np.ndarray, cut: int = 500) -> pd.Series:
+    """Summarize short and long NaN gaps in a trial."""
+    g = run_lengths(b)
+    return pd.Series(
+        {
+            "n_gaps": len(g),
+            "short_samples": g[g <= cut].sum(),
+            "long_samples": g[g > cut].sum(),
+        }
+    )
+
 
 gs = pd.DataFrame([gap_stats(b) for b in bad], index=df.index)
 df = pd.concat([df, gs], axis=1)
 
-ok = df[~df.fully_missing]                            # exclude fully missing trials
-#blink_frac = fraction of samples in blink-sized gaps, long_frac = fraction of samples in long gaps 
-subj = (ok.groupby("subject_id")
-          .agg(label=("adhd_label", "first"),
-               frac=("frac", "mean"),
-               blink_frac=("short_samples", lambda s: s.mean() / 8000),
-               long_frac=("long_samples",  lambda s: s.mean() / 8000),
-               gaps_per_trial=("n_gaps", "mean"),
-               n_trials=("frac", "size")))
+ok = df[~df.fully_missing]  # exclude fully missing trials
+subj = ok.groupby("subject_id").agg(
+    label=("adhd_label", "first"),
+    frac=("frac", "mean"),
+    blink_frac=("short_samples", lambda s: s.mean() / 8000),
+    long_frac=("long_samples", lambda s: s.mean() / 8000),
+    gaps_per_trial=("n_gaps", "mean"),
+    n_trials=("frac", "size"),
+)
 subj["pct_trials_fully_missing"] = df.groupby("subject_id")["fully_missing"].mean()
 
 print(subj.groupby("label").agg(["mean", "median"]).T)
 
-from scipy import stats
-
-for col in ["frac", "blink_frac", "long_frac", "gaps_per_trial", "pct_trials_fully_missing"]:
-    a = subj.loc[subj.label == 1, col]; b = subj.loc[subj.label == 0, col]
+for col in [
+    "frac",
+    "blink_frac",
+    "long_frac",
+    "gaps_per_trial",
+    "pct_trials_fully_missing",
+]:
+    a = subj.loc[subj.label == 1, col]
+    b = subj.loc[subj.label == 0, col]
     u, p = stats.mannwhitneyu(a, b)
-    auc = u / (len(a) * len(b))                       # P(ADHD subject > control subject)
-    print(f"{col:26s} ADHD {a.median():.3f}  ctrl {b.median():.3f}  p={p:.3f}  AUC={auc:.2f}")
+    auc = u / (len(a) * len(b))  # P(ADHD subject > control subject)
+    print(
+        f"{col:26s} ADHD {a.median():.3f}  ctrl {b.median():.3f}  "
+        f"p={p:.3f}  AUC={auc:.2f}"
+    )
 
-import seaborn as sns
 fig, ax = plt.subplots(1, 3, figsize=(13, 4))
-for a_, col in zip(ax, ["frac", "blink_frac", "long_frac"]):
+for a_, col in zip(ax, ["frac", "blink_frac", "long_frac"], strict=True):
     sns.boxplot(data=subj, x="label", y=col, ax=a_, showfliers=False)
-    sns.stripplot(data=subj, x="label", y=col, ax=a_, color="k", size=3, alpha=.6)
-plt.tight_layout(); plt.show()
+    sns.stripplot(data=subj, x="label", y=col, ax=a_, color="k", size=3, alpha=0.6)
+plt.tight_layout()
+plt.show()
