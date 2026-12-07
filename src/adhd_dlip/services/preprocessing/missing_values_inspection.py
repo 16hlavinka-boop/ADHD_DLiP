@@ -1,137 +1,196 @@
-import matplotlib.pyplot as plt
+"""Inspect missing pupil data and normalization; plotting is optional."""
+
+from dataclasses import dataclass
+from pathlib import Path
+
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import pyarrow.parquet as pq
-import seaborn as sns  # type: ignore[import-untyped]
+from numpy.typing import NDArray
 from scipy import stats  # type: ignore[import-untyped]
 
-X = np.load("data/prepared/X.npy", mmap_mode="r")
-trials = pq.read_table(
-    "data/prepared/trials.parquet",
-    columns=["signal_row", "subject_id", "adhd_label"],
-)
-rows = trials["signal_row"].to_numpy()
-y = trials["adhd_label"].to_numpy()
-trace = X[rows[0]]
 
-# checking + dealing with missing values
-Xs = np.asarray(X[rows])
+@dataclass(frozen=True)
+class InspectionReport:
+    """Summary counts, trial/subject statistics, comparisons and gap lengths."""
 
-# how are missing values encoded? (NaN, 0, negative values)
-nan_mask = np.isnan(Xs)
-zero_mask = Xs == 0
-neg_mask = Xs < 0
-print(
-    "NaN:", nan_mask.mean(), " zero:", zero_mask.mean(), " negative:", neg_mask.mean()
-)
-print(
-    "quantiles of valid values:",
-    np.nanquantile(Xs[~zero_mask], [0, 0.001, 0.01, 0.5, 0.99, 0.999, 1]),
-)
-# Missing values are NaN, so per-trial mean and standard deviation can use
-# nan-aware functions.
-# per-trial missing fraction
-bad = np.isnan(Xs)
-frac = bad.mean(axis=1)
+    summary: dict[str, int | float]
+    trials: pd.DataFrame
+    subjects: pd.DataFrame
+    comparisons: pd.DataFrame
+    gaps: NDArray[np.int64]
 
 
-def run_lengths(b: np.ndarray) -> np.ndarray:
-    d = np.diff(np.r_[0, b.astype(int), 0])
-    return np.flatnonzero(d == -1) - np.flatnonzero(d == 1)
+def _gap_lengths(missing: NDArray[np.bool_]) -> NDArray[np.int64]:
+    edges = np.diff(np.r_[False, missing, False].astype(np.int8))
+    return (np.flatnonzero(edges == -1) - np.flatnonzero(edges == 1)).astype(np.int64)
 
 
-print(pd.Series(frac).describe(percentiles=[0.5, 0.75, 0.9, 0.95, 0.99]))
+def inspect_dataset(
+    input_dir: Path = Path("data/prepared"), *, max_gap: int = 500
+) -> InspectionReport:
+    """Inspect prepared signals without modifying them or creating plots.
 
-print("fully missing trials:", (frac == 1).sum(), " >50% missing:", (frac > 0.5).sum())
+    Follow the metadata's signal_row mapping and read one trace at a time.
+    max_gap separates short and long missing runs, measured in samples.
+    Subject comparisons exclude fully missing trials from average gap metrics.
+    """
+    if max_gap < 0:
+        raise ValueError("max_gap must be non-negative.")
+    signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
+    metadata = pq.read_table(
+        input_dir / "trials.parquet",
+        columns=["signal_row", "subject_id", "adhd_label"],
+    ).to_pandas()
+    if signals.ndim != 2 or not signals.shape[1] or metadata.empty:
+        raise ValueError("Inspection requires non-empty 2D signals and trial metadata.")
+    if signals.dtype.kind not in "fiu" or metadata.isna().any().any():
+        raise ValueError(
+            "Signals must be numeric and trial identifiers cannot be null."
+        )
+    rows = metadata["signal_row"].to_numpy()
+    if (
+        rows.dtype.kind not in "iu"
+        or rows.min() < 0
+        or rows.max() >= len(signals)
+        or len(np.unique(rows)) != len(rows)
+    ):
+        raise ValueError("signal_row must uniquely identify existing signal rows.")
+    if not metadata["adhd_label"].isin([0, 1]).all():
+        raise ValueError("ADHD labels must be 0 (control) or 1 (ADHD).")
+    if (metadata.groupby("subject_id")["adhd_label"].nunique() != 1).any():
+        raise ValueError("Each subject must have one ADHD label.")
 
-gaps = np.concatenate([run_lengths(b) for b in bad])
-print(pd.Series(gaps).describe(percentiles=[0.5, 0.75, 0.9, 0.95, 0.99]))
-
-# are traces already standardized per trial?
-m, s = np.nanmean(Xs, axis=1), np.nanstd(Xs, axis=1)
-print("per-trial mean:", pd.Series(m).describe()[["mean", "std", "min", "max"]].values)
-print("per-trial std: ", pd.Series(s).describe()[["mean", "std", "min", "max"]].values)
-
-
-# visualizations for missing values, gaps and normalization
-
-fig, ax = plt.subplots(1, 3, figsize=(15, 4))
-
-# 1. missing fraction per trial
-ax[0].hist(frac, bins=50)
-ax[0].set(title="Missing fraction per trial", xlabel="fraction NaN", ylabel="n trials")
-
-# 2. gap lengths (log-log makes the short/long modes visible)
-ax[1].hist(gaps, bins=np.logspace(0, np.log10(8000), 50))
-ax[1].set(
-    xscale="log",
-    yscale="log",
-    title="Gap lengths",
-    xlabel="gap length (samples)",
-    ylabel="n gaps",
-)
-
-# 3. per-trial mean and std (are traces already standardized?)
-ax[2].scatter(m, s, s=3, alpha=0.3)
-ax[2].set(title="Per-trial mean vs std", xlabel="mean", ylabel="std")
-
-# looking at gaps, blinks, or tracking loss (short gaps are up to 500 samples)
-df = pd.DataFrame({"subject_id": trials["subject_id"].to_numpy(), "adhd_label": y})
-bad = np.isnan(Xs)  # Xs = X[rows], rows follow trials order
-df["frac"] = bad.mean(axis=1)
-df["fully_missing"] = df["frac"] == 1
-
-# sanity check: should be one label per subject
-print(df.groupby("subject_id")["adhd_label"].nunique().max())  # should be 1
-
-
-def gap_stats(b: np.ndarray, cut: int = 500) -> pd.Series:
-    """Summarize short and long NaN gaps in a trial."""
-    g = run_lengths(b)
-    return pd.Series(
-        {
-            "n_gaps": len(g),
-            "short_samples": g[g <= cut].sum(),
-            "long_samples": g[g > cut].sum(),
-        }
+    records = []
+    all_gaps = []
+    zero_samples = negative_samples = 0
+    n_samples = signals.shape[1]
+    for row in rows:
+        trace = signals[row]
+        if np.isinf(trace).any():
+            raise ValueError("Signals contain infinite values.")
+        missing = np.isnan(trace)
+        gaps = _gap_lengths(missing)
+        valid = trace[~missing]
+        all_gaps.append(gaps)
+        zero_samples += int(np.count_nonzero(trace == 0))
+        negative_samples += int(np.count_nonzero(trace < 0))
+        records.append(
+            {
+                "missing_fraction": float(missing.mean()),
+                "fully_missing": not len(valid),
+                "short_gap_fraction": float(gaps[gaps <= max_gap].sum() / n_samples),
+                "long_gap_fraction": float(gaps[gaps > max_gap].sum() / n_samples),
+                "gaps_per_trial": len(gaps),
+                "mean": float(valid.mean()) if len(valid) else np.nan,
+                "std": float(valid.std()) if len(valid) else np.nan,
+            }
+        )
+    trials = pd.concat([metadata, pd.DataFrame(records)], axis=1)
+    metrics = [
+        "missing_fraction",
+        "short_gap_fraction",
+        "long_gap_fraction",
+        "gaps_per_trial",
+    ]
+    subjects = trials.groupby("subject_id").agg(
+        label=("adhd_label", "first"),
+        n_trials=("signal_row", "size"),
+        fully_missing_fraction=("fully_missing", "mean"),
     )
-
-
-gs = pd.DataFrame([gap_stats(b) for b in bad], index=df.index)
-df = pd.concat([df, gs], axis=1)
-
-ok = df[~df.fully_missing]  # exclude fully missing trials
-subj = ok.groupby("subject_id").agg(
-    label=("adhd_label", "first"),
-    frac=("frac", "mean"),
-    blink_frac=("short_samples", lambda s: s.mean() / 8000),
-    long_frac=("long_samples", lambda s: s.mean() / 8000),
-    gaps_per_trial=("n_gaps", "mean"),
-    n_trials=("frac", "size"),
-)
-subj["pct_trials_fully_missing"] = df.groupby("subject_id")["fully_missing"].mean()
-
-print(subj.groupby("label").agg(["mean", "median"]).T)
-
-for col in [
-    "frac",
-    "blink_frac",
-    "long_frac",
-    "gaps_per_trial",
-    "pct_trials_fully_missing",
-]:
-    a = subj.loc[subj.label == 1, col]
-    b = subj.loc[subj.label == 0, col]
-    u, p = stats.mannwhitneyu(a, b)
-    auc = u / (len(a) * len(b))  # P(ADHD subject > control subject)
-    print(
-        f"{col:26s} ADHD {a.median():.3f}  ctrl {b.median():.3f}  "
-        f"p={p:.3f}  AUC={auc:.2f}"
+    subjects = subjects.join(
+        trials.loc[~trials["fully_missing"]].groupby("subject_id")[metrics].mean()
     )
+    comparisons = []
+    for metric in [*metrics, "fully_missing_fraction"]:
+        adhd = subjects.loc[subjects["label"] == 1, metric].dropna()
+        control = subjects.loc[subjects["label"] == 0, metric].dropna()
+        u, p = (
+            stats.mannwhitneyu(adhd, control)
+            if len(adhd) and len(control)
+            else (np.nan, np.nan)
+        )
+        comparisons.append(
+            {
+                "metric": metric,
+                "adhd_median": adhd.median() if len(adhd) else np.nan,
+                "control_median": control.median() if len(control) else np.nan,
+                "p_value": p,
+                "auc": (
+                    u / (len(adhd) * len(control))
+                    if len(adhd) and len(control)
+                    else np.nan
+                ),
+            }
+        )
+    gaps = np.concatenate(all_gaps)
+    summary = {
+        "trials": len(trials),
+        "subjects": len(subjects),
+        "samples_per_trial": n_samples,
+        "fully_missing_trials": int(trials["fully_missing"].sum()),
+        "missing_fraction": float(trials["missing_fraction"].mean()),
+        "zero_fraction": zero_samples / (len(trials) * n_samples),
+        "negative_fraction": negative_samples / (len(trials) * n_samples),
+        "median_gap_samples": float(np.median(gaps)) if len(gaps) else 0.0,
+    }
+    return InspectionReport(summary, trials, subjects, pd.DataFrame(comparisons), gaps)
 
-fig, ax = plt.subplots(1, 3, figsize=(13, 4))
-for a_, col in zip(ax, ["frac", "blink_frac", "long_frac"], strict=True):
-    sns.boxplot(data=subj, x="label", y=col, ax=a_, showfliers=False)
-    sns.stripplot(data=subj, x="label", y=col, ax=a_, color="k", size=3, alpha=0.6)
-plt.tight_layout()
-plt.show()
+
+def plot_inspection(report: InspectionReport, output_dir: Path) -> tuple[Path, Path]:
+    """Save quality and group-comparison plots without opening GUI windows."""
+    from matplotlib.figure import Figure
+
+    output_dir.mkdir(parents=True, exist_ok=True)
+    quality = Figure(figsize=(15, 4), layout="constrained")
+    axes = quality.subplots(1, 3)
+    axes[0].hist(report.trials["missing_fraction"], bins=50)
+    axes[0].set(
+        title="Missing fraction per trial", xlabel="Fraction NaN", ylabel="Trials"
+    )
+    if len(report.gaps):
+        axes[1].hist(
+            report.gaps,
+            bins=np.geomspace(1, max(report.summary["samples_per_trial"], 2), 50),
+        )
+        axes[1].set(xscale="log", yscale="log")
+    else:
+        axes[1].text(
+            0.5, 0.5, "No missing gaps", ha="center", transform=axes[1].transAxes
+        )
+    axes[1].set(title="Gap lengths", xlabel="Samples", ylabel="Gaps")
+    axes[2].scatter(report.trials["mean"], report.trials["std"], s=3, alpha=0.3)
+    axes[2].set(title="Trial normalization", xlabel="Mean", ylabel="Standard deviation")
+    quality_path = output_dir / "quality.png"
+    quality.savefig(quality_path)
+
+    groups = Figure(figsize=(13, 4), layout="constrained")
+    axes = groups.subplots(1, 3)
+    for axis, metric in zip(
+        axes,
+        ["missing_fraction", "short_gap_fraction", "long_gap_fraction"],
+        strict=True,
+    ):
+        cohorts = [
+            report.subjects.loc[report.subjects["label"] == label, metric]
+            .dropna()
+            .to_numpy()
+            for label in (0, 1)
+        ]
+        if any(len(values) for values in cohorts):
+            axis.boxplot(
+                cohorts,
+                tick_labels=["Control", "ADHD"],
+                showfliers=False,
+                orientation="vertical",
+            )
+            for position, values in enumerate(cohorts, start=1):
+                axis.scatter(np.full(len(values), position), values, s=12, alpha=0.6)
+        else:
+            axis.text(
+                0.5, 0.5, "No valid trials", ha="center", transform=axis.transAxes
+            )
+        axis.set(title=metric.replace("_", " "), xlabel="Group")
+    groups_path = output_dir / "groups.png"
+    groups.savefig(groups_path)
+    return quality_path, groups_path
