@@ -1,6 +1,10 @@
 """Clean pupil trials while keeping their labels aligned."""
 
+from pathlib import Path
+
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 from scipy.interpolate import CubicSpline  # type: ignore[import-untyped]
 
 
@@ -86,3 +90,53 @@ def clean_trials(
     X = interpolate_short_gaps(X, max_gap=max_gap)
     X = subsample_trials(X, factor=subsample_factor)
     return standardize_trials(X), y
+
+
+def clean_dataset(
+    input_dir: Path = Path("data/prepared"),
+    output_dir: Path = Path("data/cleaned"),
+    *,
+    subsample_factor: int = 5,
+    max_gap: int = 500,
+) -> Path:
+    """Save cleaned signals and matching trial metadata in a new directory.
+
+    Follow signal_row when loading trials, drop fully missing trials, and reset
+    signal_row for the cleaned arrays. Long and edge gaps can remain NaN.
+    """
+    if output_dir.exists():
+        raise FileExistsError(f"Choose a new output directory; {output_dir} exists.")
+    signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
+    trials = pq.read_table(input_dir / "trials.parquet")
+    if signals.ndim != 2 or not signals.shape[1] or not trials.num_rows:
+        raise ValueError("Cleaning requires non-empty 2D signals and trial metadata.")
+    if not {"signal_row", "subject_id", "adhd_label"} <= set(trials.column_names):
+        raise ValueError("Trial metadata requires signal_row, subject_id, adhd_label.")
+    rows = trials["signal_row"].to_numpy()
+    if (
+        rows.dtype.kind not in "iu"
+        or rows.min() < 0
+        or rows.max() >= len(signals)
+        or len(np.unique(rows)) != len(rows)
+    ):
+        raise ValueError("signal_row must uniquely identify existing signal rows.")
+
+    # Carry metadata indices through cleaning so all trial details stay aligned.
+    cleaned, kept = clean_trials(
+        signals[rows],
+        np.arange(trials.num_rows),
+        subsample_factor=subsample_factor,
+        max_gap=max_gap,
+    )
+    if not len(cleaned):
+        raise ValueError("No trials remain after removing fully missing signals.")
+    trials = trials.take(pa.array(kept))
+    trials = trials.set_column(
+        trials.schema.get_field_index("signal_row"),
+        "signal_row",
+        pa.array(np.arange(len(cleaned), dtype=np.int64)),
+    )
+    output_dir.mkdir(parents=True)
+    np.save(output_dir / "X.npy", cleaned, allow_pickle=False)
+    pq.write_table(trials, output_dir / "trials.parquet", compression="zstd")
+    return output_dir
