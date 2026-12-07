@@ -24,7 +24,7 @@ The reference study classified ADHD using engineered pupillometric features. Thi
 
 ## Functions and operations
 
-- [Standardisation and normalisation](http://edamontology.org/operation_3435) - Planned: standardise pupil-diameter time series, including z-score normalisation, to prepare comparable traces for model training and the LLM comparison.
+- [Standardisation and normalisation](http://edamontology.org/operation_3435) - Standardise each pupil-diameter trial using z-score normalisation after missing-value cleaning and sample averaging.
 - [Statistical modelling](http://edamontology.org/operation_3664) - Planned: fit and compare 1D CNN and LSTM classification models using pupil responses. An autoencoder trained on control trials is an optional extension for comparing reconstruction errors.
 - [Classification](http://edamontology.org/operation_2990) - Planned primary task: assign participant pupil responses to ADHD or control using trained neural networks and compare their predictions with an LLM given averaged, downsampled traces or plots. On-medication versus off-medication classification is an optional extension.
 - [Statistical calculation](http://edamontology.org/operation_2238), [Statistical inference](http://edamontology.org/operation_3658) - Planned: compare predictive performance using balanced accuracy and ROC-AUC, with cross-validation and bootstrap confidence intervals to quantify uncertainty.

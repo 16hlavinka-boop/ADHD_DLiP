@@ -42,10 +42,11 @@ def _converted(
 
 
 def _prepared(directory: Path, source: DatasetSource | None = None) -> Path:
-    """Check that existing signals and their trial metadata align."""
+    """Check that the filtered signals and trial metadata align."""
     signals = np.load(directory / "X.npy", mmap_mode="r", allow_pickle=False)
     metadata = pq.read_table(
-        directory / "trials.parquet", columns=["signal_row", "subject_id", "adhd_label"]
+        directory / "trials.parquet",
+        columns=["signal_row", "adhd_label", "on_medication"],
     )
     if (
         source is not None
@@ -58,8 +59,15 @@ def _prepared(directory: Path, source: DatasetSource | None = None) -> Path:
     rows = metadata["signal_row"].to_numpy()
     if (
         signals.ndim != 2
-        or not len(signals)
         or not np.array_equal(np.sort(rows), np.arange(len(signals)))
+        or not all(
+            label == 0 or (label == 1 and medication is False)
+            for label, medication in zip(
+                metadata["adhd_label"].to_pylist(),
+                metadata["on_medication"].to_pylist(),
+                strict=True,
+            )
+        )
     ):
         raise ValueError(f"Signals and trial metadata do not align in {directory}.")
     logger.info("Using prepared dataset: %s", directory)

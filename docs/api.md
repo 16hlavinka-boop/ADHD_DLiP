@@ -11,3 +11,7 @@ For terminal commands and their options, see the [CLI reference](cli.md).
 ## Data parsing
 
 ::: adhd_dlip.services.parsing
+
+## Preprocessing
+
+::: adhd_dlip.services.preprocessing

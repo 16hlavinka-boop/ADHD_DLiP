@@ -14,8 +14,8 @@ and licensed CC BY 4.0.
 
 | File | Contents |
 | --- | --- |
-| `data/prepared/X.npy` | Pupil traces: 10,720 trials × 8,000 samples. |
-| `data/prepared/trials.parquet` | Trial details, labels, subject IDs and `signal_row`, which maps each trial to a row in `X.npy`. |
+| `data/prepared/X.npy` | Pupil traces for controls and ADHD participants off medication. |
+| `data/prepared/trials.parquet` | Matching trial details; `signal_row` maps each trial to a row in `X.npy`. |
 
 The original MATLAB file stays in `data/raw/`; intermediate Parquet files stay
 in `data/processed/`.
@@ -29,16 +29,45 @@ import pyarrow.parquet as pq
 X = np.load("data/prepared/X.npy", mmap_mode="r")
 trials = pq.read_table(
     "data/prepared/trials.parquet",
-    columns=["signal_row", "subject_id", "adhd_label"],
+    columns=["signal_row", "subject_id", "adhd_label", "on_medication"],
 )
 rows = trials["signal_row"].to_numpy()
 y = trials["adhd_label"].to_numpy()
 trace = X[rows[0]]
 ```
 
-- Labels: `0` = control, `1` = ADHD (both medication states).
+- Labels: `0` = control, `1` = ADHD off medication.
+- `X`/`y` contain controls (`y=0`) and ADHD trials off medication (`y=1`).
 - Split training and test data by `subject_id` to keep each child's trials together.
 - Source processing and NaNs are preserved; model preprocessing is still needed.
+
+## Inspect
+
+```bash
+uv run adhd-dlip inspect
+```
+
+Prints a summary and shows both static Plotly plots on one browser page, styled with
+[plotstyles](https://github.com/thatmariia/plot-styles). Use `--no-show` for text
+only, or `--output-dir data/inspection` to save PNG files.
+Add `--show` to open saved plots too. Inspects `data/cleaned/` when present,
+otherwise `data/prepared/`, and prints the chosen path. Use `--input-dir` to
+select a dataset explicitly. The short-gap threshold follows saved cleaning
+settings, adjusted for subsampling; `--max-gap` overrides it in current samples.
+Plot rendering requires Chrome or Chromium.
+
+## Clean and subsample
+
+```bash
+uv run adhd-dlip clean
+```
+
+This removes fully missing trials, interpolates internal gaps up to 500 input samples,
+averages every five samples, and standardizes each trial. Saves `X.npy` and
+aligned `trials.parquet` in `data/cleaned/`; long and edge gaps may remain NaN.
+Timestamps are averaged over the same blocks as the signals. Cleaning settings
+are stored under `adhd_dlip.preprocessing` in the Parquet schema metadata.
+Use `uv run adhd-dlip clean --help` for paths and preprocessing options.
 
 See the [CLI reference](cli.md) for source and path options, or the
 [Python API reference](api.md) for individual preparation functions.

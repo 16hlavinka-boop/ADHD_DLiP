@@ -9,7 +9,7 @@ import logging
 
 import typer
 
-from adhd_dlip.adapters.cli.commands import data
+from adhd_dlip.adapters.cli.commands import clean, data, inspect
 
 # The Typer app is the command registry. Add new commands by importing their
 # modules and registering them below.
@@ -27,11 +27,15 @@ def root() -> None:
 
 
 app.command(name="data")(data.command)
+app.command(name="inspect")(inspect.command)
+app.command(name="clean")(clean.command)
 
 
 def main() -> None:
     """Run the command-line application."""
     logging.basicConfig(level=logging.INFO, format="%(message)s")
+    for name in ("kaleido", "choreographer"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     try:
         app()
     except (OSError, ValueError, KeyError) as error:

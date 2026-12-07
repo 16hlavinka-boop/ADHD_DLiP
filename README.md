@@ -52,7 +52,7 @@ See the [usage guide](docs/usage.md) for data preparation and examples.
 operation:
 - term: "Standardisation and normalisation"
   uri: "http://edamontology.org/operation_3435"
-note: "Planned: standardise pupil-diameter time series, including z-score normalisation, to prepare comparable traces for model training and the LLM comparison."
+note: "Standardise each pupil-diameter trial using z-score normalisation after missing-value cleaning and sample averaging."
 ```
 
 </details>
