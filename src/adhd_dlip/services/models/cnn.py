@@ -1,6 +1,6 @@
+"""Build a baseline CNN, or run its training steps explicitly as a module."""
+
 import keras
-import numpy as np
-import pandas as pd
 from keras import layers
 from sklearn.metrics import (
     accuracy_score,
@@ -11,60 +11,8 @@ from sklearn.metrics import (
 )
 
 from adhd_dlip.services.models.config import CNNConfig
+from adhd_dlip.services.models.data import load_cnn_data
 from adhd_dlip.services.models.split import split_data
-
-# Preprocessed and cleaned pupil measurements
-X = np.load("data/cleaned/X.npy")
-
-# Preprocessed and cleaned labels and participant information
-trials = pd.read_parquet("data/cleaned/trials.parquet")
-
-# Inspect the data
-print("X shape:", X.shape)
-print("Trials shape:", trials.shape)
-print("Columns:", trials.columns.tolist())
-print(trials.head())
-
-# Check for missing values
-print("Missing values:", np.isnan(X).sum())
-
-# Align pupil measurements with trial metadata
-X = X[trials["signal_row"].to_numpy()]
-
-# Extract labels and participant IDs
-y = trials["adhd_label"].to_numpy()
-groups = trials["subject_id"].to_numpy()
-
-# Inspect participants and classes
-print("Number of participants:", len(np.unique(groups)))
-print("Class distribution:")
-print(trials["adhd_label"].value_counts())
-
-# Inspect missing values
-print("Percentage missing:", np.isnan(X).mean() * 100)
-
-print("Trials containing missing values:", np.isnan(X).any(axis=1).sum())
-
-print("Trials without missing values:", (~np.isnan(X).any(axis=1)).sum())
-
-# Inspect medication status
-print("Medication status:")
-print(trials["on_medication"].value_counts(dropna=False))
-
-# Temporary imputation for CNN baseline: NA's tbd
-# Replace remaining missing values with zero
-X = np.nan_to_num(X, nan=0.0)
-
-# Convert measurements to 32-bit floating-point precision
-# for memory-efficient neural network training
-X = X.astype(np.float32)
-
-# Add the channel dimension required by Keras Conv1D
-# Shape: (n_trials, n_timepoints, n_channels)
-# (7252, 1600) -> (7252, 1600, 1)
-X = X[..., np.newaxis]
-
-print("CNN input shape:", X.shape)
 
 
 def build_cnn(config: CNNConfig):
@@ -107,6 +55,7 @@ def build_cnn(config: CNNConfig):
 
 
 if __name__ == "__main__":
+    X, y, groups = load_cnn_data()
     config = CNNConfig()
     keras.utils.set_random_seed(config.random_state)
 
