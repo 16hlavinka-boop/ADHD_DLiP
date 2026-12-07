@@ -25,10 +25,12 @@ build/
 site/
 docs/build/
 
-# Downloaded research data and interrupted downloads
+# Downloaded and generated research data
 /data/raw/
 /data/processed/
 /data/prepared/
+/data/cleaned/
+/data/inspection/
 
 # RSM source
 *_rsm.json
