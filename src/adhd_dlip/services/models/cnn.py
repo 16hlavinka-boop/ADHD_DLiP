@@ -1,4 +1,7 @@
-"""Build a baseline CNN, or run its training steps explicitly as a module."""
+"""Build, train, and evaluate a baseline CNN on cleaned pupil data."""
+
+import logging
+from pathlib import Path
 
 import keras
 from keras import layers
@@ -13,6 +16,8 @@ from sklearn.metrics import (
 from adhd_dlip.services.models.config import CNNConfig
 from adhd_dlip.services.models.data import load_cnn_data
 from adhd_dlip.services.models.split import split_data
+
+logger = logging.getLogger(__name__)
 
 
 def build_cnn(config: CNNConfig) -> keras.Sequential:
@@ -54,9 +59,12 @@ def build_cnn(config: CNNConfig) -> keras.Sequential:
     return model
 
 
-if __name__ == "__main__":
-    X, y, groups = load_cnn_data()
-    config = CNNConfig()
+def train_cnn(
+    input_dir: Path = Path("data/cleaned"), *, config: CNNConfig | None = None
+) -> keras.Sequential:
+    """Train with participant-separated validation and log test-set metrics."""
+    X, y, groups = load_cnn_data(input_dir)
+    config = config or CNNConfig()
     keras.utils.set_random_seed(config.random_state)
 
     # Split the dataset
@@ -73,33 +81,32 @@ if __name__ == "__main__":
     )
 
     # Train the model
-    history = model.fit(
+    model.fit(
         X_train,
         y_train,
         validation_data=(X_val, y_val),
         epochs=config.epochs,
         batch_size=config.batch_size,
         callbacks=[early_stopping],
+        verbose=2,
     )
 
     # Predict ADHD probabilities on the test set
-    y_prob = model.predict(X_test).ravel()
+    y_prob = model.predict(X_test, verbose=0).ravel()
 
     # Convert probabilities into binary predictions
     y_pred = (y_prob >= 0.5).astype(int)
 
     # Evaluate model performance
-    print("\n--- TEST RESULTS ---")
-    print("Accuracy:", accuracy_score(y_test, y_pred))
-    print("Balanced accuracy:", balanced_accuracy_score(y_test, y_pred))
-    print("ROC-AUC:", roc_auc_score(y_test, y_prob))
-
-    print("Confusion matrix:")
-    print(confusion_matrix(y_test, y_pred))
-
-    print("Classification report:")
-    print(
+    logger.info("Test results")
+    logger.info("Accuracy: %.4f", accuracy_score(y_test, y_pred))
+    logger.info("Balanced accuracy: %.4f", balanced_accuracy_score(y_test, y_pred))
+    logger.info("ROC-AUC: %.4f", roc_auc_score(y_test, y_prob))
+    logger.info("Confusion matrix:\n%s", confusion_matrix(y_test, y_pred))
+    logger.info(
+        "Classification report:\n%s",
         classification_report(
             y_test, y_pred, target_names=["Control", "ADHD"], zero_division=0
-        )
+        ),
     )
+    return model
