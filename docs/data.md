@@ -71,3 +71,14 @@ Use `uv run adhd-dlip clean --help` for paths and preprocessing options.
 
 See the [CLI reference](cli.md) for source and path options, or the
 [Python API reference](api.md) for individual preparation functions.
+
+## Train CNN
+
+Train and evaluate the CNN on `data/cleaned/`:
+
+```bash
+uv run adhd-dlip train
+```
+
+Use `uv run adhd-dlip train --help` for input and training options.
+For loading inputs in Python, see the [API reference](api.md#model-inputs).
