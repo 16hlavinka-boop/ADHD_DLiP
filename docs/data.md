@@ -50,7 +50,10 @@ uv run adhd-dlip inspect
 Prints a summary and shows both static Plotly plots on one browser page, styled with
 [plotstyles](https://github.com/thatmariia/plot-styles). Use `--no-show` for text
 only, or `--output-dir data/inspection` to save PNG files.
-Add `--show` to open saved plots too. Use `--input-dir` for another dataset.
+Add `--show` to open saved plots too. Inspects `data/cleaned/` when present,
+otherwise `data/prepared/`, and prints the chosen path. Use `--input-dir` to
+select a dataset explicitly. The short-gap threshold follows saved cleaning
+settings, adjusted for subsampling; `--max-gap` overrides it in current samples.
 Plot rendering requires Chrome or Chromium.
 
 ## Clean and subsample
@@ -59,9 +62,11 @@ Plot rendering requires Chrome or Chromium.
 uv run adhd-dlip clean
 ```
 
-This removes fully missing trials, interpolates internal gaps up to 500 samples,
+This removes fully missing trials, interpolates internal gaps up to 500 input samples,
 averages every five samples, and standardizes each trial. Saves `X.npy` and
 aligned `trials.parquet` in `data/cleaned/`; long and edge gaps may remain NaN.
+Timestamps are averaged over the same blocks as the signals. Cleaning settings
+are stored under `adhd_dlip.preprocessing` in the Parquet schema metadata.
 Use `uv run adhd-dlip clean --help` for paths and preprocessing options.
 
 See the [CLI reference](cli.md) for source and path options, or the
