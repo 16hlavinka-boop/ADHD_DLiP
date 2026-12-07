@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -33,21 +34,29 @@ def _gap_lengths(missing: NDArray[np.bool_]) -> NDArray[np.int64]:
 
 
 def inspect_dataset(
-    input_dir: Path = Path("data/prepared"), *, max_gap: int = 500
+    input_dir: Path = Path("data/prepared"), *, max_gap: float | None = None
 ) -> InspectionReport:
     """Inspect prepared signals without modifying them or creating plots.
 
     Follow the metadata's signal_row mapping and read one trace at a time.
-    max_gap separates short and long missing runs, measured in samples.
+    max_gap separates short and long missing runs, measured in current samples.
+    By default, use the saved cleaning threshold divided by its subsample factor,
+    or 500 samples for prepared data.
     Subject comparisons exclude fully missing trials from average gap metrics.
     """
-    if max_gap < 0:
-        raise ValueError("max_gap must be non-negative.")
     signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
-    metadata = pq.read_table(
+    table = pq.read_table(
         input_dir / "trials.parquet",
         columns=["signal_row", "subject_id", "adhd_label"],
-    ).to_pandas()
+    )
+    if max_gap is None:
+        settings = json.loads(
+            (table.schema.metadata or {}).get(b"adhd_dlip.preprocessing", b"{}")
+        )
+        max_gap = settings.get("max_gap", 500) / settings.get("subsample_factor", 1)
+    if not np.isfinite(max_gap) or max_gap < 0:
+        raise ValueError("max_gap must be finite and non-negative.")
+    metadata = table.to_pandas()
     if signals.ndim != 2 or not signals.shape[1] or metadata.empty:
         raise ValueError("Inspection requires non-empty 2D signals and trial metadata.")
     if signals.dtype.kind not in "fiu" or metadata.isna().any().any():
@@ -134,6 +143,7 @@ def inspect_dataset(
         "trials": len(trials),
         "subjects": len(subjects),
         "samples_per_trial": n_samples,
+        "max_gap_samples": max_gap,
         "fully_missing_trials": int(trials["fully_missing"].sum()),
         "missing_fraction": float(trials["missing_fraction"].mean()),
         "zero_fraction": zero_samples / (len(trials) * n_samples),
