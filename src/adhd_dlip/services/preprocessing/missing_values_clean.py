@@ -1,9 +1,11 @@
 """Clean pupil trials while keeping their labels aligned."""
 
+import json
 from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from scipy.interpolate import CubicSpline  # type: ignore[import-untyped]
 
@@ -102,7 +104,9 @@ def clean_dataset(
     """Save cleaned signals and matching trial metadata in a new directory.
 
     Follow signal_row when loading trials, drop fully missing trials, and reset
-    signal_row for the cleaned arrays. Long and edge gaps can remain NaN.
+    signal_row for the cleaned arrays. Average time_ms over the same sample
+    blocks, when present. Record cleaning settings in Parquet schema metadata;
+    max_gap is measured in input samples. Long and edge gaps can remain NaN.
     """
     if output_dir.exists():
         raise FileExistsError(f"Choose a new output directory; {output_dir} exists.")
@@ -135,6 +139,39 @@ def clean_dataset(
         trials.schema.get_field_index("signal_row"),
         "signal_row",
         pa.array(np.arange(len(cleaned), dtype=np.int64)),
+    )
+    if "time_ms" in trials.column_names:
+        timestamps = trials["time_ms"].combine_chunks()
+        if timestamps.null_count or not np.all(
+            pc.list_value_length(timestamps).to_numpy() == signals.shape[1]
+        ):
+            raise ValueError("time_ms must contain one timestamp per input sample.")
+        times = timestamps.flatten().to_numpy().reshape(len(cleaned), signals.shape[1])
+        times = subsample_trials(times, factor=subsample_factor)
+        trials = trials.set_column(
+            trials.schema.get_field_index("time_ms"),
+            "time_ms",
+            pa.FixedSizeListArray.from_arrays(
+                pa.array(times.ravel()), cleaned.shape[1]
+            ).cast(pa.list_(pa.float64())),
+        )
+    settings = {
+        "input_dir": str(input_dir.resolve()),
+        "input_samples_per_trial": signals.shape[1],
+        "output_samples_per_trial": cleaned.shape[1],
+        "drop_fully_missing_trials": True,
+        "max_gap": max_gap,
+        "max_gap_unit": "input_samples",
+        "interpolation": "cubic_spline",
+        "subsample_factor": subsample_factor,
+        "subsampling": "mean",
+        "standardization": "per_trial_z_score",
+    }
+    trials = trials.replace_schema_metadata(
+        {
+            **(trials.schema.metadata or {}),
+            b"adhd_dlip.preprocessing": json.dumps(settings).encode(),
+        }
     )
     output_dir.mkdir(parents=True)
     np.save(output_dir / "X.npy", cleaned, allow_pickle=False)
