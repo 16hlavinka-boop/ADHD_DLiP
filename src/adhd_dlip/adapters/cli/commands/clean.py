@@ -21,7 +21,7 @@ def command(
         int, typer.Option(min=1, help="Number of consecutive samples to average.")
     ] = 5,
     max_gap: Annotated[
-        int, typer.Option(min=0, help="Maximum internal gap to fill, in samples.")
+        int, typer.Option(min=0, help="Maximum internal gap to fill, in input samples.")
     ] = 500,
 ) -> None:
     """Remove empty trials, fill short gaps, subsample, and standardize signals."""

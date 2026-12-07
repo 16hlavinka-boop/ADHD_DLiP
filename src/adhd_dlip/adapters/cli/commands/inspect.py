@@ -16,17 +16,27 @@ from adhd_dlip.services.preprocessing.missing_values_inspection import (
 
 def command(
     input_dir: Annotated[
-        Path,
-        typer.Option(exists=True, file_okay=False, help="Prepared dataset directory."),
-    ] = Path("data/prepared"),
+        Path | None,
+        typer.Option(
+            exists=True,
+            file_okay=False,
+            help=(
+                "Dataset directory; defaults to data/cleaned if present, "
+                "else data/prepared."
+            ),
+        ),
+    ] = None,
     output_dir: Annotated[
         Path | None,
         typer.Option(help="Save quality.png and groups.png here."),
     ] = None,
     max_gap: Annotated[
-        int,
-        typer.Option(min=0, help="Maximum short-gap length in samples."),
-    ] = 500,
+        float | None,
+        typer.Option(
+            min=0,
+            help="Short-gap limit in current samples; defaults from cleaning or 500.",
+        ),
+    ] = None,
     show: Annotated[
         bool | None,
         typer.Option(
@@ -36,14 +46,19 @@ def command(
     ] = None,
 ) -> None:
     """Inspect missing values and normalization with styled Plotly plots."""
+    if input_dir is None:
+        cleaned = Path("data/cleaned")
+        input_dir = cleaned if cleaned.is_dir() else Path("data/prepared")
     report = inspect_dataset(input_dir, max_gap=max_gap)
     summary = report.summary
+    typer.echo(f"Dataset: {input_dir}")
     typer.echo(f"Trials: {summary['trials']} | Subjects: {summary['subjects']}")
     typer.echo(f"Samples per trial: {summary['samples_per_trial']}")
     typer.echo(f"Fully missing trials: {summary['fully_missing_trials']}")
     for metric in ("missing_fraction", "zero_fraction", "negative_fraction"):
         typer.echo(f"{metric.replace('_', ' ').capitalize()}: {summary[metric]:.2%}")
     typer.echo(f"Median gap length: {summary['median_gap_samples']:g} samples")
+    typer.echo(f"Short-gap threshold: {summary['max_gap_samples']:g} samples")
     typer.echo("\nTrial normalization (ignoring missing samples):")
     normalization = (
         report.trials[["mean", "std"]].describe().loc[["mean", "std", "min", "max"]]
