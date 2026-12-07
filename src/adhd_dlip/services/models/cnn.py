@@ -15,7 +15,7 @@ from adhd_dlip.services.models.data import load_cnn_data
 from adhd_dlip.services.models.split import split_data
 
 
-def build_cnn(config: CNNConfig):
+def build_cnn(config: CNNConfig) -> keras.Sequential:
 
     model = keras.Sequential()
 

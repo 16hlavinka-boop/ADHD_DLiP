@@ -79,8 +79,10 @@ warn_unused_configs = true
 [[tool.mypy.overrides]]
 module = [
   "h5py.*",
+  "keras.*",
   "pyarrow.*",
   "plotly.*",
+  "sklearn.*",
   "typer.*",
 ]
 ignore_missing_imports = true

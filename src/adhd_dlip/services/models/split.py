@@ -1,9 +1,22 @@
 import numpy as np
+from numpy.typing import NDArray
 from sklearn.model_selection import train_test_split
 
 
-def split_data(X, y, groups, random_state=42):
-
+def split_data(
+    X: NDArray[np.float32],
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    random_state: int = 42,
+) -> tuple[
+    NDArray[np.float32],
+    NDArray[np.int64],
+    NDArray[np.float32],
+    NDArray[np.int64],
+    NDArray[np.float32],
+    NDArray[np.int64],
+]:
+    """Return training, validation, and test inputs/labels split by participant."""
     # Identify unique participants and their labels
     subjects, indices = np.unique(groups, return_index=True)
     subject_labels = y[indices]
