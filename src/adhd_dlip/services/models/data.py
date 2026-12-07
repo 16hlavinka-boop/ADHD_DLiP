@@ -14,7 +14,8 @@ def load_cnn_data(
 
     Follow signal_row to align signals with trial metadata. For this baseline,
     replace remaining NaNs with zero, convert signals to float32, and add the
-    channel axis: (trials, samples, 1). Leave the source files unchanged.
+    channel axis: (trials, samples, 1). Require binary labels, integer subject
+    IDs that fit int64, and one label per subject. Leave source files unchanged.
     """
     signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
     trials = pq.read_table(
@@ -32,7 +33,21 @@ def load_cnn_data(
     ):
         raise ValueError("signal_row must uniquely identify existing signal rows.")
 
+    labels = trials["adhd_label"].to_numpy()
+    if labels.dtype.kind not in "biuf" or not np.isin(labels, [0, 1]).all():
+        raise ValueError("ADHD labels must be 0 (control) or 1 (ADHD), without nulls.")
+    subject_ids = trials["subject_id"].to_numpy()
+    if (
+        subject_ids.dtype.kind not in "iu"
+        or int(subject_ids.max()) > np.iinfo(np.int64).max
+    ):
+        raise ValueError("Subject IDs must be non-null integers within int64 range.")
+
+    y = labels.astype(np.int64)
+    groups = subject_ids.astype(np.int64)
+    for subject in np.unique(groups):
+        if np.unique(y[groups == subject]).size != 1:
+            raise ValueError(f"Subject {subject} has conflicting ADHD labels.")
+
     X = np.nan_to_num(signals[rows], nan=0.0).astype(np.float32)
-    y = trials["adhd_label"].to_numpy().astype(np.int64)
-    groups = trials["subject_id"].to_numpy().astype(np.int64)
     return X[..., np.newaxis], y, groups
