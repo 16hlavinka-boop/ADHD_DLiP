@@ -1,12 +1,19 @@
 name: Set up Python project
 description: Install the selected project manager and all generated dependency groups.
 
+inputs:
+  python-version:
+    description: Python version to use; defaults to the range in pyproject.toml.
+    required: false
+
 runs:
   using: composite
   steps:
     - name: Set up Python
+      id: python
       uses: actions/setup-python@v7.1.0
       with:
+        python-version: ${{ inputs.python-version }}
         python-version-file: pyproject.toml
     - name: Set up uv
       uses: astral-sh/setup-uv@v10.4.0
@@ -14,6 +21,8 @@ runs:
         enable-cache: true
     - name: Install project dependencies
       shell: bash
+      env:
+        UV_PYTHON: ${{ steps.python.outputs.python-path }}
       run: |
         if [[ -f uv.lock ]]; then
           uv sync --locked --all-extras

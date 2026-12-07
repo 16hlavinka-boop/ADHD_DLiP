@@ -25,4 +25,5 @@ def test_cli_lists_data_command():
 
     assert result.exit_code == 0
     assert "data" in result.stdout
+    assert "train" in result.stdout
     assert runner.invoke(app, ["process"]).exit_code == 2

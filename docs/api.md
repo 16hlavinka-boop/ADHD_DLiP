@@ -15,3 +15,7 @@ For terminal commands and their options, see the [CLI reference](cli.md).
 ## Preprocessing
 
 ::: adhd_dlip.services.preprocessing
+
+## Model inputs
+
+::: adhd_dlip.services.models

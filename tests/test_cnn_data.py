@@ -1,0 +1,56 @@
+"""Check CNN loading independently of training and local dataset availability."""
+
+import importlib
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from adhd_dlip.services.models import load_cnn_data
+
+
+def test_load_cnn_data_aligns_inputs_without_changing_source_files(tmp_path):
+    signals = np.array([[1.0, np.nan, -1.0], [2.0, 3.0, np.nan], [4.0, 5.0, 6.0]])
+    trials = pa.table(
+        {"signal_row": [2, 0, 1], "adhd_label": [1, 0, 1], "subject_id": [30, 10, 30]}
+    )
+    np.save(tmp_path / "X.npy", signals)
+    pq.write_table(trials, tmp_path / "trials.parquet")
+
+    X, y, groups = load_cnn_data(tmp_path)
+
+    np.testing.assert_array_equal(X[:, :, 0], [[4, 5, 6], [1, 0, -1], [2, 3, 0]])
+    assert X.shape == (3, 3, 1)
+    assert X.dtype == np.float32
+    np.testing.assert_array_equal(y, [1, 0, 1])
+    np.testing.assert_array_equal(groups, [30, 10, 30])
+    np.testing.assert_array_equal(np.load(tmp_path / "X.npy"), signals)
+
+
+def test_cnn_builder_can_be_imported_without_a_local_dataset(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    cnn = importlib.import_module("adhd_dlip.services.models.cnn")
+    importlib.reload(cnn)
+
+    assert callable(cnn.build_cnn)
+
+
+@pytest.mark.parametrize(
+    ("column", "values", "message"),
+    [
+        ("signal_row", [-1, 0], "signal_row"),
+        ("adhd_label", [0.9, 1.9], "ADHD labels"),
+        ("subject_id", [10.1, 10.9], "Subject IDs"),
+        ("subject_id", [10, 10], "conflicting ADHD labels"),
+    ],
+)
+def test_load_cnn_data_rejects_invalid_metadata(tmp_path, column, values, message):
+    np.save(tmp_path / "X.npy", np.ones((2, 8)))
+    metadata = {"signal_row": [0, 1], "adhd_label": [0, 1], "subject_id": [10, 20]}
+    metadata[column] = values
+    pq.write_table(pa.table(metadata), tmp_path / "trials.parquet")
+
+    with pytest.raises(ValueError, match=message):
+        load_cnn_data(tmp_path)

@@ -16,8 +16,9 @@ license-files = ["LICENSE"]
 authors = [
   { name = "Filip Hlavinka" },  { name = "Teodora Iliescu" },  { name = "Mariia Turchina" }]
 dependencies = [
-    "h5py>=3.16.0",
+    "h5py>=3.14.0",
     "kaleido>=1",
+    "keras>=3.16.0",
     "matplotlib>=3.11.2",
     "numpy>=2.5.5",
     "pandas>=3.1.2",
@@ -25,8 +26,10 @@ dependencies = [
     "plotly>=6.1.1",
     "plotstyles[plotly] @ git+https://github.com/thatmariia/plot-styles.git@8358808f1f3a96d063df86eefd56741c4c5a5389",
     "pyarrow>=26.0.1",
+    "scikit-learn>=1.9.1",
     "scipy>=1.18.1",
     "seaborn>=0.13.2",
+    "tensorflow>=2.22.0",
     "typer",
 ]
 keywords = ["ADHD", "pupillometry", "pupil diameter", "time series", "deep learning", "CNN", "LSTM", "LLM comparison", "medication state", "Machine learning", "Neurobiology", "Statistics and probability"]
@@ -76,8 +79,10 @@ warn_unused_configs = true
 [[tool.mypy.overrides]]
 module = [
   "h5py.*",
+  "keras.*",
   "pyarrow.*",
   "plotly.*",
+  "sklearn.*",
   "typer.*",
 ]
 ignore_missing_imports = true
@@ -85,4 +90,15 @@ ignore_missing_imports = true
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
+]
+
+[tool.uv]
+required-version = ">=0.13.13"
+
+# Match TensorFlow 2.22's h5py bounds for each Python version.
+[[tool.uv.override-dependencies]]
+package = { name = "tensorflow", version = "2.22.0" }
+dependencies = [
+    "h5py>=3.11,<3.15; python_version < '3.14'",
+    "h5py~=3.15.1; python_version >= '3.14'",
 ]
