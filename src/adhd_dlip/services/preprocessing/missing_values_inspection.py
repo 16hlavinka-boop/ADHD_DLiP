@@ -1,13 +1,19 @@
 """Inspect missing pupil data and normalization; plotting is optional."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import pyarrow.parquet as pq
 from numpy.typing import NDArray
 from scipy import stats  # type: ignore[import-untyped]
+
+if TYPE_CHECKING:
+    from plotly.graph_objects import Figure
 
 
 @dataclass(frozen=True)
@@ -137,60 +143,113 @@ def inspect_dataset(
     return InspectionReport(summary, trials, subjects, pd.DataFrame(comparisons), gaps)
 
 
-def plot_inspection(report: InspectionReport, output_dir: Path) -> tuple[Path, Path]:
-    """Save quality and group-comparison plots without opening GUI windows."""
-    from matplotlib.figure import Figure
+def plot_inspection(report: InspectionReport) -> tuple[Figure, Figure]:
+    """Build two styled Plotly figures for the quality report and group comparison."""
+    import plotly.express as px
+    import plotly.graph_objects as go
+    import plotstyles
+    from plotly.subplots import make_subplots
 
-    output_dir.mkdir(parents=True, exist_ok=True)
-    quality = Figure(figsize=(15, 4), layout="constrained")
-    axes = quality.subplots(1, 3)
-    axes[0].hist(report.trials["missing_fraction"], bins=50)
-    axes[0].set(
-        title="Missing fraction per trial", xlabel="Fraction NaN", ylabel="Trials"
-    )
-    if len(report.gaps):
-        axes[1].hist(
-            report.gaps,
-            bins=np.geomspace(1, max(report.summary["samples_per_trial"], 2), 50),
+    metrics = {
+        "missing_fraction": "Missing fraction",
+        "short_gap_fraction": "Short gap fraction",
+        "long_gap_fraction": "Long gap fraction",
+    }
+    with plotstyles.using():
+        colors = plotstyles.palette(2, tier="strong")
+        titles = ("Missing fraction per trial", "Gap lengths", "Trial normalization")
+        quality = make_subplots(rows=1, cols=3, subplot_titles=titles)
+        trials = report.trials
+        edges = np.geomspace(1, max(report.summary["samples_per_trial"], 2), 50)
+        counts, edges = np.histogram(report.gaps, bins=edges)
+        nonempty = counts > 0
+        quality.add_traces(
+            [
+                go.Histogram(
+                    x=trials["missing_fraction"],
+                    nbinsx=50,
+                ),
+                go.Bar(
+                    x=((edges[:-1] + edges[1:]) / 2)[nonempty],
+                    y=counts[nonempty],
+                    width=np.diff(edges)[nonempty],
+                ),
+                go.Scatter(
+                    x=trials["mean"],
+                    y=trials["std"],
+                    mode="markers",
+                    marker={"size": 4, "opacity": 0.35},
+                ),
+            ],
+            rows=[1, 1, 1],
+            cols=[1, 2, 3],
         )
-        axes[1].set(xscale="log", yscale="log")
-    else:
-        axes[1].text(
-            0.5, 0.5, "No missing gaps", ha="center", transform=axes[1].transAxes
-        )
-    axes[1].set(title="Gap lengths", xlabel="Samples", ylabel="Gaps")
-    axes[2].scatter(report.trials["mean"], report.trials["std"], s=3, alpha=0.3)
-    axes[2].set(title="Trial normalization", xlabel="Mean", ylabel="Standard deviation")
-    quality_path = output_dir / "quality.png"
-    quality.savefig(quality_path)
-
-    groups = Figure(figsize=(13, 4), layout="constrained")
-    axes = groups.subplots(1, 3)
-    for axis, metric in zip(
-        axes,
-        ["missing_fraction", "short_gap_fraction", "long_gap_fraction"],
-        strict=True,
-    ):
-        cohorts = [
-            report.subjects.loc[report.subjects["label"] == label, metric]
-            .dropna()
-            .to_numpy()
-            for label in (0, 1)
-        ]
-        if any(len(values) for values in cohorts):
-            axis.boxplot(
-                cohorts,
-                tick_labels=["Control", "ADHD"],
-                showfliers=False,
-                orientation="vertical",
-            )
-            for position, values in enumerate(cohorts, start=1):
-                axis.scatter(np.full(len(values), position), values, s=12, alpha=0.6)
+        for column, x_label, y_label in (
+            (1, "Fraction NaN", "Trials"),
+            (2, "Samples", "Gaps"),
+            (3, "Mean", "Standard deviation"),
+        ):
+            quality.update_xaxes(title_text=x_label, row=1, col=column)
+            quality.update_yaxes(title_text=y_label, row=1, col=column)
+        quality.update_xaxes(tickformat=".0%", row=1, col=1)
+        quality.update_traces(marker_color=colors[0])
+        quality.update_layout(title_text="Pupil data quality", showlegend=False)
+        if len(report.gaps):
+            quality.update_xaxes(type="log", row=1, col=2)
+            quality.update_yaxes(type="log", row=1, col=2)
         else:
-            axis.text(
-                0.5, 0.5, "No valid trials", ha="center", transform=axis.transAxes
+            quality.add_annotation(
+                text="No missing gaps",
+                x=0.5,
+                y=0.5,
+                xref="paper",
+                yref="paper",
+                showarrow=False,
             )
-        axis.set(title=metric.replace("_", " "), xlabel="Group")
-    groups_path = output_dir / "groups.png"
-    groups.savefig(groups_path)
-    return quality_path, groups_path
+
+        subjects = report.subjects.rename(columns=metrics).assign(
+            group=report.subjects["label"].map({0: "Control", 1: "ADHD"})
+        )
+        values = subjects.melt(
+            id_vars="group",
+            value_vars=list(metrics.values()),
+            var_name="metric",
+            value_name="fraction",
+        )
+        groups = px.box(
+            values,
+            x="group",
+            y="fraction",
+            color="group",
+            facet_col="metric",
+            points="all",
+            color_discrete_sequence=colors,
+            category_orders={
+                "group": ["Control", "ADHD"],
+                "metric": list(metrics.values()),
+            },
+        ).update_traces(jitter=0.25)
+        for annotation in groups.layout.annotations:
+            annotation.text = annotation.text.split("=", 1)[-1]
+        if values["fraction"].isna().all():
+            groups.add_annotation(
+                text="No valid trials",
+                x=0.5,
+                y=0.5,
+                xref="paper",
+                yref="paper",
+                showarrow=False,
+            )
+        groups.update_xaxes(title_text=None)
+        groups.update_yaxes(
+            matches=None, tickformat=".0%", showticklabels=True, title_text=None
+        )
+        groups.update_layout(title_text="Missingness by group", legend_title_text=None)
+        _, height = plotstyles.figsize_px("wide", cols=3)
+        for figure in (quality, groups):
+            figure.update_layout(height=max(height, 420), autosize=True)
+            figure.update_annotations(
+                font=figure.layout.template.layout.annotationdefaults.font
+            )
+            plotstyles.finish(figure)
+        return quality, groups
