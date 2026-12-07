@@ -41,17 +41,28 @@ trace = X[rows[0]]
 - Split training and test data by `subject_id` to keep each child's trials together.
 - Source processing and NaNs are preserved; model preprocessing is still needed.
 
+## Inspect
+
+```bash
+uv run adhd-dlip inspect
+```
+
+Prints a summary and shows both static Plotly plots on one browser page, styled with
+[plotstyles](https://github.com/thatmariia/plot-styles). Use `--no-show` for text
+only, or `--output-dir data/inspection` to save PNG files.
+Add `--show` to open saved plots too. Use `--input-dir` for another dataset.
+Plot rendering requires Chrome or Chromium.
+
 ## Clean and subsample
 
-```python
-from adhd_dlip.services.preprocessing.missing_values_clean import clean_trials
-
-X_clean, y_clean = clean_trials(X, y, subsample_factor=5)
-# Use subsample_factor=10 for fewer samples per trial.
+```bash
+uv run adhd-dlip clean
 ```
 
 This removes fully missing trials, interpolates internal gaps up to 500 samples,
-averages samples in groups of the selected size, and standardizes each trial.
+averages every five samples, and standardizes each trial. Saves `X.npy` and
+aligned `trials.parquet` in `data/cleaned/`; long and edge gaps may remain NaN.
+Use `uv run adhd-dlip clean --help` for paths and preprocessing options.
 
 See the [CLI reference](cli.md) for source and path options, or the
 [Python API reference](api.md) for individual preparation functions.
