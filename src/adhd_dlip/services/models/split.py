@@ -3,6 +3,27 @@ from numpy.typing import NDArray
 from sklearn.model_selection import train_test_split
 
 
+def split_subjects(
+    y: NDArray[np.int64], groups: NDArray[np.int64], random_state: int = 42
+) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.int64]]:
+    """Return the participant IDs used by the shared 60/20/20 split."""
+    subjects, indices = np.unique(groups, return_index=True)
+    subject_labels = y[indices]
+    if not np.array_equal(np.unique(subject_labels), [0, 1]):
+        raise ValueError("Training requires both control and ADHD participants.")
+    train_ids, temp_ids, _, temp_labels = train_test_split(
+        subjects,
+        subject_labels,
+        test_size=0.4,
+        stratify=subject_labels,
+        random_state=random_state,
+    )
+    val_ids, test_ids = train_test_split(
+        temp_ids, test_size=0.5, stratify=temp_labels, random_state=random_state
+    )
+    return train_ids, val_ids, test_ids
+
+
 def split_data(
     X: NDArray[np.float32],
     y: NDArray[np.int64],
@@ -17,23 +38,7 @@ def split_data(
     NDArray[np.int64],
 ]:
     """Return training, validation, and test inputs/labels split by participant."""
-    # Identify unique participants and their labels
-    subjects, indices = np.unique(groups, return_index=True)
-    subject_labels = y[indices]
-
-    # Split participants into training and temporary sets
-    train_ids, temp_ids, _, temp_labels = train_test_split(
-        subjects,
-        subject_labels,
-        test_size=0.4,
-        stratify=subject_labels,
-        random_state=random_state,
-    )
-
-    # Split temporary set into validation and testing
-    val_ids, test_ids = train_test_split(
-        temp_ids, test_size=0.5, stratify=temp_labels, random_state=random_state
-    )
+    train_ids, val_ids, test_ids = split_subjects(y, groups, random_state)
 
     # Select trials belonging to each participant group
     train_mask = np.isin(groups, train_ids)
@@ -48,10 +53,3 @@ def split_data(
         X[test_mask],
         y[test_mask],
     )
-
-
-# At the end of the split there are:
-# - 60% participants  - train data
-# - 40% participants  - testing data: - 20% validation
-# - 20% test
-# this is an arbitrary choice. perhaps other slipts can turn out to be more effective
