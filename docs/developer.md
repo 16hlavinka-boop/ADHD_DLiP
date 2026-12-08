@@ -48,6 +48,11 @@ Descriptions below come from package docstrings.
 Update package docstrings to change these descriptions. CLI help and API details
 are generated in the [CLI](cli.md) and [Python API](api.md) references.
 
+The Streamlit adapter lives in `adapters/dashboard`. Each experiment has its own
+tab and controls. Services return a shared `RunResult` with dataset identity,
+participant splits, predictions, and metrics for saved run records.
+Keep model-specific training in `services/models`.
+
 See [documentation setup](documentation.md) for previewing docs and
 [CONTRIBUTING.md](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md)
 for contribution guidelines.

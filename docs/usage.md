@@ -5,7 +5,7 @@
 Install from a source checkout:
 
 ```bash
-uv sync
+uv sync --all-extras
 ```
 
 ## Available commands
@@ -22,3 +22,13 @@ a worked example.
 
 For help with a specific command, use `uv run adhd-dlip <command> --help`,
 for example `uv run adhd-dlip data --help`.
+
+## Dashboard
+
+```bash
+uv run adhd-dlip dashboard
+```
+
+Use the Data tab to prepare, inspect, and clean data, then run the CNN in
+Exp: CNN. Run records are stored locally in `results/`; scores are trial-level.
+Use `--port` and `--headless` to control the local server.

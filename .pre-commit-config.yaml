@@ -30,6 +30,9 @@ repos:
           - pyi
       - id: mypy
         name: Mypy
-        entry: uv run mypy src
+        entry: >-
+          bash -o pipefail -c
+          'git ls-files -z -- ":(glob)src/**/*.py" ":(glob)src/**/*.pyi" |
+          xargs -0 uv run mypy'
         language: system
         pass_filenames: false
