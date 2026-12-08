@@ -1,6 +1,8 @@
 """Smoke tests for the package and data CLI."""
 
 from importlib.metadata import PackageNotFoundError, version
+from pathlib import Path
+from subprocess import CompletedProcess
 
 from typer.testing import CliRunner
 
@@ -26,4 +28,27 @@ def test_cli_lists_data_command():
     assert result.exit_code == 0
     assert "data" in result.stdout
     assert "train" in result.stdout
+    assert "dashboard" in result.stdout
     assert runner.invoke(app, ["process"]).exit_code == 2
+
+
+def test_dashboard_cli_launches_the_packaged_app(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    calls = []
+
+    def run(args, *, check):
+        calls.append(args)
+        return CompletedProcess(args, 0)
+
+    monkeypatch.setattr(
+        "adhd_dlip.adapters.cli.commands.dashboard.find_spec", lambda _: object()
+    )
+    monkeypatch.setattr("adhd_dlip.adapters.cli.commands.dashboard.subprocess.run", run)
+    result = CliRunner().invoke(app, ["dashboard", "--port", "8502", "--headless"])
+
+    assert result.exit_code == 0, result.output
+    assert calls[0][1:4] == ["-m", "streamlit", "run"]
+    assert Path(calls[0][4]).is_file()
+    assert Path(calls[0][4]).parent.name == "dashboard"
+    assert "--server.port=8502" in calls[0]
+    assert "--server.headless=true" in calls[0]
