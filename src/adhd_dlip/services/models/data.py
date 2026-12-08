@@ -1,4 +1,4 @@
-"""Load cleaned pupil signals and prepare aligned CNN inputs."""
+"""Load cleaned pupil signals and prepare aligned sequence-model inputs."""
 
 from pathlib import Path
 
@@ -7,13 +7,13 @@ import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
 
-def load_cnn_data(
+def load_sequence_data(
     input_dir: Path = Path("data/cleaned"),
 ) -> tuple[NDArray[np.float32], NDArray[np.int64], NDArray[np.int64]]:
-    """Return CNN inputs, ADHD labels, and subject IDs from a cleaned dataset.
+    """Return sequence inputs, ADHD labels, and subject IDs from cleaned data.
 
-    Follow signal_row to align signals with trial metadata. For this baseline,
-    replace remaining NaNs with zero, convert signals to float32, and add the
+    Follow signal_row to align signals with trial metadata. Replace remaining
+    NaNs with zero, convert signals to float32, and add the
     channel axis: (trials, samples, 1). Require binary labels, integer subject
     IDs that fit int64, and one label per subject. Leave source files unchanged.
     """
@@ -23,7 +23,7 @@ def load_cnn_data(
         columns=["signal_row", "adhd_label", "subject_id"],
     )
     if signals.ndim != 2 or not signals.shape[1] or not trials.num_rows:
-        raise ValueError("CNN inputs require non-empty 2D signals and trial metadata.")
+        raise ValueError("Sequence inputs require non-empty 2D signals and metadata.")
     rows = trials["signal_row"].to_numpy()
     if (
         rows.dtype.kind not in "iu"
