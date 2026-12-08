@@ -163,3 +163,13 @@ def run_cnn_experiment(input_dir: Path, parameters: dict[str, Any]) -> RunResult
     with _training_lock:
         _, result = run_cnn(input_dir, config=CNNConfig(**parameters))
     return result
+
+
+def run_lstm_experiment(input_dir: Path, parameters: dict[str, Any]) -> RunResult:
+    """Run the LSTM baseline under the same Keras lock as the CNN."""
+    from adhd_dlip.services.models.config import LSTMConfig
+    from adhd_dlip.services.models.lstm import run_lstm
+
+    with _training_lock:
+        _, result = run_lstm(input_dir, config=LSTMConfig(**parameters))
+    return result

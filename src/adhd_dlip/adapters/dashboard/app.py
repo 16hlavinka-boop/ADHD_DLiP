@@ -4,16 +4,19 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd  # type: ignore[import-untyped]
+import plotly.graph_objects as go
 import streamlit as st
+from sklearn.metrics import roc_curve
 
 from adhd_dlip.services.experiments import (
     RunResult,
     dataset_fingerprint,
     load_runs,
     run_cnn_experiment,
+    run_lstm_experiment,
     save_run,
 )
-from adhd_dlip.services.models.config import CNNConfig
+from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
 from adhd_dlip.services.parsing import prepare_dataset
 from adhd_dlip.services.preprocessing import (
     InspectionReport,
@@ -174,6 +177,7 @@ def _data() -> Path:
                         max_gap=int(max_gap),
                     )
                 st.session_state["cnn_dataset"] = str(cleaned_dir)
+                st.session_state["lstm_dataset"] = str(cleaned_dir)
                 st.rerun()
             except (OSError, ValueError, KeyError) as error:
                 st.error(f"Cleaning failed: {error}")
@@ -209,14 +213,12 @@ def _data() -> Path:
     return cleaned_dir
 
 
-def _cnn_experiment(input_dir: Path) -> None:
-    """Inputs and training controls for the CNN baseline experiment."""
+def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
+    """Select and validate a sequence dataset without repeating data statistics."""
     st.subheader("Dataset")
     input_dir = Path(
-        st.text_input("Cleaned dataset", str(input_dir), key="cnn_dataset")
+        st.text_input("Cleaned dataset", str(input_dir), key=f"{key}_dataset")
     ).expanduser()
-    ready = False
-    fingerprint = ""
     if not all((input_dir / name).is_file() for name in ("X.npy", "trials.parquet")):
         st.info(
             "Choose a cleaned dataset, or use the Data tab to prepare and clean it."
@@ -225,23 +227,49 @@ def _cnn_experiment(input_dir: Path) -> None:
         try:
             fingerprint = dataset_fingerprint(input_dir)
             _inspect(str(input_dir.resolve()), fingerprint)
-            st.caption(
-                "Remaining missing samples are zero-filled for the CNN baseline."
-            )
-            ready = True
+            st.caption("Remaining missing samples are zero-filled for this baseline.")
+            return input_dir, fingerprint
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Cannot inspect this dataset: {error}")
+    return input_dir, ""
+
+
+def _run_storage(*, key: str) -> Path:
+    with st.expander("Run storage"):
+        output_dir = Path(
+            st.text_input("Run records directory", "results", key=f"{key}_output")
+        ).expanduser()
+        st.caption("Run records are saved locally.")
+    return output_dir
+
+
+def _show_latest_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
+    runs, errors = load_runs(output_dir)
+    for error in errors:
+        st.warning(f"Skipped unreadable run: {error}")
+    latest = next(
+        (
+            run
+            for run in runs
+            if run.run_id == st.session_state.get(f"latest_{key}_run")
+            and run.dataset_id == fingerprint
+        ),
+        None,
+    )
+    if latest is not None:
+        _show_result(latest, key=f"{key}-latest")
+
+
+def _cnn_experiment(input_dir: Path) -> None:
+    """Inputs and training controls for the CNN baseline experiment."""
+    input_dir, fingerprint = _experiment_dataset(input_dir, key="cnn")
 
     st.subheader("New experiment")
     st.caption(
         "60/20/20 participant split, stratified by diagnosis. "
         "Metrics are calculated per trial on held-out participants."
     )
-    with st.expander("Run storage"):
-        output_dir = Path(
-            st.text_input("Run records directory", "results")
-        ).expanduser()
-        st.caption("Run records are saved locally.")
+    output_dir = _run_storage(key="cnn")
     with st.form("cnn_training"):
         controls = st.columns(3)
         epochs = controls[0].number_input(
@@ -258,7 +286,7 @@ def _cnn_experiment(input_dir: Path) -> None:
             key="cnn_seed",
         )
         submitted = st.form_submit_button(
-            "Run experiment", disabled=not ready, key="run_cnn"
+            "Run experiment", disabled=not fingerprint, key="run_cnn"
         )
     if submitted:
         try:
@@ -277,18 +305,147 @@ def _cnn_experiment(input_dir: Path) -> None:
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Experiment failed: {error}")
 
-    runs, _ = load_runs(output_dir)
-    latest = next(
-        (
-            run
-            for run in runs
-            if run.run_id == st.session_state.get("latest_cnn_run")
-            and run.dataset_id == fingerprint
-        ),
-        None,
+    _show_latest_run(output_dir, fingerprint, key="cnn")
+
+
+def _lstm_experiment(input_dir: Path) -> None:
+    """Independent controls for a single-layer LSTM experiment."""
+    input_dir, fingerprint = _experiment_dataset(input_dir, key="lstm")
+    st.subheader("New experiment")
+    st.caption(
+        "32 LSTM units, dropout 0.3, sigmoid output. "
+        "Same 60/20/20 participant split and trial-level metrics as the CNN."
     )
-    if latest is not None:
-        _show_result(latest, key="cnn-latest")
+    output_dir = _run_storage(key="lstm")
+    with st.form("lstm_training"):
+        controls = st.columns(3)
+        epochs = controls[0].number_input(
+            "Maximum epochs", min_value=1, value=LSTMConfig.epochs, key="lstm_epochs"
+        )
+        batch_size = controls[1].number_input(
+            "Batch size",
+            min_value=1,
+            value=LSTMConfig.batch_size,
+            key="lstm_batch_size",
+        )
+        seed = controls[2].number_input(
+            "Split and training seed",
+            min_value=0,
+            max_value=2**32 - 1,
+            value=LSTMConfig.random_state,
+            key="lstm_seed",
+        )
+        submitted = st.form_submit_button(
+            "Run experiment", disabled=not fingerprint, key="run_lstm"
+        )
+    if submitted:
+        try:
+            with st.spinner("Training and evaluating on held-out participants…"):
+                run = run_lstm_experiment(
+                    input_dir,
+                    {
+                        "epochs": int(epochs),
+                        "batch_size": int(batch_size),
+                        "random_state": int(seed),
+                    },
+                )
+                save_run(run, output_dir)
+            st.session_state["latest_lstm_run"] = run.run_id
+            st.success("Experiment completed and saved.")
+        except (OSError, ValueError, KeyError) as error:
+            st.error(f"Experiment failed: {error}")
+    _show_latest_run(output_dir, fingerprint, key="lstm")
+
+
+def _compare() -> None:
+    output_dir = Path(
+        st.text_input("Run records directory", "results", key="compare_output")
+    ).expanduser()
+    runs, errors = load_runs(output_dir)
+    for error in errors:
+        st.warning(f"Skipped unreadable run: {error}")
+    if not runs:
+        st.info("Save CNN and LSTM experiments to compare them here.")
+        return
+    groups = {run.comparison_key: run for run in runs}
+    group = st.selectbox(
+        "Dataset and participant split",
+        list(groups),
+        format_func=lambda key: (
+            f"{Path(groups[key].dataset_path).name} · "
+            f"seed {groups[key].parameters.get('random_state', '—')} · {key[:8]}"
+        ),
+        key="compare_group",
+    )
+    compatible = {run.run_id: run for run in runs if run.comparison_key == group}
+    latest_by_model: dict[str, str] = {}
+    for run in compatible.values():
+        latest_by_model.setdefault(run.model, run.run_id)
+    available = (group, tuple(compatible))
+    if st.session_state.get("compare_available") != available:
+        st.session_state["compare_runs"] = list(latest_by_model.values())
+        st.session_state["compare_available"] = available
+    selected = st.multiselect(
+        "Runs to compare",
+        list(compatible),
+        format_func=lambda key: f"{compatible[key].model} · {key}",
+        key="compare_runs",
+    )
+    st.caption(
+        "Identical dataset contents and participant splits only. "
+        "Single-split, trial-level scores; use validation loss for tuning."
+    )
+    if len(selected) < 2:
+        st.info("Select at least two compatible saved runs.")
+        return
+    table = pd.DataFrame(
+        [
+            {
+                "Model": compatible[key].model,
+                "Run": key,
+                "Epochs": len(compatible[key].history.get("loss", [])),
+                "Best validation loss": min(compatible[key].history["val_loss"])
+                if compatible[key].history.get("val_loss")
+                else None,
+                **compatible[key].metrics,
+            }
+            for key in selected
+        ]
+    )
+    st.dataframe(
+        table.style.format(
+            {
+                "Accuracy": "{:.1%}",
+                "Balanced accuracy": "{:.1%}",
+                "ROC-AUC": "{:.3f}",
+                "Best validation loss": "{:.3f}",
+            },
+            na_rep="—",
+        ),
+        hide_index=True,
+    )
+    st.download_button(
+        "Download comparison", table.to_csv(index=False), "comparison.csv", "text/csv"
+    )
+    figure = go.Figure()
+    for key in selected:
+        run = compatible[key]
+        fpr, tpr, _ = roc_curve(run.y_true, run.y_prob)
+        figure.add_trace(
+            go.Scatter(x=fpr, y=tpr, name=f"{run.model} · {key}", mode="lines")
+        )
+    figure.add_trace(
+        go.Scatter(x=[0, 1], y=[0, 1], name="Chance", line={"dash": "dash"})
+    )
+    figure.update_layout(
+        title="Test ROC curves",
+        xaxis_title="False positive rate",
+        yaxis_title="True positive rate",
+        xaxis={"range": [0, 1]},
+        yaxis={"range": [0, 1]},
+        template="plotly_white",
+    )
+    st.plotly_chart(figure)
 
 
 def main() -> None:
@@ -296,8 +453,12 @@ def main() -> None:
     st.set_page_config(page_title="ADHD_DLiP · Model lab", layout="wide")
     st.title("Model lab")
     st.caption("ADHD_DLiP · Pupil-response classification experiments")
-    data, cnn = st.tabs(["Data", "Exp: CNN"])
+    data, cnn, lstm, compare = st.tabs(["Data", "Exp: CNN", "Exp: LSTM", "Compare"])
     with data:
         input_dir = _data()
     with cnn:
         _cnn_experiment(input_dir)
+    with lstm:
+        _lstm_experiment(input_dir)
+    with compare:
+        _compare()
