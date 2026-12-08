@@ -21,3 +21,15 @@ class CNNConfig:
     batch_size: int = 32
     epochs: int = 50  # Maximum number of epochs
     random_state: int = 42  # Reproducibility
+
+
+@dataclass
+class LSTMConfig:
+    input_length: int = 1600
+    input_channels: int = 1
+    units: int = 32
+    dropout: float = 0.3
+    learning_rate: float = 0.001
+    batch_size: int = 32
+    epochs: int = 50
+    random_state: int = 42
