@@ -52,6 +52,8 @@ The Streamlit adapter lives in `adapters/dashboard`. Each experiment has its own
 tab and controls. Services return a shared `RunResult` with dataset identity,
 participant splits, predictions, and metrics for saved run records.
 Keep model-specific training in `services/models`.
+CNN and LSTM share sequence loading and the training/evaluation protocol in
+`services/models/training.py`. Their dashboard controls remain separate.
 
 See [documentation setup](documentation.md) for previewing docs and
 [CONTRIBUTING.md](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md)
