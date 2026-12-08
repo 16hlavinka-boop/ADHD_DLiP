@@ -5,7 +5,7 @@ from pathlib import Path
 import keras
 from keras import layers
 
-from adhd_dlip.services.experiments import RunResult
+from adhd_dlip.services.experiments import RunResult, TuningResult
 from adhd_dlip.services.models.config import CNNConfig
 from adhd_dlip.services.models.training import run_sequence_model
 
@@ -58,12 +58,16 @@ def train_cnn(
 
 
 def run_cnn(
-    input_dir: Path = Path("data/cleaned"), *, config: CNNConfig | None = None
+    input_dir: Path = Path("data/cleaned"),
+    *,
+    config: CNNConfig | None = None,
+    tuning: TuningResult | None = None,
 ) -> tuple[keras.Sequential, RunResult]:
-    """Train the CNN and return a reusable experiment record alongside the model."""
+    """Train the CNN using manual or compatible saved parameters."""
     return run_sequence_model(
         input_dir,
         config=config or CNNConfig(),
         build_model=build_cnn,
         model_name="1D CNN",
+        tuning=tuning,
     )

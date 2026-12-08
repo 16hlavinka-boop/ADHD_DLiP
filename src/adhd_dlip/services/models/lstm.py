@@ -5,7 +5,7 @@ from pathlib import Path
 import keras
 from keras import layers
 
-from adhd_dlip.services.experiments import RunResult
+from adhd_dlip.services.experiments import RunResult, TuningResult
 from adhd_dlip.services.models.config import LSTMConfig
 from adhd_dlip.services.models.training import run_sequence_model
 
@@ -29,12 +29,16 @@ def build_lstm(config: LSTMConfig) -> keras.Sequential:
 
 
 def run_lstm(
-    input_dir: Path = Path("data/cleaned"), *, config: LSTMConfig | None = None
+    input_dir: Path = Path("data/cleaned"),
+    *,
+    config: LSTMConfig | None = None,
+    tuning: TuningResult | None = None,
 ) -> tuple[keras.Sequential, RunResult]:
-    """Train the LSTM with the same evaluation protocol as the CNN."""
+    """Train the LSTM using manual or compatible saved parameters."""
     return run_sequence_model(
         input_dir,
         config=config or LSTMConfig(),
         build_model=build_lstm,
         model_name="LSTM",
+        tuning=tuning,
     )
