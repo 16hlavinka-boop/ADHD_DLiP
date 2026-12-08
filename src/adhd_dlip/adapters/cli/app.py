@@ -9,7 +9,7 @@ import logging
 
 import typer
 
-from adhd_dlip.adapters.cli.commands import clean, data, inspect, train
+from adhd_dlip.adapters.cli.commands import clean, dashboard, data, inspect, train
 
 # The Typer app is the command registry. Add new commands by importing their
 # modules and registering them below.
@@ -30,6 +30,7 @@ app.command(name="data")(data.command)
 app.command(name="inspect")(inspect.command)
 app.command(name="clean")(clean.command)
 app.command(name="train")(train.command)
+app.command(name="dashboard")(dashboard.command)
 
 
 def main() -> None:
