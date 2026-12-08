@@ -277,12 +277,17 @@ def load_tunings(output_dir: Path) -> tuple[list[TuningResult], list[str]]:
     errors = []
     for path in sorted(output_dir.glob("*.json")):
         try:
-            result = TuningResult(**json.loads(path.read_text()))
-            _validate_tuning(result)
-            results.append(result)
+            results.append(load_tuning(path))
         except (OSError, ValueError, TypeError, KeyError) as error:
             errors.append(f"{path.name}: {error}")
     return sorted(results, key=lambda result: result.created_at, reverse=True), errors
+
+
+def load_tuning(path: Path) -> TuningResult:
+    """Read and validate one saved tuning artifact."""
+    result = TuningResult(**json.loads(path.read_text()))
+    _validate_tuning(result)
+    return result
 
 
 def apply_tuning[Config: CNNConfig | LSTMConfig](

@@ -4,10 +4,9 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd  # type: ignore[import-untyped]
-import plotly.graph_objects as go
 import streamlit as st
-from sklearn.metrics import roc_curve
 
+from adhd_dlip.services.comparison import compare_runs
 from adhd_dlip.services.experiments import (
     RunResult,
     TuningResult,
@@ -524,20 +523,7 @@ def _compare() -> None:
     if len(selected) < 2:
         st.info("Select at least two compatible saved runs.")
         return
-    table = pd.DataFrame(
-        [
-            {
-                "Model": compatible[key].model,
-                "Run": key,
-                "Epochs": len(compatible[key].history.get("loss", [])),
-                "Best validation loss": min(compatible[key].history["val_loss"])
-                if compatible[key].history.get("val_loss")
-                else None,
-                **compatible[key].metrics,
-            }
-            for key in selected
-        ]
-    )
+    table, figure = compare_runs([compatible[key] for key in selected])
     st.dataframe(
         table.style.format(
             {
@@ -552,24 +538,6 @@ def _compare() -> None:
     )
     st.download_button(
         "Download comparison", table.to_csv(index=False), "comparison.csv", "text/csv"
-    )
-    figure = go.Figure()
-    for key in selected:
-        run = compatible[key]
-        fpr, tpr, _ = roc_curve(run.y_true, run.y_prob)
-        figure.add_trace(
-            go.Scatter(x=fpr, y=tpr, name=f"{run.model} · {key}", mode="lines")
-        )
-    figure.add_trace(
-        go.Scatter(x=[0, 1], y=[0, 1], name="Chance", line={"dash": "dash"})
-    )
-    figure.update_layout(
-        title="Test ROC curves",
-        xaxis_title="False positive rate",
-        yaxis_title="True positive rate",
-        xaxis={"range": [0, 1]},
-        yaxis={"range": [0, 1]},
-        template="plotly_white",
     )
     st.plotly_chart(figure)
 

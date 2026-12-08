@@ -1,32 +1,89 @@
-"""CLI adapter for training and evaluating the baseline CNN."""
+"""CLI adapter for training and saving model experiments."""
 
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
-from adhd_dlip.services.models.config import CNNConfig
+from adhd_dlip.adapters.cli.commands._models import Model
 
 
 def command(
+    model: Annotated[
+        Model | None,
+        typer.Option(help="cnn or lstm; inferred from --tuning, otherwise cnn."),
+    ] = None,
     input_dir: Annotated[
         Path,
         typer.Option(exists=True, file_okay=False, help="Cleaned dataset directory."),
     ] = Path("data/cleaned"),
+    output_dir: Annotated[
+        Path, typer.Option(help="Directory for evaluated run JSON records.")
+    ] = Path("results"),
+    tuning: Annotated[
+        Path | None,
+        typer.Option(exists=True, dir_okay=False, help="Saved tuning JSON artifact."),
+    ] = None,
     epochs: Annotated[
-        int, typer.Option(min=1, help="Maximum number of training epochs.")
-    ] = CNNConfig.epochs,
+        int | None,
+        typer.Option(min=1, help="Maximum epochs; defaults from model or tuning."),
+    ] = None,
     batch_size: Annotated[
-        int, typer.Option(min=1, help="Trials per training batch.")
-    ] = CNNConfig.batch_size,
+        int | None,
+        typer.Option(min=1, help="Batch size; defaults from model or tuning."),
+    ] = None,
     seed: Annotated[
-        int, typer.Option(min=0, help="Random seed for splitting and training.")
-    ] = CNNConfig.random_state,
+        int | None,
+        typer.Option(
+            min=0,
+            max=2**32 - 1,
+            help="Split/training seed; defaults from model or tuning.",
+        ),
+    ] = None,
 ) -> None:
-    """Train the CNN and evaluate it on held-out participants."""
-    from adhd_dlip.services.models.cnn import train_cnn
-
-    train_cnn(
-        input_dir,
-        config=CNNConfig(epochs=epochs, batch_size=batch_size, random_state=seed),
+    """Train CNN or LSTM, evaluate on held-out participants, and save the run."""
+    from adhd_dlip.services.experiments import (
+        load_tuning,
+        run_cnn_experiment,
+        run_lstm_experiment,
+        save_run,
     )
+
+    saved = load_tuning(tuning) if tuning is not None else None
+    if model is None:
+        model = Model.lstm if saved is not None and saved.model == "LSTM" else Model.cnn
+    if saved is not None and saved.model != (
+        "1D CNN" if model == Model.cnn else "LSTM"
+    ):
+        raise typer.BadParameter("--model must match the saved tuning result.")
+    parameters = dict(saved.parameters) if saved is not None else {}
+    if (
+        saved is not None
+        and batch_size is not None
+        and batch_size != parameters["batch_size"]
+    ):
+        raise typer.BadParameter("Batch size must match the saved tuning result.")
+    for name, value in (
+        ("epochs", epochs),
+        ("batch_size", batch_size),
+        ("random_state", seed),
+    ):
+        if value is not None:
+            parameters[name] = value
+    runner = run_cnn_experiment if model == Model.cnn else run_lstm_experiment
+    result = runner(input_dir, parameters, tuning=saved)
+    path = save_run(result, output_dir)
+    typer.echo(f"Saved run: {path}")
+    for name, metric in result.metrics.items():
+        score = f"{metric:.3f}" if name == "ROC-AUC" else f"{metric:.1%}"
+        typer.echo(f"{name}: {score}")
+    typer.echo("Test confusion matrix (count and % within each actual class):")
+    for name, row in zip(("Control", "ADHD"), result.confusion, strict=True):
+        total = sum(row)
+        cells = [
+            f"{count} ({count / total:.1%})" if total else f"{count} (—)"
+            for count in row
+        ]
+        typer.echo(
+            f"Actual {name}: predicted control {cells[0]}, predicted ADHD {cells[1]}"
+        )
