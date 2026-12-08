@@ -43,6 +43,9 @@ docs = [
     "mkdocstrings[python]",
     "mkdocs-typer2>=0.4.2",
 ]
+dashboard = [
+    "streamlit>=1.67.0",
+]
 
 [project.scripts]
 "adhd-dlip" = "adhd_dlip.adapters.cli.app:main"
