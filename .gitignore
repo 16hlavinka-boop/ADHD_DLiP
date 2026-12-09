@@ -33,5 +33,8 @@ docs/build/
 /data/inspection/
 /results/
 
+# Local research notes
+/.notes/
+
 # RSM source
 *_rsm.json
