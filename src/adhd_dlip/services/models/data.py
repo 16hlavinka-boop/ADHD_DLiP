@@ -27,14 +27,19 @@ def validate_cleaned_data(input_dir: Path) -> None:
 
 
 def prepare_sequence_inputs(
-    X: NDArray[np.float32], subsample_factor: int
+    X: NDArray[np.float32],
+    subsample_factor: int,
+    *,
+    include_missingness_mask: bool = False,
 ) -> NDArray[np.float32]:
-    """Average pupil samples, z-score each trial, then zero-fill remaining NaNs."""
+    """Average and z-score trials, optionally flag missing inputs, then zero-fill."""
     if subsample_factor > X.shape[1]:
         raise ValueError("Subsample factor cannot exceed the sequence length.")
     signals = subsample_trials(X[:, :, 0], factor=subsample_factor)
     signals = standardize_trials(signals)
     inputs: NDArray[np.float32] = np.nan_to_num(signals, nan=0.0).astype(np.float32)
+    if include_missingness_mask:
+        return np.stack((inputs, np.isnan(signals).astype(np.float32)), axis=-1)
     return inputs[..., np.newaxis]
 
 

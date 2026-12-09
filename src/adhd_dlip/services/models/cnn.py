@@ -68,5 +68,6 @@ def run_cnn(
         config=config or CNNConfig(),
         build_model=build_cnn,
         model_name="1D CNN",
+        include_missingness_mask=True,
         tuning=tuning,
     )

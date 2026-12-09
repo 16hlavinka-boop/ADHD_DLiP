@@ -5,7 +5,7 @@ from dataclasses import dataclass
 class CNNConfig:
     # Model input dimensions after subsampling; inferred during training.
     input_length: int = 1600  # Determined by dataset
-    input_channels: int = 1  # Pupil diameter signal
+    input_channels: int = 2  # Pupil diameter and missingness mask
     subsample_factor: int = 5
 
     # Convolutional layers

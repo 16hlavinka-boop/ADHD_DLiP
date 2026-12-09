@@ -48,6 +48,13 @@ def test_model_input_averages_before_normalizing_and_zero_filling():
     assert actual.shape == (2, 3, 1)
     assert actual.dtype == np.float32
 
+    masked = prepare_sequence_inputs(
+        X, subsample_factor=2, include_missingness_mask=True
+    )
+    assert masked.shape == (2, 3, 2)
+    np.testing.assert_array_equal(masked[:, :, 0], actual[:, :, 0])
+    np.testing.assert_array_equal(masked[:, :, 1], [[0, 0, 1], [0, 0, 0]])
+
 
 def test_make_subject_bags_pads_trials_and_preserves_participant_order():
     X = np.array([[[20], [21]], [[10], [11]], [[22], [23]]], dtype=np.float32)

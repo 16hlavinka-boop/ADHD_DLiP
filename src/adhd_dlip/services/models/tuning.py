@@ -114,11 +114,16 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
     build_model: Callable[[Config], keras.Model],
     model_name: str,
     n_trials: int,
+    include_missingness_mask: bool = False,
 ) -> TuningResult:
     """Select parameters on holdout validation without fitting a final test model."""
     dataset_id = dataset_fingerprint(input_dir)
     X, y, groups = load_sequence_data(input_dir)
-    config = replace(config, input_length=X.shape[1], input_channels=X.shape[2])
+    config = replace(
+        config,
+        input_length=X.shape[1],
+        input_channels=2 if include_missingness_mask else 1,
+    )
     partitions = split_subjects(y, groups, config.random_state)
     train_rows = np.isin(groups, partitions[0])
     val_rows = np.isin(groups, partitions[1])
@@ -130,13 +135,21 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
 
     def score(candidate: Config) -> float:
         X_train, train_mask, y_train = make_subject_bags(
-            prepare_sequence_inputs(X[train_rows], candidate.subsample_factor),
+            prepare_sequence_inputs(
+                X[train_rows],
+                candidate.subsample_factor,
+                include_missingness_mask=include_missingness_mask,
+            ),
             y[train_rows],
             groups[train_rows],
             partitions[0],
         )
         X_val, val_mask, y_val = make_subject_bags(
-            prepare_sequence_inputs(X[val_rows], candidate.subsample_factor),
+            prepare_sequence_inputs(
+                X[val_rows],
+                candidate.subsample_factor,
+                include_missingness_mask=include_missingness_mask,
+            ),
             y[val_rows],
             groups[val_rows],
             partitions[1],
