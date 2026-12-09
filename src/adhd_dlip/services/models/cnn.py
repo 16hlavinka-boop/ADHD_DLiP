@@ -11,14 +11,21 @@ from adhd_dlip.services.models.training import run_sequence_model
 
 
 def build_cnn(config: CNNConfig) -> keras.Sequential:
-
+    if not 1 <= config.n_layers <= min(len(config.filters), len(config.kernel_sizes)):
+        raise ValueError("CNN layer count must fit the filter and kernel profiles.")
+    if config.pool_size < 1 or config.pool_size**config.n_layers > config.input_length:
+        raise ValueError("CNN pooling must leave at least one sample.")
     model = keras.Sequential()
 
     # Input layer
     model.add(keras.Input(shape=(config.input_length, config.input_channels)))
 
     # Convolutional blocks
-    for filters, kernel_size in zip(config.filters, config.kernel_sizes, strict=True):
+    for filters, kernel_size in zip(
+        config.filters[: config.n_layers],
+        config.kernel_sizes[: config.n_layers],
+        strict=True,
+    ):
         model.add(
             layers.Conv1D(
                 filters=filters,

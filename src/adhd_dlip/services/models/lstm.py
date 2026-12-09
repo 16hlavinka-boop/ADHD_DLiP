@@ -1,4 +1,4 @@
-"""A single-layer LSTM baseline for cleaned pupil sequences."""
+"""An LSTM classifier with configurable recurrent depth."""
 
 from pathlib import Path
 
@@ -12,14 +12,17 @@ from adhd_dlip.services.models.training import run_sequence_model
 
 def build_lstm(config: LSTMConfig) -> keras.Sequential:
     """Classify a trial from the final LSTM output."""
+    if config.n_layers < 1:
+        raise ValueError("LSTM layer count must be positive.")
     model = keras.Sequential(
-        [
-            keras.Input(shape=(config.input_length, config.input_channels)),
-            layers.LSTM(config.units),
-            layers.Dropout(config.dropout),
-            layers.Dense(1, activation="sigmoid"),
-        ]
+        [keras.Input(shape=(config.input_length, config.input_channels))]
     )
+    for index in range(config.n_layers):
+        model.add(
+            layers.LSTM(config.units, return_sequences=index < config.n_layers - 1)
+        )
+    model.add(layers.Dropout(config.dropout))
+    model.add(layers.Dense(1, activation="sigmoid"))
     model.compile(
         optimizer=keras.optimizers.Adam(learning_rate=config.learning_rate),
         loss="binary_crossentropy",
