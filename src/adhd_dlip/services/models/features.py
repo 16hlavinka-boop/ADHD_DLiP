@@ -59,6 +59,20 @@ def extract_basic_features(
     velocity_before = velocity[time_ms < 5000]
     velocity_after = velocity[time_ms >= 5000]
 
+    # Calculate accumulated pupil dilation velocity
+    accumulated_velocity = np.nancumsum(velocity)
+
+    # Preserve missing observations
+    accumulated_velocity[~np.isfinite(velocity)] = np.nan
+
+    # Separate accumulated velocity before and after the probe
+    accumulated_before = accumulated_velocity[time_ms < 5000]
+    accumulated_after = accumulated_velocity[time_ms >= 5000]
+
+    # Calculate maximum accumulated velocities
+    max_accumulated_before = float(np.nanmax(accumulated_before))
+    max_accumulated_after = float(np.nanmax(accumulated_after))
+
     return {
         # From Article, Pg 5, Table
         # Features 1–4: time-window statistics
@@ -90,4 +104,13 @@ def extract_basic_features(
         "mean_velocity_after": float(np.nanmean(velocity_after)),
         "max_velocity_before": float(np.nanmax(velocity_before)),
         "max_velocity_after": float(np.nanmax(velocity_after)),
+        # Features 14–16: accumulated pupil dilation velocity
+        # 14. Max accumulated pupil size dilation velocity (MaxAPSDV) before PS
+        # 15. MaxAPSDV after PS
+        # 16. MaxAPSDV after PS − MaxAPSDV before PS
+        "max_accumulated_velocity_before": max_accumulated_before,
+        "max_accumulated_velocity_after": max_accumulated_after,
+        "max_accumulated_velocity_difference": (
+            max_accumulated_after - max_accumulated_before
+        ),
     }
