@@ -7,28 +7,29 @@ from keras import layers
 
 from adhd_dlip.services.experiments import RunResult, TuningResult
 from adhd_dlip.services.models.config import LSTMConfig
+from adhd_dlip.services.models.mil import build_mil_classifier
 from adhd_dlip.services.models.training import run_sequence_model
 
 
-def build_lstm(config: LSTMConfig) -> keras.Sequential:
-    """Classify a trial from the final LSTM output."""
+def build_lstm(config: LSTMConfig) -> keras.Model:
+    """Encode each trial and classify its participant with attention pooling."""
     if config.n_layers < 1:
         raise ValueError("LSTM layer count must be positive.")
-    model = keras.Sequential(
-        [keras.Input(shape=(config.input_length, config.input_channels))]
-    )
+    trial_input = keras.Input(shape=(config.input_length, config.input_channels))
+    encoded_trial = trial_input
     for index in range(config.n_layers):
-        model.add(
-            layers.LSTM(config.units, return_sequences=index < config.n_layers - 1)
-        )
-    model.add(layers.Dropout(config.dropout))
-    model.add(layers.Dense(1, activation="sigmoid"))
-    model.compile(
-        optimizer=keras.optimizers.Adam(learning_rate=config.learning_rate),
-        loss="binary_crossentropy",
-        metrics=["accuracy", keras.metrics.AUC(name="auc")],
+        encoded_trial = layers.LSTM(
+            config.units, return_sequences=index < config.n_layers - 1
+        )(encoded_trial)
+    trial_encoder = keras.Model(trial_input, encoded_trial, name="lstm_trial_encoder")
+    return build_mil_classifier(
+        trial_encoder,
+        input_length=config.input_length,
+        input_channels=config.input_channels,
+        dropout=config.dropout,
+        learning_rate=config.learning_rate,
+        name="lstm_mil",
     )
-    return model
 
 
 def run_lstm(
@@ -36,7 +37,7 @@ def run_lstm(
     *,
     config: LSTMConfig | None = None,
     tuning: TuningResult | None = None,
-) -> tuple[keras.Sequential, RunResult]:
+) -> tuple[keras.Model, RunResult]:
     """Train the LSTM using manual or compatible saved parameters."""
     return run_sequence_model(
         input_dir,

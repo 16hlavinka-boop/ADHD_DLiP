@@ -30,7 +30,10 @@ def command(
     ] = None,
     batch_size: Annotated[
         int | None,
-        typer.Option(min=1, help="Batch size; defaults from model or tuning."),
+        typer.Option(
+            min=1,
+            help="Participants per training batch; defaults from model or tuning.",
+        ),
     ] = None,
     seed: Annotated[
         int | None,
@@ -77,7 +80,10 @@ def command(
     for name, metric in result.metrics.items():
         score = f"{metric:.3f}" if name == "ROC-AUC" else f"{metric:.1%}"
         typer.echo(f"{name}: {score}")
-    typer.echo("Test confusion matrix (count and % within each actual class):")
+    typer.echo(
+        "Participant-level test scores use learned attention over all trial features."
+    )
+    typer.echo("Test confusion matrix (participant count and % within each class):")
     for name, row in zip(("Control", "ADHD"), result.confusion, strict=True):
         total = sum(row)
         cells = [

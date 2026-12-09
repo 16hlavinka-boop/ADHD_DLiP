@@ -28,7 +28,7 @@ _training_lock = Lock()
 
 @dataclass
 class RunResult:
-    """A model-independent record; metrics and predictions are trial-level."""
+    """A model-independent record with predictions at its declared evaluation unit."""
 
     model: str
     dataset_id: str
@@ -43,6 +43,8 @@ class RunResult:
     versions: dict[str, str]
     tuning_id: str | None = None
     evaluation_unit: str = "trial"
+    aggregation_method: str | None = None
+    evaluation_ids: list[int] | None = None
     threshold: float = 0.5
     schema_version: int = 1
     run_id: str = field(default_factory=lambda: uuid4().hex[:12])
@@ -54,7 +56,13 @@ class RunResult:
     def comparison_key(self) -> str:
         """Group only identical data, participant partitions, and evaluation rules."""
         split = {name: sorted(ids) for name, ids in self.split.items()}
-        protocol = [self.dataset_id, split, self.evaluation_unit, self.threshold]
+        protocol = [
+            self.dataset_id,
+            split,
+            self.evaluation_unit,
+            self.aggregation_method,
+            self.threshold,
+        ]
         return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
 
 
@@ -118,7 +126,7 @@ def save_run(result: RunResult, output_dir: Path) -> Path:
 def _validate_run(result: RunResult) -> None:
     if (
         result.schema_version != 1
-        or result.evaluation_unit != "trial"
+        or result.evaluation_unit not in {"trial", "participant"}
         or result.threshold != 0.5
     ):
         raise ValueError("Unsupported result format.")
@@ -129,6 +137,17 @@ def _validate_run(result: RunResult) -> None:
         left & right for i, left in enumerate(partitions) for right in partitions[:i]
     ):
         raise ValueError("Participant splits must be non-empty and disjoint.")
+    if result.evaluation_unit == "participant":
+        if (
+            result.aggregation_method not in {"attention_pooling", "mean_probability"}
+            or result.evaluation_ids is None
+            or len(result.evaluation_ids) != len(result.y_true)
+            or len(set(result.evaluation_ids)) != len(result.evaluation_ids)
+            or set(result.evaluation_ids) != set(result.split["test"])
+        ):
+            raise ValueError("Invalid participant-level evaluation record.")
+    elif result.aggregation_method is not None or result.evaluation_ids is not None:
+        raise ValueError("Trial-level records cannot contain participant aggregation.")
     if set(result.metrics) != {"Accuracy", "Balanced accuracy", "ROC-AUC"}:
         raise ValueError("Incomplete metrics.")
     if not all(math.isfinite(v) and 0 <= v <= 1 for v in result.metrics.values()):
@@ -193,6 +212,7 @@ def tuning_conditions(
     digest = hashlib.sha256()
     for name in (
         model_file,
+        "mil.py",
         "data.py",
         "config.py",
         "training.py",
@@ -368,6 +388,7 @@ def run_cnn_tuning(
             build_model=build_cnn,
             model_name="1D CNN",
             n_trials=n_trials,
+            include_missingness_mask=True,
         )
 
 

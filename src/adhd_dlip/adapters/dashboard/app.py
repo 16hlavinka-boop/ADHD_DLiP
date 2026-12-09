@@ -38,6 +38,13 @@ def _inspect(directory: str, fingerprint: str) -> InspectionReport:
 def _show_result(run: RunResult, *, key: str) -> None:
     st.subheader("Run results")
     st.caption(f"{run.model} · {run.created_at} · run {run.run_id}")
+    if run.evaluation_unit == "participant":
+        st.caption(
+            f"Test scores are {_evaluation_description(run)}; "
+            f"{len(run.evaluation_ids or [])} held-out participants scored."
+        )
+    else:
+        st.caption("Test scores are per trial.")
     if run.tuning_id is not None:
         st.caption(f"Parameters from tuning: {run.tuning_id}")
     columns = st.columns(3)
@@ -99,6 +106,18 @@ def _record_json(run: RunResult | TuningResult) -> str:
     import json
 
     return json.dumps(asdict(run), indent=2, allow_nan=False)
+
+
+def _evaluation_description(run: RunResult) -> str:
+    methods = {
+        "attention_pooling": "learned attention pooling over trial features",
+        "mean_probability": "mean trial probability",
+    }
+    aggregation_method = run.aggregation_method or "unknown"
+    method = methods.get(aggregation_method, aggregation_method)
+    if run.evaluation_unit == "participant":
+        return f"per participant using {method}"
+    return "per trial"
 
 
 def _dataset_summary(report: InspectionReport) -> dict[str, str]:
@@ -336,7 +355,7 @@ def _parameter_tuning(
         chosen = {
             "Learning rate": f"{parameters['learning_rate']:.6g}",
             "Dropout": f"{parameters['dropout']:.0%}",
-            "Batch size": str(parameters["batch_size"]),
+            "Participants per batch": str(parameters["batch_size"]),
         }
         if model == "1D CNN":
             chosen["Conv layers"] = str(parameters["n_layers"])
@@ -381,7 +400,9 @@ def _cnn_experiment(input_dir: Path) -> None:
     st.subheader("New experiment")
     st.caption(
         "60/20/20 participant split, stratified by diagnosis. "
-        "Metrics are calculated per trial on held-out participants."
+        "Each participant's trials form one bag; learned attention pools trial "
+        "features before participant-level classification. The CNN's second "
+        "channel is 1 for samples still missing after cleaning, 0 otherwise."
     )
     output_dir = _run_storage(key="cnn")
     tuning = _parameter_tuning(input_dir, fingerprint, key="cnn", model="1D CNN")
@@ -395,7 +416,7 @@ def _cnn_experiment(input_dir: Path) -> None:
                 key="cnn_epochs",
             )
             batch_size = controls[1].number_input(
-                "Batch size",
+                "Participants per batch",
                 min_value=1,
                 value=CNNConfig.batch_size,
                 key="cnn_batch_size",
@@ -416,7 +437,7 @@ def _cnn_experiment(input_dir: Path) -> None:
             parameters = dict(tuning.parameters)
             st.caption(
                 f"Saved parameters · max epochs {parameters['epochs']} · "
-                f"batch size {parameters['batch_size']} · "
+                f"participants per batch {parameters['batch_size']} · "
                 f"seed {parameters['random_state']}"
             )
         submitted = st.form_submit_button(
@@ -445,7 +466,8 @@ def _lstm_experiment(input_dir: Path) -> None:
     st.subheader("New experiment")
     st.caption(
         "LSTM layers with dropout and sigmoid output. "
-        "Same 60/20/20 participant split and trial-level metrics as the CNN."
+        "Like the CNN, it learns from a bag of each participant's trials using "
+        "attention pooling."
     )
     output_dir = _run_storage(key="lstm")
     tuning = _parameter_tuning(input_dir, fingerprint, key="lstm", model="LSTM")
@@ -459,7 +481,7 @@ def _lstm_experiment(input_dir: Path) -> None:
                 key="lstm_epochs",
             )
             batch_size = controls[1].number_input(
-                "Batch size",
+                "Participants per batch",
                 min_value=1,
                 value=LSTMConfig.batch_size,
                 key="lstm_batch_size",
@@ -480,7 +502,7 @@ def _lstm_experiment(input_dir: Path) -> None:
             parameters = dict(tuning.parameters)
             st.caption(
                 f"Saved parameters · max epochs {parameters['epochs']} · "
-                f"batch size {parameters['batch_size']} · "
+                f"participants per batch {parameters['batch_size']} · "
                 f"seed {parameters['random_state']}"
             )
         submitted = st.form_submit_button(
@@ -536,9 +558,11 @@ def _compare() -> None:
         format_func=lambda key: f"{compatible[key].model} · {key}",
         key="compare_runs",
     )
+    evaluation_run = next(iter(compatible.values()))
     st.caption(
         "Identical dataset contents and participant splits only. "
-        "Single-split, trial-level scores; use validation loss for tuning."
+        f"Single-split scores are {_evaluation_description(evaluation_run)}; "
+        "use validation loss for tuning."
     )
     if len(selected) < 2:
         st.info("Select at least two compatible saved runs.")

@@ -15,8 +15,8 @@ from adhd_dlip.services.experiments import (
     tuning_conditions,
 )
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
-from adhd_dlip.services.models.data import load_sequence_data
-from adhd_dlip.services.models.split import split_data, split_subjects
+from adhd_dlip.services.models.data import load_sequence_data, make_subject_bags
+from adhd_dlip.services.models.split import split_subjects
 from adhd_dlip.services.models.training import fit_sequence_model
 
 
@@ -46,7 +46,7 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
         parameters: dict[str, Any] = {
             "learning_rate": trial.suggest_float("learning_rate", 1e-4, 1e-2, log=True),
             "dropout": trial.suggest_float("dropout", 0.1, 0.5, step=0.1),
-            "batch_size": trial.suggest_categorical("batch_size", [16, 32, 64]),
+            "batch_size": trial.suggest_categorical("batch_size", [1, 2, 4]),
         }
         if isinstance(config, CNNConfig):
             width = trial.suggest_categorical("base_filters", [8, 16, 32])
@@ -92,16 +92,20 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
     input_dir: Path,
     *,
     config: Config,
-    build_model: Callable[[Config], keras.Sequential],
+    build_model: Callable[[Config], keras.Model],
     model_name: str,
     n_trials: int,
+    include_missingness_mask: bool = False,
 ) -> TuningResult:
     """Select parameters on holdout validation without fitting a final test model."""
     dataset_id = dataset_fingerprint(input_dir)
-    X, y, groups = load_sequence_data(input_dir)
+    X, y, groups = load_sequence_data(
+        input_dir, include_missingness_mask=include_missingness_mask
+    )
     config = replace(config, input_length=X.shape[1], input_channels=X.shape[2])
-    X_train, y_train, X_val, y_val, _, _ = split_data(X, y, groups, config.random_state)
     partitions = split_subjects(y, groups, config.random_state)
+    X_train, train_mask, y_train = make_subject_bags(X, y, groups, partitions[0])
+    X_val, val_mask, y_val = make_subject_bags(X, y, groups, partitions[1])
     split = {
         name: ids.tolist()
         for name, ids in zip(("train", "validation", "test"), partitions, strict=True)
@@ -110,7 +114,12 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
 
     def score(candidate: Config) -> float:
         _, history = fit_sequence_model(
-            candidate, build_model, X_train, y_train, X_val, y_val
+            candidate,
+            build_model,
+            (X_train, train_mask),
+            y_train,
+            (X_val, val_mask),
+            y_val,
         )
         return min(history["val_loss"])
 

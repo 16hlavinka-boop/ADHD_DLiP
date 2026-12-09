@@ -1,4 +1,4 @@
-"""Shared training and evaluation protocol for CNN and LSTM baselines."""
+"""Shared participant-bag training and evaluation for CNN and LSTM models."""
 
 import logging
 from collections.abc import Callable
@@ -19,21 +19,23 @@ from adhd_dlip.services.experiments import (
     package_versions,
 )
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
-from adhd_dlip.services.models.data import load_sequence_data
-from adhd_dlip.services.models.split import split_data, split_subjects
+from adhd_dlip.services.models.data import load_sequence_data, make_subject_bags
+from adhd_dlip.services.models.split import split_subjects
 
 logger = logging.getLogger(__name__)
+
+BagInputs = tuple[NDArray[np.float32], NDArray[np.bool_]]
 
 
 def fit_sequence_model[Config: CNNConfig | LSTMConfig](
     candidate: Config,
-    build_model: Callable[[Config], keras.Sequential],
-    X_train: NDArray[np.float32],
+    build_model: Callable[[Config], keras.Model],
+    X_train: BagInputs,
     y_train: NDArray[np.int64],
-    X_val: NDArray[np.float32],
+    X_val: BagInputs,
     y_val: NDArray[np.int64],
-) -> tuple[keras.Sequential, dict[str, list[float]]]:
-    """Fit on training/validation inputs and restore best validation weights."""
+) -> tuple[keras.Model, dict[str, list[float]]]:
+    """Fit participant bags and restore weights with the best validation loss."""
     keras.backend.clear_session()
     keras.utils.set_random_seed(candidate.random_state)
     model = build_model(candidate)
@@ -60,13 +62,16 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
     input_dir: Path,
     *,
     config: Config,
-    build_model: Callable[[Config], keras.Sequential],
+    build_model: Callable[[Config], keras.Model],
     model_name: str,
+    include_missingness_mask: bool = False,
     tuning: TuningResult | None = None,
-) -> tuple[keras.Sequential, RunResult]:
-    """Train with manual or compatible saved parameters, then evaluate on test."""
+) -> tuple[keras.Model, RunResult]:
+    """Train on participant bags and evaluate once per held-out participant."""
     dataset_id = dataset_fingerprint(input_dir)
-    X, y, groups = load_sequence_data(input_dir)
+    X, y, groups = load_sequence_data(
+        input_dir, include_missingness_mask=include_missingness_mask
+    )
     config = replace(config, input_length=X.shape[1], input_channels=X.shape[2])
     partitions = split_subjects(y, groups, config.random_state)
     split = {
@@ -78,23 +83,25 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
             tuning, config=config, model=model_name, dataset_id=dataset_id, split=split
         )
 
-    # Split the dataset
-    X_train, y_train, X_val, y_val, X_test, y_test = split_data(
-        X, y, groups, config.random_state
-    )
+    X_train, train_mask, y_train = make_subject_bags(X, y, groups, partitions[0])
+    X_val, val_mask, y_val = make_subject_bags(X, y, groups, partitions[1])
+    X_test, test_mask, y_test = make_subject_bags(X, y, groups, partitions[2])
 
     model, history = fit_sequence_model(
-        config, build_model, X_train, y_train, X_val, y_val
+        config,
+        build_model,
+        (X_train, train_mask),
+        y_train,
+        (X_val, val_mask),
+        y_val,
     )
 
-    # Predict ADHD probabilities on the test set
-    y_prob = model.predict(X_test, verbose=0).ravel()
-
-    # Convert probabilities into binary predictions
+    y_prob = model.predict(
+        (X_test, test_mask), batch_size=config.batch_size, verbose=0
+    ).ravel()
     y_pred = (y_prob >= 0.5).astype(int)
 
-    # Evaluate model performance
-    logger.info("Test results")
+    logger.info("Participant-level test results (attention-pooled trial features)")
     metrics, matrix = evaluate_predictions(y_test, y_prob)
     for name, value in metrics.items():
         logger.info("%s: %.4f", name, value)
@@ -102,7 +109,10 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
     logger.info(
         "Classification report:\n%s",
         classification_report(
-            y_test, y_pred, target_names=["Control", "ADHD"], zero_division=0
+            y_test,
+            y_pred,
+            target_names=["Control", "ADHD"],
+            zero_division=0,
         ),
     )
     if dataset_fingerprint(input_dir) != dataset_id:
@@ -120,5 +130,8 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
         y_prob=y_prob.tolist(),
         versions=package_versions(),
         tuning_id=tuning.tuning_id if tuning is not None else None,
+        evaluation_unit="participant",
+        aggregation_method="attention_pooling",
+        evaluation_ids=partitions[2].tolist(),
     )
     return model, result

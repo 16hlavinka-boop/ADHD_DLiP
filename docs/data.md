@@ -69,6 +69,11 @@ Timestamps are averaged over the same blocks as the signals. Cleaning settings
 are stored under `adhd_dlip.preprocessing` in the Parquet schema metadata.
 Use `uv run adhd-dlip clean --help` for paths and preprocessing options.
 
+For the CNN, the input loader captures NaNs still present in the cleaned signal
+before zero-filling them. Its second channel is `1` for missing samples and `0`
+for observed samples. Gaps already interpolated during cleaning are not marked;
+the LSTM continues to receive only the signal channel.
+
 See the [CLI reference](cli.md) for source and path options, or the
 [Python API reference](api.md) for individual preparation functions.
 

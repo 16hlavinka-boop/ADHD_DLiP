@@ -5,7 +5,7 @@ from dataclasses import dataclass
 class CNNConfig:
     # Input dimensions
     input_length: int = 1600  # Determined by dataset
-    input_channels: int = 1  # Pupil diameter signal
+    input_channels: int = 2  # Pupil diameter and missingness mask
 
     # Convolutional layers
     n_layers: int = 3
@@ -19,7 +19,7 @@ class CNNConfig:
 
     # Training parameters
     learning_rate: float = 0.001
-    batch_size: int = 32
+    batch_size: int = 1
     epochs: int = 50  # Maximum number of epochs
     random_state: int = 42  # Reproducibility
 
@@ -32,6 +32,6 @@ class LSTMConfig:
     units: int = 32
     dropout: float = 0.3
     learning_rate: float = 0.001
-    batch_size: int = 32
+    batch_size: int = 1
     epochs: int = 50
     random_state: int = 42
