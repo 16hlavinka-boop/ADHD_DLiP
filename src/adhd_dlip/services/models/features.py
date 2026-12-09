@@ -73,6 +73,42 @@ def extract_basic_features(
     max_accumulated_before = float(np.nanmax(accumulated_before))
     max_accumulated_after = float(np.nanmax(accumulated_after))
 
+    def calculate_acceleration(
+        velocity: NDArray[np.float64],
+        time_ms: NDArray[np.float64],
+    ) -> NDArray[np.float64]:
+        """Calculate pupil dilation acceleration relative to initial velocity."""
+
+        acceleration = np.full(velocity.shape, np.nan, dtype=np.float64)
+
+        # Find the first valid velocity measurement
+        valid = np.flatnonzero(np.isfinite(velocity))
+
+        if len(valid) < 2:
+            return acceleration
+
+        start = valid[0]
+
+        # Calculate changes in velocity and time
+        delta_velocity = velocity - velocity[start]
+        delta_time = time_ms - time_ms[start]
+
+        # Avoid division by zero
+        np.divide(
+            delta_velocity,
+            delta_time,
+            out=acceleration,
+            where=delta_time > 0,
+        )
+
+        return acceleration
+
+    # Calculate pupil dilation acceleration
+    acceleration = calculate_acceleration(velocity, time_ms)
+
+    # Select acceleration between 5000 and 7000 ms
+    acceleration_window = acceleration[after_probe]
+
     return {
         # From Article, Pg 5, Table
         # Features 1–4: time-window statistics
@@ -126,4 +162,11 @@ def extract_basic_features(
         "max_velocity_difference": (
             float(np.nanmax(velocity_after)) - float(np.nanmax(velocity_before))
         ),
+        # Features 20–22: pupil dilation acceleration
+        # 20. Max pupil size acceleration during P5000−7000
+        # 21. Min pupil size acceleration during P5000−7000
+        # 22. Mean pupil size acceleration during P5000−7000
+        "max_acceleration_5000_7000": float(np.nanmax(acceleration_window)),
+        "min_acceleration_5000_7000": float(np.nanmin(acceleration_window)),
+        "mean_acceleration_5000_7000": float(np.nanmean(acceleration_window)),
     }
