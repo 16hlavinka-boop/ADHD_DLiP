@@ -21,6 +21,7 @@ from adhd_dlip.services.experiments import (
     save_tuning,
 )
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.models.data import validate_cleaned_data
 from adhd_dlip.services.parsing import prepare_dataset
 from adhd_dlip.services.preprocessing import (
     InspectionReport,
@@ -159,10 +160,10 @@ def _data() -> Path:
         )
         with st.expander("Cleaning settings"):
             st.caption(
-                "Drop fully missing trials, interpolate gaps, subsample, "
-                "and standardize each trial."
+                "Drop fully missing trials and interpolate gaps. "
+                "Keep full resolution; experiments handle averaging "
+                "and standardization."
             )
-            factor = st.number_input("Subsample factor", min_value=1, value=5)
             max_gap = st.number_input(
                 "Maximum gap (input samples)", min_value=0, value=500
             )
@@ -179,7 +180,6 @@ def _data() -> Path:
                     clean_dataset(
                         clean_input,
                         cleaned_dir,
-                        subsample_factor=int(factor),
                         max_gap=int(max_gap),
                     )
                 st.session_state["cnn_dataset"] = str(cleaned_dir)
@@ -232,8 +232,9 @@ def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
     else:
         try:
             fingerprint = dataset_fingerprint(input_dir)
+            validate_cleaned_data(input_dir)
             _inspect(str(input_dir.resolve()), fingerprint)
-            st.caption("Remaining missing samples are zero-filled for this baseline.")
+            st.caption("Inputs are averaged, standardized per trial, then zero-filled.")
             return input_dir, fingerprint
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Cannot inspect this dataset: {error}")
@@ -290,7 +291,11 @@ def _parameter_tuning(
             trials = controls[2].number_input(
                 "Optuna trials", min_value=1, value=10, key=f"{key}_trials"
             )
-            st.caption("Save a validation-only search. Run the experiment separately.")
+            st.caption(
+                "Search subsampling factors 5/16/20 and model parameters "
+                "on validation. "
+                "Run the experiment separately."
+            )
             submitted = st.form_submit_button(
                 "Tune and save", disabled=not fingerprint, key=f"tune_{key}"
             )
@@ -337,6 +342,7 @@ def _parameter_tuning(
             "Learning rate": f"{parameters['learning_rate']:.6g}",
             "Dropout": f"{parameters['dropout']:.0%}",
             "Batch size": str(parameters["batch_size"]),
+            "Subsample factor": str(parameters["subsample_factor"]),
         }
         if model == "1D CNN":
             chosen["Conv layers"] = str(parameters["n_layers"])
@@ -349,7 +355,8 @@ def _parameter_tuning(
         st.markdown("**Best Optuna parameters**")
         st.caption(
             f"Trial {selected_result.study['best_trial']} · validation loss "
-            f"{selected_result.study['best_validation_loss']:.4f}"
+            f"{selected_result.study['best_validation_loss']:.4f} · "
+            f"{parameters['input_length']} samples per trial"
         )
         st.dataframe(pd.DataFrame([chosen]), hide_index=True)
         with st.expander("Saved tuning details"):
@@ -387,7 +394,7 @@ def _cnn_experiment(input_dir: Path) -> None:
     tuning = _parameter_tuning(input_dir, fingerprint, key="cnn", model="1D CNN")
     with st.form("cnn_training"):
         if tuning is None:
-            controls = st.columns(3)
+            controls = st.columns(4)
             epochs = controls[0].number_input(
                 "Maximum epochs",
                 min_value=1,
@@ -407,10 +414,18 @@ def _cnn_experiment(input_dir: Path) -> None:
                 value=CNNConfig.random_state,
                 key="cnn_seed",
             )
+            factor = controls[3].number_input(
+                "Subsample factor",
+                min_value=1,
+                value=CNNConfig.subsample_factor,
+                key="cnn_subsample_factor",
+                help="Average this many consecutive samples; 1 keeps full resolution.",
+            )
             parameters = {
                 "epochs": int(epochs),
                 "batch_size": int(batch_size),
                 "random_state": int(seed),
+                "subsample_factor": int(factor),
             }
         else:
             parameters = dict(tuning.parameters)
@@ -451,7 +466,7 @@ def _lstm_experiment(input_dir: Path) -> None:
     tuning = _parameter_tuning(input_dir, fingerprint, key="lstm", model="LSTM")
     with st.form("lstm_training"):
         if tuning is None:
-            controls = st.columns(3)
+            controls = st.columns(4)
             epochs = controls[0].number_input(
                 "Maximum epochs",
                 min_value=1,
@@ -471,10 +486,18 @@ def _lstm_experiment(input_dir: Path) -> None:
                 value=LSTMConfig.random_state,
                 key="lstm_seed",
             )
+            factor = controls[3].number_input(
+                "Subsample factor",
+                min_value=1,
+                value=LSTMConfig.subsample_factor,
+                key="lstm_subsample_factor",
+                help="Average this many consecutive samples; 1 keeps full resolution.",
+            )
             parameters = {
                 "epochs": int(epochs),
                 "batch_size": int(batch_size),
                 "random_state": int(seed),
+                "subsample_factor": int(factor),
             }
         else:
             parameters = dict(tuning.parameters)
