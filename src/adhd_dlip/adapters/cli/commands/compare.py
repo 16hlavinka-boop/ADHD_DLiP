@@ -48,6 +48,7 @@ def command(
             ]
         )
         typer.echo(listing.to_string(index=False))
+        typer.echo("Matching Comparison values identify the same data and splits.")
         return
     by_id = {run.run_id: run for run in runs}
     missing = [run_id for run_id in run_ids if run_id not in by_id]
