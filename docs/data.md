@@ -53,19 +53,20 @@ only, or `--output-dir data/inspection` to save PNG files.
 Add `--show` to open saved plots too. Inspects `data/cleaned/` when present,
 otherwise `data/prepared/`, and prints the chosen path. Use `--input-dir` to
 select a dataset explicitly. The short-gap threshold follows saved cleaning
-settings, adjusted for subsampling; `--max-gap` overrides it in current samples.
+settings; `--max-gap` overrides it in current samples.
 Plot rendering requires Chrome or Chromium.
 
-## Clean and subsample
+## Clean
 
 ```bash
 uv run adhd-dlip clean
 ```
 
-This removes fully missing trials, interpolates internal gaps up to 500 input samples,
-averages every five samples, and standardizes each trial. Saves `X.npy` and
-aligned `trials.parquet` in `data/cleaned/`; long and edge gaps may remain NaN.
-Timestamps are averaged over the same blocks as the signals. Cleaning settings
+This removes fully missing trials and interpolates internal gaps up to 500 input
+samples. Saves full-resolution `X.npy` and aligned `trials.parquet` in
+`data/cleaned/`, preserving timestamps and the source signal scale; long and edge
+gaps may remain NaN. Model input preparation averages samples, standardizes each
+trial, and zero-fills remaining gaps during tuning/training. Cleaning settings
 are stored under `adhd_dlip.preprocessing` in the Parquet schema metadata.
 Use `uv run adhd-dlip clean --help` for paths and preprocessing options.
 

@@ -22,7 +22,7 @@ def validate_cleaned_data(input_dir: Path) -> None:
     ):
         raise ValueError(
             "Model inputs require full-resolution cleaned data. "
-            "Run clean into a new output directory before tuning or training."
+            "Use the clean command to prepare the dataset."
         )
 
 
