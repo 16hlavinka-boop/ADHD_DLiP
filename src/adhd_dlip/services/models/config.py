@@ -5,7 +5,7 @@ from dataclasses import dataclass
 class CNNConfig:
     # Input dimensions
     input_length: int = 1600  # Determined by dataset
-    input_channels: int = 1  # Pupil diameter signal
+    input_channels: int = 2  # Pupil diameter and missingness mask
 
     # Convolutional layers
     n_layers: int = 3

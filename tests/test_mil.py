@@ -24,27 +24,30 @@ def test_attention_pooling_ignores_padded_trial_embeddings():
 
 
 @pytest.mark.parametrize(
-    ("builder", "config"),
+    ("builder", "config", "channels"),
     [
         (
             build_cnn,
             CNNConfig(
                 input_length=8,
+                input_channels=2,
                 n_layers=1,
                 filters=(2,),
                 kernel_sizes=(3,),
                 dropout=0,
             ),
+            2,
         ),
         (
             build_lstm,
             LSTMConfig(input_length=8, units=2, dropout=0),
+            1,
         ),
     ],
 )
-def test_cnn_and_lstm_fit_one_label_for_each_trial_bag(builder, config):
+def test_cnn_and_lstm_fit_one_label_for_each_trial_bag(builder, config, channels):
     model = builder(config)
-    bags = np.random.default_rng(42).normal(size=(2, 3, 8, 1)).astype(np.float32)
+    bags = np.random.default_rng(42).normal(size=(2, 3, 8, channels)).astype(np.float32)
     masks = np.array([[True, True, False], [True, True, True]])
     labels = np.array([0, 1], dtype=np.float32)
 
@@ -91,6 +94,7 @@ def test_training_scores_one_prediction_for_each_held_out_person(tmp_path):
 
     assert result.evaluation_unit == "participant"
     assert result.aggregation_method == "attention_pooling"
+    assert result.parameters["input_channels"] == 2
     assert result.evaluation_ids == result.split["test"]
     assert len(result.y_true) == len(result.split["test"])
     assert len(result.y_prob) == len(result.split["test"])

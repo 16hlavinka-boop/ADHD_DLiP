@@ -95,10 +95,13 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
     build_model: Callable[[Config], keras.Model],
     model_name: str,
     n_trials: int,
+    include_missingness_mask: bool = False,
 ) -> TuningResult:
     """Select parameters on holdout validation without fitting a final test model."""
     dataset_id = dataset_fingerprint(input_dir)
-    X, y, groups = load_sequence_data(input_dir)
+    X, y, groups = load_sequence_data(
+        input_dir, include_missingness_mask=include_missingness_mask
+    )
     config = replace(config, input_length=X.shape[1], input_channels=X.shape[2])
     partitions = split_subjects(y, groups, config.random_state)
     X_train, train_mask, y_train = make_subject_bags(X, y, groups, partitions[0])

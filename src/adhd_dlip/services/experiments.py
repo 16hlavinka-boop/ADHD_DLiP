@@ -388,6 +388,7 @@ def run_cnn_tuning(
             build_model=build_cnn,
             model_name="1D CNN",
             n_trials=n_trials,
+            include_missingness_mask=True,
         )
 
 

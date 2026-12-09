@@ -9,13 +9,15 @@ from numpy.typing import NDArray
 
 def load_sequence_data(
     input_dir: Path = Path("data/cleaned"),
+    *,
+    include_missingness_mask: bool = False,
 ) -> tuple[NDArray[np.float32], NDArray[np.int64], NDArray[np.int64]]:
     """Return sequence inputs, ADHD labels, and subject IDs from cleaned data.
 
     Follow signal_row to align signals with trial metadata. Replace remaining
-    NaNs with zero and add the channel axis. Require binary labels, integer
-    subject IDs that fit int64, and one label per subject. Leave source files
-    unchanged.
+    NaNs with zero and optionally append a 1=missing, 0=observed channel before
+    adding the channel axis. Require binary labels, integer subject IDs that fit
+    int64, and one label per subject. Leave source files unchanged.
     """
     signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
     trials = pq.read_table(
@@ -49,8 +51,14 @@ def load_sequence_data(
         if np.unique(y[groups == subject]).size != 1:
             raise ValueError(f"Subject {subject} has conflicting ADHD labels.")
 
-    X = np.nan_to_num(signals[rows], nan=0.0).astype(np.float32)
-    return X[..., np.newaxis], y, groups
+    selected_signals = signals[rows]
+    missingness_mask = np.isnan(selected_signals)
+    X = np.nan_to_num(selected_signals, nan=0.0).astype(np.float32)
+    if include_missingness_mask:
+        X = np.stack((X, missingness_mask.astype(np.float32)), axis=-1)
+    else:
+        X = X[..., np.newaxis]
+    return X, y, groups
 
 
 def make_subject_bags(

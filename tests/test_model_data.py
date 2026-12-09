@@ -28,6 +28,12 @@ def test_load_sequence_data_aligns_inputs_without_changing_source_files(tmp_path
     np.testing.assert_array_equal(groups, [30, 10, 30])
     np.testing.assert_array_equal(np.load(tmp_path / "X.npy"), signals)
 
+    masked_X, _, _ = load_sequence_data(tmp_path, include_missingness_mask=True)
+
+    assert masked_X.shape == (3, 3, 2)
+    np.testing.assert_array_equal(masked_X[:, :, 0], [[4, 5, 6], [1, 0, -1], [2, 3, 0]])
+    np.testing.assert_array_equal(masked_X[:, :, 1], [[0, 0, 0], [0, 1, 0], [0, 0, 1]])
+
 
 def test_make_subject_bags_pads_trials_and_preserves_participant_order():
     X = np.array([[[20], [21]], [[10], [11]], [[22], [23]]], dtype=np.float32)

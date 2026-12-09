@@ -64,11 +64,14 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
     config: Config,
     build_model: Callable[[Config], keras.Model],
     model_name: str,
+    include_missingness_mask: bool = False,
     tuning: TuningResult | None = None,
 ) -> tuple[keras.Model, RunResult]:
     """Train on participant bags and evaluate once per held-out participant."""
     dataset_id = dataset_fingerprint(input_dir)
-    X, y, groups = load_sequence_data(input_dir)
+    X, y, groups = load_sequence_data(
+        input_dir, include_missingness_mask=include_missingness_mask
+    )
     config = replace(config, input_length=X.shape[1], input_channels=X.shape[2])
     partitions = split_subjects(y, groups, config.random_state)
     split = {

@@ -401,7 +401,8 @@ def _cnn_experiment(input_dir: Path) -> None:
     st.caption(
         "60/20/20 participant split, stratified by diagnosis. "
         "Each participant's trials form one bag; learned attention pools trial "
-        "features before participant-level classification."
+        "features before participant-level classification. The CNN's second "
+        "channel is 1 for samples still missing after cleaning, 0 otherwise."
     )
     output_dir = _run_storage(key="cnn")
     tuning = _parameter_tuning(input_dir, fingerprint, key="cnn", model="1D CNN")
