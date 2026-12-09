@@ -6,6 +6,8 @@ from dataclasses import asdict, replace
 from pathlib import Path
 
 import keras
+import numpy as np
+from numpy.typing import NDArray
 from sklearn.metrics import classification_report
 
 from adhd_dlip.services.experiments import (
@@ -19,6 +21,39 @@ from adhd_dlip.services.models.data import load_sequence_data
 from adhd_dlip.services.models.split import split_data, split_subjects
 
 logger = logging.getLogger(__name__)
+
+
+def fit_sequence_model[Config: CNNConfig | LSTMConfig](
+    X_train: NDArray[np.float32],
+    y_train: NDArray[np.int64],
+    *,
+    config: Config,
+    build_model: Callable[[Config], keras.Sequential],
+    validation_data: tuple[NDArray[np.float32], NDArray[np.int64]] | None,
+    epochs: int,
+    verbose: int = 2,
+) -> tuple[keras.Sequential, keras.callbacks.History]:
+    """Fit one sequence model, optionally using validation loss for early stopping."""
+    model = build_model(config)
+    callbacks = (
+        [
+            keras.callbacks.EarlyStopping(
+                monitor="val_loss", patience=5, restore_best_weights=True
+            )
+        ]
+        if validation_data is not None
+        else []
+    )
+    history = model.fit(
+        X_train,
+        y_train,
+        validation_data=validation_data,
+        epochs=epochs,
+        batch_size=config.batch_size,
+        callbacks=callbacks,
+        verbose=verbose,
+    )
+    return model, history
 
 
 def run_sequence_model[Config: CNNConfig | LSTMConfig](
@@ -40,23 +75,14 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
         X, y, groups, config.random_state
     )
 
-    # Build the model
-    model = build_model(config)
-
-    # Stop training when validation loss stops improving
-    early_stopping = keras.callbacks.EarlyStopping(
-        monitor="val_loss", patience=5, restore_best_weights=True
-    )
-
     # Train the model
-    history = model.fit(
+    model, history = fit_sequence_model(
         X_train,
         y_train,
+        config=config,
+        build_model=build_model,
         validation_data=(X_val, y_val),
         epochs=config.epochs,
-        batch_size=config.batch_size,
-        callbacks=[early_stopping],
-        verbose=2,
     )
 
     # Predict ADHD probabilities on the test set

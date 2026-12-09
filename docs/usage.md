@@ -30,8 +30,10 @@ uv run adhd-dlip dashboard
 ```
 
 Use the Data tab to prepare, inspect, and clean data, then run experiments in
-Exp: CNN or Exp: LSTM. Compare saved runs in Compare; only identical datasets
-and participant splits are grouped. Use validation loss for tuning and test
-metrics for final comparison. Run records are stored locally in `results/`;
-scores are trial-level from a single participant split.
+Exp: CNN or Exp: LSTM. CNN nested CV runs inner folds to select the stopping
+epoch (the median best epoch across inner folds) and outer participant folds to
+estimate performance; the existing single 60/20/20 CNN run remains available.
+Compare saved single-split runs in Compare; only identical datasets and
+participant splits are grouped. Run records are stored locally in `results/`,
+with nested-CV records under `results/nested-cv/`. Scores are trial-level.
 Use `--port` and `--headless` to control the local server.
