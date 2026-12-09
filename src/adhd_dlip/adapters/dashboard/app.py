@@ -339,8 +339,12 @@ def _parameter_tuning(
             "Batch size": str(parameters["batch_size"]),
         }
         if model == "1D CNN":
-            chosen["Filters"] = ", ".join(str(value) for value in parameters["filters"])
+            chosen["Conv layers"] = str(parameters["n_layers"])
+            chosen["Filters"] = ", ".join(
+                str(value) for value in parameters["filters"][: parameters["n_layers"]]
+            )
         else:
+            chosen["LSTM layers"] = str(parameters["n_layers"])
             chosen["LSTM units"] = str(parameters["units"])
         st.markdown("**Best Optuna parameters**")
         st.caption(
@@ -436,11 +440,11 @@ def _cnn_experiment(input_dir: Path) -> None:
 
 
 def _lstm_experiment(input_dir: Path) -> None:
-    """Independent controls for a single-layer LSTM experiment."""
+    """Independent controls for an LSTM experiment."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key="lstm")
     st.subheader("New experiment")
     st.caption(
-        "Single LSTM layer with dropout and sigmoid output. "
+        "LSTM layers with dropout and sigmoid output. "
         "Same 60/20/20 participant split and trial-level metrics as the CNN."
     )
     output_dir = _run_storage(key="lstm")

@@ -175,7 +175,7 @@ class TuningResult:
 
 
 def _fixed_parameters(parameters: dict[str, Any], model: str) -> dict[str, Any]:
-    searched = {"learning_rate", "dropout", "batch_size"}
+    searched = {"learning_rate", "dropout", "batch_size", "n_layers"}
     searched.add("filters" if model == "1D CNN" else "units")
     return {key: value for key, value in parameters.items() if key not in searched}
 
@@ -234,9 +234,16 @@ def _validate_tuning(result: TuningResult) -> None:
     trials = result.study["trials"]
     if not trials or result.study["n_trials"] != len(trials):
         raise ValueError("Incomplete tuning trials.")
+    if "n_layers" not in result.parameters or any(
+        "n_layers" not in trial for trial in trials
+    ):
+        raise ValueError("Tuning result lacks layer counts; run a new search.")
     if not all(math.isfinite(trial["validation_loss"]) for trial in trials):
         raise ValueError("Invalid tuning scores.")
     best = min(trials, key=lambda trial: trial["validation_loss"])
+    n_layers = result.parameters["n_layers"]
+    if not isinstance(n_layers, int) or n_layers < 1 or n_layers != best["n_layers"]:
+        raise ValueError("Selected layer count does not match the winning trial.")
     if (
         result.study["best_trial"] != best["trial"]
         or result.study["best_validation_loss"] != best["validation_loss"]
@@ -247,8 +254,12 @@ def _validate_tuning(result: TuningResult) -> None:
     ):
         raise ValueError("Selected parameters do not match tuning scores.")
     if result.model == "1D CNN":
+        if n_layers > min(
+            len(result.parameters["filters"]), len(result.parameters["kernel_sizes"])
+        ):
+            raise ValueError("Selected CNN depth exceeds its filter or kernel profile.")
         expected = [
-            best["base_filters"] * 2**i
+            min(best["base_filters"] * 2**i, 128)
             for i in range(len(result.parameters["kernel_sizes"]))
         ]
         if list(result.parameters["filters"]) != expected:
