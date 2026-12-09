@@ -39,7 +39,8 @@ app.command(name="inspect")(inspect.command)
 app.command(name="clean")(clean.command)
 app.command(name="train")(train.command)
 app.command(name="tune")(tune.command)
-app.command(name="compare")(compare.command)
+# Show the standard option terminator to separate bracketed placeholders in docs.
+app.command(name="compare", options_metavar="[OPTIONS] --")(compare.command)
 app.command(name="dashboard")(dashboard.command)
 
 
