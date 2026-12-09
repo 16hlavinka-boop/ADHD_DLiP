@@ -8,8 +8,9 @@ class CNNConfig:
     input_channels: int = 1  # Pupil diameter signal
 
     # Convolutional layers
-    filters: tuple[int, ...] = (16, 32, 64)  # Increasing feature capacity
-    kernel_sizes: tuple[int, ...] = (7, 5, 3)  # Temporal window sizes
+    n_layers: int = 3
+    filters: tuple[int, ...] = (16, 32, 64) + (128,) * 7
+    kernel_sizes: tuple[int, ...] = (7, 5) + (3,) * 8
     activation: str = "relu"
     pool_size: int = 2  # Halve temporal dimension
 
@@ -27,6 +28,7 @@ class CNNConfig:
 class LSTMConfig:
     input_length: int = 1600
     input_channels: int = 1
+    n_layers: int = 1
     units: int = 32
     dropout: float = 0.3
     learning_rate: float = 0.001
