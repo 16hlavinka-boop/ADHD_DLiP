@@ -50,11 +50,21 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
         }
         if isinstance(config, CNNConfig):
             width = trial.suggest_categorical("base_filters", [8, 16, 32])
+            max_layers = sum(
+                config.pool_size**depth <= config.input_length
+                for depth in range(1, min(10, len(config.kernel_sizes)) + 1)
+            )
+            if max_layers < 1:
+                raise ValueError(
+                    "CNN tuning requires room for at least one pooled layer."
+                )
+            parameters["n_layers"] = trial.suggest_int("n_layers", 1, max_layers)
             parameters["filters"] = tuple(
-                width * 2**index for index in range(len(config.kernel_sizes))
+                min(width * 2**index, 128) for index in range(len(config.kernel_sizes))
             )
         else:
             parameters["units"] = trial.suggest_categorical("units", [16, 32, 64])
+            parameters["n_layers"] = trial.suggest_int("n_layers", 1, 5)
         candidate = replace(config, **parameters)
         candidates[trial.number] = candidate
         value = float(score(candidate))
