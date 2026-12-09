@@ -23,6 +23,25 @@ a worked example.
 For help with a specific command, use `uv run adhd-dlip <command> --help`,
 for example `uv run adhd-dlip data --help`.
 
+## Model experiments
+
+```bash
+uv run adhd-dlip tune --model cnn --trials 10
+uv run adhd-dlip tune --model lstm --trials 10
+uv run adhd-dlip train --tuning tuning/<tuning-id>.json
+uv run adhd-dlip train --model lstm --epochs 50
+uv run adhd-dlip compare
+uv run adhd-dlip compare <cnn-run-id> <lstm-run-id> \
+  --output results/comparison.csv --roc-output results/roc.html
+```
+
+`tune` saves validation-only searches to `tuning/`. `train` defaults to CNN,
+infers the model and settings from `--tuning` when supplied, and saves evaluated
+runs to `results/`. Saved parameters receive the same compatibility checks as
+the dashboard; explicit overrides must remain compatible. `compare` lists runs
+when no IDs are supplied and compares only matching datasets and participant
+splits. ROC exports are self-contained HTML. Use `--help` for paths and budgets.
+
 ## Dashboard
 
 ```bash
@@ -34,4 +53,21 @@ Exp: CNN or Exp: LSTM. Compare saved runs in Compare; only identical datasets
 and participant splits are grouped. Use validation loss for tuning and test
 metrics for final comparison. Run records are stored locally in `results/`;
 scores are trial-level from a single participant split.
+Use **Tune and save parameters** in either experiment tab to search learning
+rate (0.0001–0.01), dropout (0.1–0.5), batch size (16/32/64), and model size
+(CNN base filters: 8/16/32; LSTM units: 16/32/64). Layer count is also searched:
+1–10 convolution/pooling blocks for CNN, and 1–5 recurrent layers for LSTM.
+CNN depth is capped when needed to keep at least one sample after pooling.
+Filters double per block up to a cap of 128. Depth ranges are informed by
+[McFly's search defaults](https://mcfly.readthedocs.io/en/latest/technical_doc.html),
+whose architectures differ from ours; validation must establish suitable depths.
+The trial budget defaults to 10 for a quick exploratory run; a thorough search
+needs a larger budget. Maximum epochs applies to each trial. Selection uses
+validation loss only.
+Small JSON artifacts in `tuning/` contain selected parameters, trial scores, and
+compatibility metadata and can be committed. Select saved parameters under
+**Parameters**, then **Run experiment** separately to train and evaluate on test
+participants. Reuse requires matching data, participant splits, fixed training
+settings, model code, validation strategy, and runtime versions. Evaluated runs
+reference the tuning artifact by ID; they remain in `results/`.
 Use `--port` and `--headless` to control the local server.

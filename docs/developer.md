@@ -54,6 +54,12 @@ participant splits, predictions, and metrics for saved run records.
 Keep model-specific training in `services/models`.
 CNN and LSTM share sequence loading and the training/evaluation protocol in
 `services/models/training.py`. Their dashboard controls remain separate.
+Optuna search in `services/models/tuning.py` accepts a validation scoring callable;
+it does not choose data splits or evaluate test data. The current caller uses a
+participant holdout; nested validation can later supply an inner-fold objective.
+`TuningResult` artifacts in `tuning/` are separate from evaluated `RunResult`
+records. Training checks compatibility before applying saved parameters and
+records only the tuning ID. Tuning never performs test-set evaluation.
 
 See [documentation setup](documentation.md) for previewing docs and
 [CONTRIBUTING.md](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md)

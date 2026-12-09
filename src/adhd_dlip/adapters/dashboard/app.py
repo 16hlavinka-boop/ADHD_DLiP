@@ -4,17 +4,21 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd  # type: ignore[import-untyped]
-import plotly.graph_objects as go
 import streamlit as st
-from sklearn.metrics import roc_curve
 
+from adhd_dlip.services.comparison import compare_runs
 from adhd_dlip.services.experiments import (
     RunResult,
+    TuningResult,
     dataset_fingerprint,
     load_runs,
+    load_tunings,
     run_cnn_experiment,
+    run_cnn_tuning,
     run_lstm_experiment,
+    run_lstm_tuning,
     save_run,
+    save_tuning,
 )
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
 from adhd_dlip.services.parsing import prepare_dataset
@@ -34,6 +38,8 @@ def _inspect(directory: str, fingerprint: str) -> InspectionReport:
 def _show_result(run: RunResult, *, key: str) -> None:
     st.subheader("Run results")
     st.caption(f"{run.model} · {run.created_at} · run {run.run_id}")
+    if run.tuning_id is not None:
+        st.caption(f"Parameters from tuning: {run.tuning_id}")
     columns = st.columns(3)
     for column, (name, value) in zip(columns, run.metrics.items(), strict=True):
         column.metric(name, f"{value:.3f}" if name == "ROC-AUC" else f"{value:.1%}")
@@ -82,14 +88,14 @@ def _show_result(run: RunResult, *, key: str) -> None:
         st.caption(f"Dataset: {run.dataset_path} · SHA-256: {run.dataset_id}")
         st.download_button(
             "Download run record",
-            data=_run_json(run),
+            data=_record_json(run),
             file_name=f"{run.run_id}.json",
             mime="application/json",
             key=f"{key}-{run.run_id}",
         )
 
 
-def _run_json(run: RunResult) -> str:
+def _record_json(run: RunResult | TuningResult) -> str:
     import json
 
     return json.dumps(asdict(run), indent=2, allow_nan=False)
@@ -260,6 +266,114 @@ def _show_latest_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
         _show_result(latest, key=f"{key}-latest")
 
 
+def _parameter_tuning(
+    input_dir: Path, fingerprint: str, *, key: str, model: str
+) -> TuningResult | None:
+    directory = Path("tuning")
+    with st.expander("Tune and save parameters"):
+        st.caption("Tuning files: `tuning/`.")
+        with st.form(f"{key}_tuning"):
+            controls = st.columns(3)
+            epochs = controls[0].number_input(
+                "Maximum epochs per trial",
+                min_value=1,
+                value=50,
+                key=f"{key}_tune_epochs",
+            )
+            seed = controls[1].number_input(
+                "Split and training seed",
+                min_value=0,
+                max_value=2**32 - 1,
+                value=42,
+                key=f"{key}_tune_seed",
+            )
+            trials = controls[2].number_input(
+                "Optuna trials", min_value=1, value=10, key=f"{key}_trials"
+            )
+            st.caption("Save a validation-only search. Run the experiment separately.")
+            submitted = st.form_submit_button(
+                "Tune and save", disabled=not fingerprint, key=f"tune_{key}"
+            )
+        if submitted:
+            try:
+                tuner = run_cnn_tuning if key == "cnn" else run_lstm_tuning
+                with st.spinner("Searching parameters on validation participants…"):
+                    result = tuner(
+                        input_dir,
+                        {"epochs": int(epochs), "random_state": int(seed)},
+                        n_trials=int(trials),
+                    )
+                    save_tuning(result, directory)
+                st.session_state[f"{key}_parameters"] = result.tuning_id
+                st.success(f"Tuning saved: {result.tuning_id}")
+            except (OSError, ValueError, KeyError) as error:
+                st.error(f"Tuning failed: {error}")
+    results, errors = load_tunings(directory)
+    for issue in errors:
+        st.warning(f"Skipped unreadable tuning result: {issue}")
+    matching = {
+        result.tuning_id: result
+        for result in results
+        if result.model == model and result.dataset_id == fingerprint
+    }
+    options = ["Manual parameters", *matching]
+    if st.session_state.get(f"{key}_parameters") not in options:
+        st.session_state[f"{key}_parameters"] = options[0]
+    selected = st.selectbox(
+        "Parameters",
+        options,
+        key=f"{key}_parameters",
+        format_func=lambda value: (
+            f"Saved · {value} · {matching[value].study['n_trials']} trials"
+            if value in matching
+            else value
+        ),
+        help="Checks data, split, model code, and runtime before reusing parameters.",
+    )
+    selected_result = matching.get(selected)
+    if selected_result is not None:
+        parameters = selected_result.parameters
+        chosen = {
+            "Learning rate": f"{parameters['learning_rate']:.6g}",
+            "Dropout": f"{parameters['dropout']:.0%}",
+            "Batch size": str(parameters["batch_size"]),
+        }
+        if model == "1D CNN":
+            chosen["Conv layers"] = str(parameters["n_layers"])
+            chosen["Filters"] = ", ".join(
+                str(value) for value in parameters["filters"][: parameters["n_layers"]]
+            )
+        else:
+            chosen["LSTM layers"] = str(parameters["n_layers"])
+            chosen["LSTM units"] = str(parameters["units"])
+        st.markdown("**Best Optuna parameters**")
+        st.caption(
+            f"Trial {selected_result.study['best_trial']} · validation loss "
+            f"{selected_result.study['best_validation_loss']:.4f}"
+        )
+        st.dataframe(pd.DataFrame([chosen]), hide_index=True)
+        with st.expander("Saved tuning details"):
+            st.caption(
+                f"{selected_result.created_at} · best validation loss "
+                f"{selected_result.study['best_validation_loss']:.3f}"
+            )
+            st.dataframe(pd.DataFrame(selected_result.study["trials"]), hide_index=True)
+            st.json(
+                {
+                    "parameters": selected_result.parameters,
+                    "conditions": selected_result.conditions,
+                }
+            )
+            st.download_button(
+                "Download tuning result",
+                _record_json(selected_result),
+                f"{selected_result.tuning_id}.json",
+                "application/json",
+                key=f"{key}_download_tuning",
+            )
+    return selected_result
+
+
 def _cnn_experiment(input_dir: Path) -> None:
     """Inputs and training controls for the CNN baseline experiment."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key="cnn")
@@ -270,21 +384,41 @@ def _cnn_experiment(input_dir: Path) -> None:
         "Metrics are calculated per trial on held-out participants."
     )
     output_dir = _run_storage(key="cnn")
+    tuning = _parameter_tuning(input_dir, fingerprint, key="cnn", model="1D CNN")
     with st.form("cnn_training"):
-        controls = st.columns(3)
-        epochs = controls[0].number_input(
-            "Maximum epochs", min_value=1, value=CNNConfig.epochs, key="cnn_epochs"
-        )
-        batch_size = controls[1].number_input(
-            "Batch size", min_value=1, value=CNNConfig.batch_size, key="cnn_batch_size"
-        )
-        seed = controls[2].number_input(
-            "Split and training seed",
-            min_value=0,
-            max_value=2**32 - 1,
-            value=CNNConfig.random_state,
-            key="cnn_seed",
-        )
+        if tuning is None:
+            controls = st.columns(3)
+            epochs = controls[0].number_input(
+                "Maximum epochs",
+                min_value=1,
+                value=CNNConfig.epochs,
+                key="cnn_epochs",
+            )
+            batch_size = controls[1].number_input(
+                "Batch size",
+                min_value=1,
+                value=CNNConfig.batch_size,
+                key="cnn_batch_size",
+            )
+            seed = controls[2].number_input(
+                "Split and training seed",
+                min_value=0,
+                max_value=2**32 - 1,
+                value=CNNConfig.random_state,
+                key="cnn_seed",
+            )
+            parameters = {
+                "epochs": int(epochs),
+                "batch_size": int(batch_size),
+                "random_state": int(seed),
+            }
+        else:
+            parameters = dict(tuning.parameters)
+            st.caption(
+                f"Saved parameters · max epochs {parameters['epochs']} · "
+                f"batch size {parameters['batch_size']} · "
+                f"seed {parameters['random_state']}"
+            )
         submitted = st.form_submit_button(
             "Run experiment", disabled=not fingerprint, key="run_cnn"
         )
@@ -293,11 +427,8 @@ def _cnn_experiment(input_dir: Path) -> None:
             with st.spinner("Training and evaluating on held-out participants…"):
                 run = run_cnn_experiment(
                     input_dir,
-                    {
-                        "epochs": int(epochs),
-                        "batch_size": int(batch_size),
-                        "random_state": int(seed),
-                    },
+                    parameters,
+                    tuning=tuning,
                 )
                 save_run(run, output_dir)
             st.session_state["latest_cnn_run"] = run.run_id
@@ -309,32 +440,49 @@ def _cnn_experiment(input_dir: Path) -> None:
 
 
 def _lstm_experiment(input_dir: Path) -> None:
-    """Independent controls for a single-layer LSTM experiment."""
+    """Independent controls for an LSTM experiment."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key="lstm")
     st.subheader("New experiment")
     st.caption(
-        "32 LSTM units, dropout 0.3, sigmoid output. "
+        "LSTM layers with dropout and sigmoid output. "
         "Same 60/20/20 participant split and trial-level metrics as the CNN."
     )
     output_dir = _run_storage(key="lstm")
+    tuning = _parameter_tuning(input_dir, fingerprint, key="lstm", model="LSTM")
     with st.form("lstm_training"):
-        controls = st.columns(3)
-        epochs = controls[0].number_input(
-            "Maximum epochs", min_value=1, value=LSTMConfig.epochs, key="lstm_epochs"
-        )
-        batch_size = controls[1].number_input(
-            "Batch size",
-            min_value=1,
-            value=LSTMConfig.batch_size,
-            key="lstm_batch_size",
-        )
-        seed = controls[2].number_input(
-            "Split and training seed",
-            min_value=0,
-            max_value=2**32 - 1,
-            value=LSTMConfig.random_state,
-            key="lstm_seed",
-        )
+        if tuning is None:
+            controls = st.columns(3)
+            epochs = controls[0].number_input(
+                "Maximum epochs",
+                min_value=1,
+                value=LSTMConfig.epochs,
+                key="lstm_epochs",
+            )
+            batch_size = controls[1].number_input(
+                "Batch size",
+                min_value=1,
+                value=LSTMConfig.batch_size,
+                key="lstm_batch_size",
+            )
+            seed = controls[2].number_input(
+                "Split and training seed",
+                min_value=0,
+                max_value=2**32 - 1,
+                value=LSTMConfig.random_state,
+                key="lstm_seed",
+            )
+            parameters = {
+                "epochs": int(epochs),
+                "batch_size": int(batch_size),
+                "random_state": int(seed),
+            }
+        else:
+            parameters = dict(tuning.parameters)
+            st.caption(
+                f"Saved parameters · max epochs {parameters['epochs']} · "
+                f"batch size {parameters['batch_size']} · "
+                f"seed {parameters['random_state']}"
+            )
         submitted = st.form_submit_button(
             "Run experiment", disabled=not fingerprint, key="run_lstm"
         )
@@ -343,11 +491,8 @@ def _lstm_experiment(input_dir: Path) -> None:
             with st.spinner("Training and evaluating on held-out participants…"):
                 run = run_lstm_experiment(
                     input_dir,
-                    {
-                        "epochs": int(epochs),
-                        "batch_size": int(batch_size),
-                        "random_state": int(seed),
-                    },
+                    parameters,
+                    tuning=tuning,
                 )
                 save_run(run, output_dir)
             st.session_state["latest_lstm_run"] = run.run_id
@@ -398,20 +543,7 @@ def _compare() -> None:
     if len(selected) < 2:
         st.info("Select at least two compatible saved runs.")
         return
-    table = pd.DataFrame(
-        [
-            {
-                "Model": compatible[key].model,
-                "Run": key,
-                "Epochs": len(compatible[key].history.get("loss", [])),
-                "Best validation loss": min(compatible[key].history["val_loss"])
-                if compatible[key].history.get("val_loss")
-                else None,
-                **compatible[key].metrics,
-            }
-            for key in selected
-        ]
-    )
+    table, figure = compare_runs([compatible[key] for key in selected])
     st.dataframe(
         table.style.format(
             {
@@ -426,24 +558,6 @@ def _compare() -> None:
     )
     st.download_button(
         "Download comparison", table.to_csv(index=False), "comparison.csv", "text/csv"
-    )
-    figure = go.Figure()
-    for key in selected:
-        run = compatible[key]
-        fpr, tpr, _ = roc_curve(run.y_true, run.y_prob)
-        figure.add_trace(
-            go.Scatter(x=fpr, y=tpr, name=f"{run.model} · {key}", mode="lines")
-        )
-    figure.add_trace(
-        go.Scatter(x=[0, 1], y=[0, 1], name="Chance", line={"dash": "dash"})
-    )
-    figure.update_layout(
-        title="Test ROC curves",
-        xaxis_title="False positive rate",
-        yaxis_title="True positive rate",
-        xaxis={"range": [0, 1]},
-        yaxis={"range": [0, 1]},
-        template="plotly_white",
     )
     st.plotly_chart(figure)
 
