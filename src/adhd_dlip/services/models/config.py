@@ -3,9 +3,10 @@ from dataclasses import dataclass
 
 @dataclass
 class CNNConfig:
-    # Input dimensions
+    # Model input dimensions after subsampling; inferred during training.
     input_length: int = 1600  # Determined by dataset
     input_channels: int = 1  # Pupil diameter signal
+    subsample_factor: int = 5
 
     # Convolutional layers
     n_layers: int = 3
@@ -28,6 +29,7 @@ class CNNConfig:
 class LSTMConfig:
     input_length: int = 1600
     input_channels: int = 1
+    subsample_factor: int = 5
     n_layers: int = 1
     units: int = 32
     dropout: float = 0.3
