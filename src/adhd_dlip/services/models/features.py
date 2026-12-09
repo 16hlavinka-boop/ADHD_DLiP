@@ -113,4 +113,17 @@ def extract_basic_features(
         "max_accumulated_velocity_difference": (
             max_accumulated_after - max_accumulated_before
         ),
+        # Features 17–19: velocity contrasts
+        # 17. MaxPSDV after PS − MaxAPSDV before PS
+        # 18. Mean pupil size dilation PS − MaxAPSDV before PS
+        # 19. MaxPSDV after PS − MaxASPDV before PS
+        "max_velocity_accumulated_difference": (
+            float(np.nanmax(velocity_after)) - max_accumulated_before
+        ),
+        "mean_velocity_accumulated_difference": (
+            float(np.nanmean(velocity_after)) - max_accumulated_before
+        ),
+        "max_velocity_difference": (
+            float(np.nanmax(velocity_after)) - float(np.nanmax(velocity_before))
+        ),
     }
