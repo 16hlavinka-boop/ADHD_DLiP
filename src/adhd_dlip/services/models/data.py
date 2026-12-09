@@ -13,9 +13,9 @@ def load_sequence_data(
     """Return sequence inputs, ADHD labels, and subject IDs from cleaned data.
 
     Follow signal_row to align signals with trial metadata. Replace remaining
-    NaNs with zero, convert signals to float32, and add the
-    channel axis: (trials, samples, 1). Require binary labels, integer subject
-    IDs that fit int64, and one label per subject. Leave source files unchanged.
+    NaNs with zero and add the channel axis. Require binary labels, integer
+    subject IDs that fit int64, and one label per subject. Leave source files
+    unchanged.
     """
     signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
     trials = pq.read_table(
@@ -51,3 +51,48 @@ def load_sequence_data(
 
     X = np.nan_to_num(signals[rows], nan=0.0).astype(np.float32)
     return X[..., np.newaxis], y, groups
+
+
+def make_subject_bags(
+    X: NDArray[np.float32],
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    subject_ids: NDArray[np.int64],
+) -> tuple[NDArray[np.float32], NDArray[np.bool_], NDArray[np.int64]]:
+    """Pad selected participants' trials into bags and return a trial mask."""
+    if (
+        X.ndim != 3
+        or y.ndim != 1
+        or groups.ndim != 1
+        or subject_ids.ndim != 1
+        or not len(X)
+        or y.shape != groups.shape
+        or len(X) != len(y)
+        or not len(subject_ids)
+        or len(np.unique(subject_ids)) != len(subject_ids)
+        or not np.isin(y, [0, 1]).all()
+    ):
+        raise ValueError("Participant bags require aligned non-empty trial data.")
+
+    trial_indices = [np.flatnonzero(groups == subject) for subject in subject_ids]
+    if any(not len(indices) for indices in trial_indices):
+        raise ValueError("Every requested participant must have at least one trial.")
+
+    max_trials = max(len(indices) for indices in trial_indices)
+    bags = np.zeros(
+        (len(subject_ids), max_trials, *X.shape[1:]),
+        dtype=np.float32,
+    )
+    trial_mask = np.zeros((len(subject_ids), max_trials), dtype=np.bool_)
+    subject_labels = np.empty(len(subject_ids), dtype=np.int64)
+    for index, rows in enumerate(trial_indices):
+        labels = np.unique(y[rows])
+        if len(labels) != 1:
+            raise ValueError(
+                f"Participant {subject_ids[index]} has conflicting ADHD labels."
+            )
+        bags[index, : len(rows)] = X[rows]
+        trial_mask[index, : len(rows)] = True
+        subject_labels[index] = labels[0]
+
+    return bags, trial_mask, subject_labels

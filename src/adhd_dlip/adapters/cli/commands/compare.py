@@ -55,6 +55,7 @@ def command(
     if missing:
         raise typer.BadParameter(f"Unknown run IDs: {', '.join(missing)}")
     table, figure = compare_runs([by_id[run_id] for run_id in run_ids])
+    evaluation_run = by_id[run_ids[0]]
     display = table.copy()
     for column in ("Accuracy", "Balanced accuracy"):
         display[column] = display[column].map("{:.1%}".format)
@@ -63,7 +64,17 @@ def command(
             index=False, float_format=lambda value: f"{value:.3f}", na_rep="—"
         )
     )
-    typer.echo("Single-split, trial-level scores; use validation loss for tuning.")
+    if evaluation_run.evaluation_unit == "participant":
+        aggregation = {
+            "attention_pooling": "learned attention pooling",
+            "mean_probability": "mean trial probability",
+        }.get(evaluation_run.aggregation_method or "unknown", "unknown")
+        typer.echo(
+            "Single-split participant-level scores; "
+            f"{aggregation} is used. Use validation loss for tuning."
+        )
+    else:
+        typer.echo("Single-split trial-level scores; use validation loss for tuning.")
     if (
         output is not None
         and roc_output is not None

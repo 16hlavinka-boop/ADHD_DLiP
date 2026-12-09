@@ -8,6 +8,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from adhd_dlip.services.models import load_sequence_data
+from adhd_dlip.services.models.data import make_subject_bags
 
 
 def test_load_sequence_data_aligns_inputs_without_changing_source_files(tmp_path):
@@ -26,6 +27,22 @@ def test_load_sequence_data_aligns_inputs_without_changing_source_files(tmp_path
     np.testing.assert_array_equal(y, [1, 0, 1])
     np.testing.assert_array_equal(groups, [30, 10, 30])
     np.testing.assert_array_equal(np.load(tmp_path / "X.npy"), signals)
+
+
+def test_make_subject_bags_pads_trials_and_preserves_participant_order():
+    X = np.array([[[20], [21]], [[10], [11]], [[22], [23]]], dtype=np.float32)
+    y = np.array([1, 0, 1], dtype=np.int64)
+    groups = np.array([20, 10, 20], dtype=np.int64)
+
+    bags, trial_mask, labels = make_subject_bags(
+        X, y, groups, np.array([10, 20], dtype=np.int64)
+    )
+
+    assert bags.shape == (2, 2, 2, 1)
+    np.testing.assert_array_equal(trial_mask, [[True, False], [True, True]])
+    np.testing.assert_array_equal(labels, [0, 1])
+    np.testing.assert_array_equal(bags[0, 0, :, 0], [10, 11])
+    np.testing.assert_array_equal(bags[0, 1], np.zeros((2, 1)))
 
 
 def test_cnn_builder_can_be_imported_without_a_local_dataset(tmp_path, monkeypatch):

@@ -52,19 +52,23 @@ Use the Data tab to prepare, inspect, and clean data, then run experiments in
 Exp: CNN or Exp: LSTM. Compare saved runs in Compare; only identical datasets
 and participant splits are grouped. Use validation loss for tuning and test
 metrics for final comparison. Run records are stored locally in `results/`;
-scores are trial-level from a single participant split.
+each participant's trials are trained jointly as a bag. Learned attention
+weights pool trial features before a single participant-level prediction. The
+participant split is unchanged, so all of one participant's trials remain
+together.
 Use **Tune and save parameters** in either experiment tab to search learning
-rate (0.0001–0.01), dropout (0.1–0.5), batch size (16/32/64), and model size
-(CNN base filters: 8/16/32; LSTM units: 16/32/64). Layer count is also searched:
+rate (0.0001–0.01), dropout (0.1–0.5), participant batch size (1/2/4), and
+model size (CNN base filters: 8/16/32; LSTM units: 16/32/64). Layer count is also
+searched:
 1–10 convolution/pooling blocks for CNN, and 1–5 recurrent layers for LSTM.
 CNN depth is capped when needed to keep at least one sample after pooling.
 Filters double per block up to a cap of 128. Depth ranges are informed by
 [McFly's search defaults](https://mcfly.readthedocs.io/en/latest/technical_doc.html),
 whose architectures differ from ours; validation must establish suitable depths.
-The trial budget defaults to 10 for a quick exploratory run; a thorough search
-needs a larger budget. Maximum epochs applies to each trial. Selection uses
-validation loss only.
-Small JSON artifacts in `tuning/` contain selected parameters, trial scores, and
+The parameter-search budget defaults to 10 candidate trials for a quick
+exploratory run; a thorough search needs a larger budget. Maximum epochs applies
+to each candidate. Selection uses validation loss only.
+Small JSON artifacts in `tuning/` contain selected parameters, candidate scores, and
 compatibility metadata and can be committed. Select saved parameters under
 **Parameters**, then **Run experiment** separately to train and evaluate on test
 participants. Reuse requires matching data, participant splits, fixed training
