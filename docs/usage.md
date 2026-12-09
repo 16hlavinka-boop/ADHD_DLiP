@@ -85,4 +85,8 @@ compatibility metadata and can be committed. Select saved parameters under
 participants. Reuse requires matching data, participant splits, fixed training
 settings, model code, validation strategy, and runtime versions. Evaluated runs
 reference the tuning artifact by ID; they remain in `results/`.
+
+CNN nested CV selects the stopping epoch across inner folds and estimates
+performance on outer participant folds. Its trial-level records are stored in
+`results/nested-cv/`.
 Use `--port` and `--headless` to control the local server.
