@@ -15,7 +15,7 @@ from adhd_dlip.services.experiments import (
     tuning_conditions,
 )
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
-from adhd_dlip.services.models.data import load_sequence_data
+from adhd_dlip.services.models.data import load_sequence_data, prepare_sequence_inputs
 from adhd_dlip.services.models.split import split_data, split_subjects
 from adhd_dlip.services.models.training import fit_sequence_model
 
@@ -31,9 +31,20 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     The scorer may use a holdout or aggregate inner-fold losses in nested CV.
     It must not use test participants. Model fitting and final evaluation belong
     to the caller; only candidate configurations and scores cross this boundary.
+    On entry, input_length is the full-resolution length; candidates contain
+    the model input length after their selected subsampling factor.
     """
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial.")
+    factors = [
+        factor
+        for factor in (5, 16, 20)
+        if factor <= config.input_length
+        and (config.input_length + factor - 1) // factor
+        >= (config.pool_size if isinstance(config, CNNConfig) else 1)
+    ]
+    if not factors:
+        raise ValueError("Input is too short for the subsampling search (5/16/20).")
     study = optuna.create_study(
         direction="minimize",
         sampler=optuna.samplers.TPESampler(
@@ -43,7 +54,10 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     candidates: dict[int, Config] = {}
 
     def objective(trial: optuna.Trial) -> float:
+        factor = trial.suggest_categorical("subsample_factor", factors)
         parameters: dict[str, Any] = {
+            "subsample_factor": factor,
+            "input_length": (config.input_length + factor - 1) // factor,
             "learning_rate": trial.suggest_float("learning_rate", 1e-4, 1e-2, log=True),
             "dropout": trial.suggest_float("dropout", 0.1, 0.5, step=0.1),
             "batch_size": trial.suggest_categorical("batch_size", [16, 32, 64]),
@@ -51,7 +65,7 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
         if isinstance(config, CNNConfig):
             width = trial.suggest_categorical("base_filters", [8, 16, 32])
             max_layers = sum(
-                config.pool_size**depth <= config.input_length
+                config.pool_size**depth <= parameters["input_length"]
                 for depth in range(1, min(10, len(config.kernel_sizes)) + 1)
             )
             if max_layers < 1:
@@ -110,7 +124,12 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
 
     def score(candidate: Config) -> float:
         _, history = fit_sequence_model(
-            candidate, build_model, X_train, y_train, X_val, y_val
+            candidate,
+            build_model,
+            prepare_sequence_inputs(X_train, candidate.subsample_factor),
+            y_train,
+            prepare_sequence_inputs(X_val, candidate.subsample_factor),
+            y_val,
         )
         return min(history["val_loss"])
 
