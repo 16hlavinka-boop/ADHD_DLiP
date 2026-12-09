@@ -332,6 +332,22 @@ def _parameter_tuning(
     )
     selected_result = matching.get(selected)
     if selected_result is not None:
+        parameters = selected_result.parameters
+        chosen = {
+            "Learning rate": f"{parameters['learning_rate']:.6g}",
+            "Dropout": f"{parameters['dropout']:.0%}",
+            "Batch size": str(parameters["batch_size"]),
+        }
+        if model == "1D CNN":
+            chosen["Filters"] = ", ".join(str(value) for value in parameters["filters"])
+        else:
+            chosen["LSTM units"] = str(parameters["units"])
+        st.markdown("**Best Optuna parameters**")
+        st.caption(
+            f"Trial {selected_result.study['best_trial']} · validation loss "
+            f"{selected_result.study['best_validation_loss']:.4f}"
+        )
+        st.dataframe(pd.DataFrame([chosen]), hide_index=True)
         with st.expander("Saved tuning details"):
             st.caption(
                 f"{selected_result.created_at} · best validation loss "
