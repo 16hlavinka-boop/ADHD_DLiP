@@ -1,4 +1,4 @@
-"""Clean pupil trials while keeping their labels aligned."""
+"""Clean pupil trials and provide per-trial model input transforms."""
 
 import json
 from pathlib import Path
@@ -84,28 +84,25 @@ def standardize_trials(X: np.ndarray) -> np.ndarray:
 def clean_trials(
     X: np.ndarray,
     y: np.ndarray,
-    subsample_factor: int = 5,
     max_gap: int = 500,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Remove empty trials, fill short gaps, average samples, and standardize."""
+    """Remove empty trials and fill short gaps, preserving sampling and scale."""
     X, y = remove_fully_missing_trials(X, y)
     X = interpolate_short_gaps(X, max_gap=max_gap)
-    X = subsample_trials(X, factor=subsample_factor)
-    return standardize_trials(X), y
+    return X, y
 
 
 def clean_dataset(
     input_dir: Path = Path("data/prepared"),
     output_dir: Path = Path("data/cleaned"),
     *,
-    subsample_factor: int = 5,
     max_gap: int = 500,
 ) -> Path:
     """Save cleaned signals and matching trial metadata in a new directory.
 
     Follow signal_row when loading trials, drop fully missing trials, and reset
-    signal_row for the cleaned arrays. Average time_ms over the same sample
-    blocks, when present. Record cleaning settings in Parquet schema metadata;
+    signal_row for the cleaned arrays. Preserve timestamps and sample count.
+    Record cleaning settings in Parquet schema metadata;
     max_gap is measured in input samples. Long and edge gaps can remain NaN.
     """
     if output_dir.exists():
@@ -129,7 +126,6 @@ def clean_dataset(
     cleaned, kept = clean_trials(
         signals[rows],
         np.arange(trials.num_rows),
-        subsample_factor=subsample_factor,
         max_gap=max_gap,
     )
     if not len(cleaned):
@@ -146,15 +142,6 @@ def clean_dataset(
             pc.list_value_length(timestamps).to_numpy() == signals.shape[1]
         ):
             raise ValueError("time_ms must contain one timestamp per input sample.")
-        times = timestamps.flatten().to_numpy().reshape(len(cleaned), signals.shape[1])
-        times = subsample_trials(times, factor=subsample_factor)
-        trials = trials.set_column(
-            trials.schema.get_field_index("time_ms"),
-            "time_ms",
-            pa.FixedSizeListArray.from_arrays(
-                pa.array(times.ravel()), cleaned.shape[1]
-            ).cast(pa.list_(pa.float64())),
-        )
     settings = {
         "input_dir": str(input_dir.resolve()),
         "input_samples_per_trial": signals.shape[1],
@@ -163,9 +150,8 @@ def clean_dataset(
         "max_gap": max_gap,
         "max_gap_unit": "input_samples",
         "interpolation": "cubic_spline",
-        "subsample_factor": subsample_factor,
-        "subsampling": "mean",
-        "standardization": "per_trial_z_score",
+        "subsampling": "none",
+        "standardization": "none",
     }
     trials = trials.replace_schema_metadata(
         {

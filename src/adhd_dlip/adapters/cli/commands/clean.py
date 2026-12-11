@@ -17,18 +17,14 @@ def command(
         Path,
         typer.Option(help="New directory for cleaned signals and trial metadata."),
     ] = Path("data/cleaned"),
-    subsample_factor: Annotated[
-        int, typer.Option(min=1, help="Number of consecutive samples to average.")
-    ] = 5,
     max_gap: Annotated[
         int, typer.Option(min=0, help="Maximum internal gap to fill, in input samples.")
     ] = 500,
 ) -> None:
-    """Remove empty trials, fill short gaps, subsample, and standardize signals."""
+    """Remove empty trials and fill short gaps, preserving the full resolution."""
     destination = clean_dataset(
         input_dir,
         output_dir,
-        subsample_factor=subsample_factor,
         max_gap=max_gap,
     )
     typer.echo(f"Saved cleaned signals and trial metadata to {destination}")

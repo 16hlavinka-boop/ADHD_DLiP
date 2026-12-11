@@ -7,7 +7,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from adhd_dlip.services.models import load_sequence_data
+from adhd_dlip.services.models import load_sequence_data, prepare_sequence_inputs
 
 
 def test_load_sequence_data_aligns_inputs_without_changing_source_files(tmp_path):
@@ -20,12 +20,29 @@ def test_load_sequence_data_aligns_inputs_without_changing_source_files(tmp_path
 
     X, y, groups = load_sequence_data(tmp_path)
 
-    np.testing.assert_array_equal(X[:, :, 0], [[4, 5, 6], [1, 0, -1], [2, 3, 0]])
+    np.testing.assert_array_equal(
+        X[:, :, 0], [[4, 5, 6], [1, np.nan, -1], [2, 3, np.nan]]
+    )
     assert X.shape == (3, 3, 1)
     assert X.dtype == np.float32
     np.testing.assert_array_equal(y, [1, 0, 1])
     np.testing.assert_array_equal(groups, [30, 10, 30])
     np.testing.assert_array_equal(np.load(tmp_path / "X.npy"), signals)
+
+
+def test_model_input_averages_before_normalizing_and_zero_filling():
+    X = np.array(
+        [[1, np.nan, 3, 7, np.nan, np.nan], [4, 4, 4, 4, 4, np.nan]],
+        dtype=np.float32,
+    )[..., None]
+    original = X.copy()
+
+    actual = prepare_sequence_inputs(X, subsample_factor=2)
+
+    np.testing.assert_allclose(actual[:, :, 0], [[-1, 1, 0], [0, 0, 0]])
+    np.testing.assert_array_equal(X, original)
+    assert actual.shape == (2, 3, 1)
+    assert actual.dtype == np.float32
 
 
 def test_cnn_builder_can_be_imported_without_a_local_dataset(tmp_path, monkeypatch):

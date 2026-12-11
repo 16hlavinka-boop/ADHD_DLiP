@@ -19,7 +19,7 @@ from adhd_dlip.services.experiments import (
     package_versions,
 )
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
-from adhd_dlip.services.models.data import load_sequence_data
+from adhd_dlip.services.models.data import load_sequence_data, prepare_sequence_inputs
 from adhd_dlip.services.models.split import split_data, split_subjects
 
 logger = logging.getLogger(__name__)
@@ -77,6 +77,9 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
         config = apply_tuning(
             tuning, config=config, model=model_name, dataset_id=dataset_id, split=split
         )
+
+    X = prepare_sequence_inputs(X, config.subsample_factor)
+    config = replace(config, input_length=X.shape[1], input_channels=X.shape[2])
 
     # Split the dataset
     X_train, y_train, X_val, y_val, X_test, y_test = split_data(

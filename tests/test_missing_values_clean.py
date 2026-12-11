@@ -1,8 +1,15 @@
 """Tests for missing-value cleaning and trial transforms."""
 
-import numpy as np
+import json
 
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from adhd_dlip.services.models import load_sequence_data
 from adhd_dlip.services.preprocessing.missing_values_clean import (
+    clean_dataset,
     clean_trials,
     interpolate_short_gaps,
     remove_fully_missing_trials,
@@ -57,9 +64,49 @@ def test_clean_trials_runs_steps_and_preserves_labels():
     )
     y = np.array([1, 0, 0])
 
-    cleaned_X, cleaned_y = clean_trials(X, y, subsample_factor=2, max_gap=2)
+    cleaned_X, cleaned_y = clean_trials(X, y, max_gap=2)
 
-    assert cleaned_X.shape == (2, 4)
+    assert cleaned_X.shape == (2, 8)
     np.testing.assert_array_equal(cleaned_y, [1, 0])
-    np.testing.assert_allclose(np.mean(cleaned_X, axis=1), [0, 0], atol=1e-12)
-    np.testing.assert_allclose(np.std(cleaned_X, axis=1), [1, 1])
+    np.testing.assert_allclose(
+        cleaned_X, [[0, 1, 8, 27, 64, 125, 216, 343], [1, 2, 3, 4, 5, 6, 7, 8]]
+    )
+
+
+def test_clean_dataset_preserves_full_resolution_timestamps_and_records(tmp_path):
+    source = tmp_path / "prepared"
+    source.mkdir()
+    signals = np.array([[1, 2, np.nan, 4], [np.nan] * 4, [5, 6, 7, 8]])
+    np.save(source / "X.npy", signals)
+    trials = pa.table(
+        {
+            "signal_row": [2, 1, 0],
+            "subject_id": [30, 20, 10],
+            "adhd_label": [1, 1, 0],
+            "time_ms": [[10, 11, 12, 13], [20, 21, 22, 23], [30, 31, 32, 33]],
+        }
+    )
+    pq.write_table(trials, source / "trials.parquet")
+    output = clean_dataset(source, tmp_path / "cleaned", max_gap=0)
+    cleaned = pq.read_table(output / "trials.parquet")
+
+    np.testing.assert_array_equal(np.load(output / "X.npy"), signals[[2, 0]])
+    assert cleaned["time_ms"].to_pylist() == [[10, 11, 12, 13], [30, 31, 32, 33]]
+    assert cleaned["signal_row"].to_pylist() == [0, 1]
+    assert cleaned["subject_id"].to_pylist() == [30, 10]
+    settings = json.loads(cleaned.schema.metadata[b"adhd_dlip.preprocessing"])
+    assert (
+        settings["input_samples_per_trial"] == settings["output_samples_per_trial"] == 4
+    )
+    assert settings["subsampling"] == settings["standardization"] == "none"
+    load_sequence_data(output)
+
+    settings["subsampling"] = "mean"
+    pq.write_table(
+        cleaned.replace_schema_metadata(
+            {b"adhd_dlip.preprocessing": json.dumps(settings).encode()}
+        ),
+        output / "trials.parquet",
+    )
+    with pytest.raises(ValueError, match="full-resolution cleaned data"):
+        load_sequence_data(output)

@@ -60,6 +60,9 @@ participant holdout; nested validation can later supply an inner-fold objective.
 `TuningResult` artifacts in `tuning/` are separate from evaluated `RunResult`
 records. Training checks compatibility before applying saved parameters and
 records only the tuning ID. Tuning never performs test-set evaluation.
+Cleaning preserves sample count and scale. The shared model input transform
+averages samples, standardizes each trial, and zero-fills gaps; both tuning and
+training use the saved subsampling factor and derived model input length.
 
 See [documentation setup](documentation.md) for previewing docs and
 [CONTRIBUTING.md](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md)

@@ -175,7 +175,14 @@ class TuningResult:
 
 
 def _fixed_parameters(parameters: dict[str, Any], model: str) -> dict[str, Any]:
-    searched = {"learning_rate", "dropout", "batch_size", "n_layers"}
+    searched = {
+        "learning_rate",
+        "dropout",
+        "batch_size",
+        "n_layers",
+        "subsample_factor",
+        "input_length",  # Derived from the chosen subsampling factor.
+    }
     searched.add("filters" if model == "1D CNN" else "units")
     return {key: value for key, value in parameters.items() if key not in searched}
 
@@ -201,7 +208,13 @@ def tuning_conditions(
     ):
         digest.update(name.encode())
         digest.update((Path(__file__).parent / "models" / name).read_bytes())
+    digest.update(
+        (
+            Path(__file__).parent / "preprocessing" / "missing_values_clean.py"
+        ).read_bytes()
+    )
     return {
+        "input_samples": config.input_length,
         "fixed_parameters": _fixed_parameters(asdict(config), model),
         "split": {key: sorted(ids) for key, ids in split.items()},
         "validation": {
@@ -221,6 +234,7 @@ def _validate_tuning(result: TuningResult) -> None:
     if result.schema_version != 1 or result.model not in {"1D CNN", "LSTM"}:
         raise ValueError("Unsupported tuning result format.")
     required = {
+        "input_samples",
         "fixed_parameters",
         "split",
         "validation",
@@ -234,13 +248,17 @@ def _validate_tuning(result: TuningResult) -> None:
     trials = result.study["trials"]
     if not trials or result.study["n_trials"] != len(trials):
         raise ValueError("Incomplete tuning trials.")
-    if "n_layers" not in result.parameters or any(
-        "n_layers" not in trial for trial in trials
-    ):
-        raise ValueError("Tuning result lacks layer counts; run a new search.")
     if not all(math.isfinite(trial["validation_loss"]) for trial in trials):
         raise ValueError("Invalid tuning scores.")
     best = min(trials, key=lambda trial: trial["validation_loss"])
+    factor = result.parameters["subsample_factor"]
+    samples = result.conditions["input_samples"]
+    if (
+        type(factor) is not int
+        or not 1 <= factor <= samples
+        or result.parameters["input_length"] != (samples + factor - 1) // factor
+    ):
+        raise ValueError("Invalid subsampling factor or model input length.")
     n_layers = result.parameters["n_layers"]
     if not isinstance(n_layers, int) or n_layers < 1 or n_layers != best["n_layers"]:
         raise ValueError("Selected layer count does not match the winning trial.")
@@ -249,7 +267,7 @@ def _validate_tuning(result: TuningResult) -> None:
         or result.study["best_validation_loss"] != best["validation_loss"]
         or any(
             result.parameters[key] != best[key]
-            for key in ("learning_rate", "dropout", "batch_size")
+            for key in ("learning_rate", "dropout", "batch_size", "subsample_factor")
         )
     ):
         raise ValueError("Selected parameters do not match tuning scores.")

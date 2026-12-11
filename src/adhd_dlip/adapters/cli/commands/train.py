@@ -32,6 +32,10 @@ def command(
         int | None,
         typer.Option(min=1, help="Batch size; defaults from model or tuning."),
     ] = None,
+    subsample_factor: Annotated[
+        int | None,
+        typer.Option(min=1, help="Samples to average; defaults from model or tuning."),
+    ] = None,
     seed: Annotated[
         int | None,
         typer.Option(
@@ -57,15 +61,16 @@ def command(
     ):
         raise typer.BadParameter("--model must match the saved tuning result.")
     parameters = dict(saved.parameters) if saved is not None else {}
-    if (
-        saved is not None
-        and batch_size is not None
-        and batch_size != parameters["batch_size"]
+    for name, value in (
+        ("batch_size", batch_size),
+        ("subsample_factor", subsample_factor),
     ):
-        raise typer.BadParameter("Batch size must match the saved tuning result.")
+        if saved is not None and value is not None and value != parameters[name]:
+            raise typer.BadParameter(f"{name} must match the saved tuning result.")
     for name, value in (
         ("epochs", epochs),
         ("batch_size", batch_size),
+        ("subsample_factor", subsample_factor),
         ("random_state", seed),
     ):
         if value is not None:
