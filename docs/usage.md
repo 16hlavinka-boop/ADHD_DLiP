@@ -87,6 +87,6 @@ settings, model code, validation strategy, and runtime versions. Evaluated runs
 reference the tuning artifact by ID; they remain in `results/`.
 
 CNN nested CV selects the stopping epoch across inner folds and estimates
-performance on outer participant folds. Its trial-level records are stored in
+performance on outer participant folds. Its participant-level records are stored in
 `results/nested-cv/`.
 Use `--port` and `--headless` to control the local server.

@@ -138,7 +138,7 @@ def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
     )
     st.caption(
         "Mean ± sample standard deviation across outer folds. "
-        "Metrics are trial-level; each participant is held out once."
+        "Metrics are participant-level; each participant is held out once."
     )
     with st.expander("Run details"):
         st.json({"parameters": run.parameters, "versions": run.versions})
@@ -596,7 +596,7 @@ def _nested_cnn_experiment(input_dir: Path) -> None:
             key="cnn_nested_epochs",
         )
         batch_size = controls[1].number_input(
-            "Batch size",
+            "Participants per batch",
             min_value=1,
             value=CNNConfig.batch_size,
             key="cnn_nested_batch_size",
