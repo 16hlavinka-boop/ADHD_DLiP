@@ -21,7 +21,7 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.models.config import CNNConfig, LSTMConfig, TrialPooling
 
 _training_lock = Lock()
 
@@ -138,7 +138,8 @@ def _validate_run(result: RunResult) -> None:
         raise ValueError("Participant splits must be non-empty and disjoint.")
     if result.evaluation_unit == "participant":
         if (
-            result.aggregation_method not in {"attention_pooling", "mean_probability"}
+            result.aggregation_method
+            not in {"attention_pooling", "mean_pooling", "mean_probability"}
             or result.evaluation_ids is None
             or len(result.evaluation_ids) != len(result.y_true)
             or len(set(result.evaluation_ids)) != len(result.evaluation_ids)
@@ -252,6 +253,12 @@ def _canonical(value: Any) -> str:
 def _validate_tuning(result: TuningResult) -> None:
     if result.schema_version != 1 or result.model not in {"1D CNN", "LSTM"}:
         raise ValueError("Unsupported tuning result format.")
+    TrialPooling(result.parameters["pooling"])
+    include_mask = result.parameters["include_missingness_mask"]
+    if type(include_mask) is not bool or result.parameters["input_channels"] != (
+        2 if include_mask else 1
+    ):
+        raise ValueError("Missingness setting must match the model input channels.")
     required = {
         "input_samples",
         "fixed_parameters",
@@ -405,7 +412,6 @@ def run_cnn_tuning(
             build_model=build_cnn,
             model_name="1D CNN",
             n_trials=n_trials,
-            include_missingness_mask=True,
         )
 
 

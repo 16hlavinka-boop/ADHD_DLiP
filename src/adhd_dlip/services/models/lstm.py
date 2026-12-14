@@ -12,7 +12,7 @@ from adhd_dlip.services.models.training import run_sequence_model
 
 
 def build_lstm(config: LSTMConfig) -> keras.Model:
-    """Encode each trial and classify its participant with attention pooling."""
+    """Encode each trial and pool its participant's trial features."""
     if config.n_layers < 1:
         raise ValueError("LSTM layer count must be positive.")
     trial_input = keras.Input(shape=(config.input_length, config.input_channels))
@@ -26,6 +26,7 @@ def build_lstm(config: LSTMConfig) -> keras.Model:
         trial_encoder,
         input_length=config.input_length,
         input_channels=config.input_channels,
+        pooling=config.pooling,
         dropout=config.dropout,
         learning_rate=config.learning_rate,
         name="lstm_mil",

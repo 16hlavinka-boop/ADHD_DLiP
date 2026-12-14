@@ -68,7 +68,6 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
     config: Config,
     build_model: Callable[[Config], keras.Model],
     model_name: str,
-    include_missingness_mask: bool = False,
     tuning: TuningResult | None = None,
 ) -> tuple[keras.Model, RunResult]:
     """Train on participant bags and evaluate once per held-out participant."""
@@ -77,7 +76,7 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
     config = replace(
         config,
         input_length=X.shape[1],
-        input_channels=2 if include_missingness_mask else 1,
+        input_channels=2 if config.include_missingness_mask else 1,
     )
     partitions = split_subjects(y, groups, config.random_state)
     split = {
@@ -90,7 +89,9 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
         )
 
     X = prepare_sequence_inputs(
-        X, config.subsample_factor, include_missingness_mask=include_missingness_mask
+        X,
+        config.subsample_factor,
+        include_missingness_mask=config.include_missingness_mask,
     )
     config = replace(config, input_length=X.shape[1], input_channels=X.shape[2])
 
@@ -112,7 +113,7 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
     ).ravel()
     y_pred = (y_prob >= 0.5).astype(int)
 
-    logger.info("Participant-level test results (attention-pooled trial features)")
+    logger.info("Participant-level test results (%s pooling)", config.pooling)
     metrics, matrix = evaluate_predictions(y_test, y_prob)
     for name, value in metrics.items():
         logger.info("%s: %.4f", name, value)
@@ -142,7 +143,7 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
         versions=package_versions(),
         tuning_id=tuning.tuning_id if tuning is not None else None,
         evaluation_unit="participant",
-        aggregation_method="attention_pooling",
+        aggregation_method=f"{config.pooling}_pooling",
         evaluation_ids=partitions[2].tolist(),
     )
     return model, result

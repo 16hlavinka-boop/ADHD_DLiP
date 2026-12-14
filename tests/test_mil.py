@@ -41,7 +41,7 @@ def test_attention_pooling_ignores_padded_trial_embeddings():
         (
             build_lstm,
             LSTMConfig(input_length=8, units=2, dropout=0),
-            1,
+            2,
         ),
     ],
 )
@@ -97,7 +97,7 @@ def test_tuned_training_scores_one_prediction_for_each_held_out_person(
         tune, run, channels = run_cnn_tuning, run_cnn_experiment, 2
     else:
         parameters.update(n_layers=1, units=2)
-        tune, run, channels = run_lstm_tuning, run_lstm_experiment, 1
+        tune, run, channels = run_lstm_tuning, run_lstm_experiment, 2
     tuning = tune(tmp_path, parameters, n_trials=1)
     tuning = load_tuning(save_tuning(tuning, tmp_path / "tuning"))
     result = run(tmp_path, parameters, tuning=tuning)

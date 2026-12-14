@@ -42,6 +42,7 @@ def build_cnn(config: CNNConfig) -> keras.Model:
         trial_encoder,
         input_length=config.input_length,
         input_channels=config.input_channels,
+        pooling=config.pooling,
         dropout=config.dropout,
         learning_rate=config.learning_rate,
         name="cnn_mil",
@@ -68,6 +69,5 @@ def run_cnn(
         config=config or CNNConfig(),
         build_model=build_cnn,
         model_name="1D CNN",
-        include_missingness_mask=True,
         tuning=tuning,
     )

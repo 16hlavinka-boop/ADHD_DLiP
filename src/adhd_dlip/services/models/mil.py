@@ -1,9 +1,11 @@
-"""Shared attention-based multiple-instance learning components."""
+"""Shared multiple-instance learning encoders and masked trial pooling."""
 
 from typing import Any
 
 import keras
 from keras import layers
+
+from adhd_dlip.services.models.config import TrialPooling
 
 
 @keras.saving.register_keras_serializable(package="adhd_dlip")
@@ -73,11 +75,28 @@ class AttentionPooling(layers.Layer):  # type: ignore[misc]
         }
 
 
+@keras.saving.register_keras_serializable(package="adhd_dlip")
+class MeanPooling(layers.Layer):  # type: ignore[misc]
+    """Average trial embeddings while excluding padded trials."""
+
+    def call(
+        self, inputs: tuple[keras.KerasTensor, keras.KerasTensor]
+    ) -> keras.KerasTensor:
+        embeddings, trial_mask = inputs
+        weights = keras.ops.expand_dims(
+            keras.ops.cast(trial_mask, embeddings.dtype), axis=-1
+        )
+        return keras.ops.sum(embeddings * weights, axis=1) / keras.ops.sum(
+            weights, axis=1
+        )
+
+
 def build_mil_classifier(
     trial_encoder: keras.Model,
     *,
     input_length: int,
     input_channels: int,
+    pooling: TrialPooling,
     dropout: float,
     learning_rate: float,
     name: str,
@@ -90,9 +109,13 @@ def build_mil_classifier(
     trial_embeddings = TrialBagEncoder(trial_encoder, name="shared_trial_encoder")(
         trial_bag
     )
-    participant_embedding = AttentionPooling(name="attention_pooling")(
-        (trial_embeddings, trial_mask)
-    )
+    if pooling == TrialPooling.attention:
+        pooling_layer = AttentionPooling(name="attention_pooling")
+    elif pooling == TrialPooling.mean:
+        pooling_layer = MeanPooling(name="mean_pooling")
+    else:
+        raise ValueError(f"Unknown trial pooling method: {pooling}")
+    participant_embedding = pooling_layer((trial_embeddings, trial_mask))
     participant_embedding = layers.Dropout(dropout)(participant_embedding)
     probability = layers.Dense(1, activation="sigmoid", name="participant_probability")(
         participant_embedding
