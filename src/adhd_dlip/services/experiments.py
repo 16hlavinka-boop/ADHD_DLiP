@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
-from statistics import mean, stdev
+from statistics import mean, median, stdev
 from threading import Lock
 from typing import Any
 from uuid import uuid4
@@ -260,6 +260,7 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
     outer_folds = result.parameters.get("outer_folds")
     inner_folds = result.parameters.get("inner_folds")
     max_epochs = result.parameters.get("epochs")
+    n_trials = result.parameters.get("n_trials")
     if (
         not isinstance(outer_folds, int)
         or outer_folds < 2
@@ -268,6 +269,8 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
         or inner_folds < 2
         or not isinstance(max_epochs, int)
         or max_epochs < 1
+        or type(n_trials) is not int
+        or n_trials < 1
     ):
         raise ValueError("Invalid nested-CV parameters.")
 
@@ -290,10 +293,15 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             or len(test_subjects) != len(fold.test_subjects)
             or len(fold.y_true) != len(fold.test_subjects)
             or len(fold.inner_best_epochs) != inner_folds
+            or type(fold.selected_epochs) is not int
             or not 1 <= fold.selected_epochs <= max_epochs
-            or any(not 1 <= epoch <= max_epochs for epoch in fold.inner_best_epochs)
+            or any(
+                type(epoch) is not int or not 1 <= epoch <= max_epochs
+                for epoch in fold.inner_best_epochs
+            )
         ):
             raise ValueError("Invalid or overlapping participant folds.")
+        _validate_nested_tuning(result, fold)
         held_out_subjects.update(test_subjects)
         metrics, matrix = evaluate_predictions(
             np.asarray(fold.y_true),
@@ -306,6 +314,71 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             raise ValueError("Fold metrics do not match saved predictions.")
     if held_out_subjects != all_subjects:
         raise ValueError("Outer test folds must cover every participant exactly once.")
+
+
+def _validate_nested_tuning(
+    result: NestedCVRunResult, fold: NestedCVFoldResult
+) -> None:
+    if not isinstance(fold.study, dict) or not isinstance(fold.parameters, dict):
+        raise ValueError("Invalid nested tuning metadata.")
+    study = fold.study
+    trials = study["trials"]
+    if (
+        study["method"] != "optuna"
+        or study["direction"] != "minimize"
+        or study["objective"] != "mean_minimum_inner_validation_loss"
+        or not trials
+        or study["n_trials"] != result.parameters["n_trials"]
+        or [trial["trial"] for trial in trials] != list(range(study["n_trials"]))
+        or not all(math.isfinite(trial["validation_loss"]) for trial in trials)
+    ):
+        raise ValueError("Incomplete or invalid nested tuning study.")
+    best = min(trials, key=lambda trial: trial["validation_loss"])
+    if (
+        study["best_trial"] != best["trial"]
+        or study["best_validation_loss"] != best["validation_loss"]
+        or fold.inner_best_epochs != best["inner_best_epochs"]
+        or fold.selected_epochs != math.ceil(median(fold.inner_best_epochs))
+        or fold.parameters["epochs"] != fold.selected_epochs
+        or any(
+            fold.parameters[name] != best[name]
+            for name in (
+                "learning_rate",
+                "dropout",
+                "batch_size",
+                "subsample_factor",
+                "n_layers",
+            )
+        )
+    ):
+        raise ValueError(
+            "Selected parameters or epochs do not match the winning trial."
+        )
+    factor = fold.parameters["subsample_factor"]
+    samples = result.parameters["input_length"]
+    if (
+        type(factor) is not int
+        or not 1 <= factor <= samples
+        or fold.parameters["input_length"] != (samples + factor - 1) // factor
+    ):
+        raise ValueError("Invalid nested model input length.")
+    if result.model == "1D CNN":
+        expected = [
+            min(best["base_filters"] * 2**index, 128)
+            for index in range(len(fold.parameters["kernel_sizes"]))
+        ]
+        if list(fold.parameters["filters"]) != expected:
+            raise ValueError("Selected filters do not match the winning trial.")
+    elif fold.parameters["units"] != best["units"]:
+        raise ValueError("Selected units do not match the winning trial.")
+    fixed = _fixed_parameters(fold.parameters, result.model)
+    for name in ("epochs", "random_state"):
+        fixed.pop(name)
+    if any(
+        _canonical(value) != _canonical(result.parameters[name])
+        for name, value in fixed.items()
+    ):
+        raise ValueError("Nested tuning changed fixed model settings.")
 
 
 def load_runs(output_dir: Path) -> tuple[list[RunResult], list[str]]:

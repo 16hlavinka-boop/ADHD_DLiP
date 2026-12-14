@@ -1,3 +1,5 @@
+from dataclasses import asdict, replace
+
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -39,39 +41,61 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
     metrics, confusion = evaluate_predictions(
         np.asarray(y_true), np.asarray(y_prob, dtype=np.float64)
     )
+    config = CNNConfig(input_length=1600, epochs=5)
+    trial_parameters = {
+        name: getattr(config, name)
+        for name in (
+            "learning_rate",
+            "dropout",
+            "batch_size",
+            "subsample_factor",
+            "n_layers",
+        )
+    }
     folds = [
         NestedCVFoldResult(
-            outer_fold=1,
-            train_subjects=[3, 4],
-            test_subjects=[1, 2],
-            inner_best_epochs=[2, 3],
-            selected_epochs=3,
+            outer_fold=index,
+            train_subjects=train,
+            test_subjects=test,
+            inner_best_epochs=epochs,
+            selected_epochs=selected,
             metrics=metrics,
             confusion=confusion,
             y_true=y_true,
             y_prob=y_prob,
-            parameters={"epochs": 3},
-            study={},
-        ),
-        NestedCVFoldResult(
-            outer_fold=2,
-            train_subjects=[1, 2],
-            test_subjects=[3, 4],
-            inner_best_epochs=[3, 4],
-            selected_epochs=4,
-            metrics=metrics,
-            confusion=confusion,
-            y_true=y_true,
-            y_prob=y_prob,
-            parameters={"epochs": 4},
-            study={},
-        ),
+            parameters=asdict(replace(config, input_length=320, epochs=selected)),
+            study={
+                "method": "optuna",
+                "direction": "minimize",
+                "objective": "mean_minimum_inner_validation_loss",
+                "n_trials": 1,
+                "best_trial": 0,
+                "best_validation_loss": 0.2,
+                "trials": [
+                    {
+                        **trial_parameters,
+                        "trial": 0,
+                        "validation_loss": 0.2,
+                        "base_filters": config.filters[0],
+                        "inner_best_epochs": epochs,
+                    }
+                ],
+            },
+        )
+        for index, (train, test, epochs, selected) in enumerate(
+            [([3, 4], [1, 2], [2, 3], 3), ([1, 2], [3, 4], [3, 4], 4)], start=1
+        )
     ]
     result = NestedCVRunResult(
         model="1D CNN",
         dataset_id="dataset",
         dataset_path=str(tmp_path),
-        parameters={"outer_folds": 2, "inner_folds": 2, "epochs": 5},
+        parameters={
+            **asdict(config),
+            "outer_folds": 2,
+            "inner_folds": 2,
+            "n_trials": 1,
+        },
         folds=folds,
         versions={},
     )
