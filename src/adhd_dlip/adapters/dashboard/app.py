@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
@@ -20,7 +21,7 @@ from adhd_dlip.services.experiments import (
     save_run,
     save_tuning,
 )
-from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.models.config import CNNConfig, LSTMConfig, TrialPooling
 from adhd_dlip.services.models.data import validate_cleaned_data
 from adhd_dlip.services.parsing import prepare_dataset
 from adhd_dlip.services.preprocessing import (
@@ -39,6 +40,13 @@ def _inspect(directory: str, fingerprint: str) -> InspectionReport:
 def _show_result(run: RunResult, *, key: str) -> None:
     st.subheader("Run results")
     st.caption(f"{run.model} · {run.created_at} · run {run.run_id}")
+    if run.evaluation_unit == "participant":
+        st.caption(
+            f"Test scores are {_evaluation_description(run)}; "
+            f"{len(run.evaluation_ids or [])} held-out participants scored."
+        )
+    else:
+        st.caption("Test scores are per trial.")
     if run.tuning_id is not None:
         st.caption(f"Parameters from tuning: {run.tuning_id}")
     columns = st.columns(3)
@@ -100,6 +108,19 @@ def _record_json(run: RunResult | TuningResult) -> str:
     import json
 
     return json.dumps(asdict(run), indent=2, allow_nan=False)
+
+
+def _evaluation_description(run: RunResult) -> str:
+    methods = {
+        "attention_pooling": "learned attention pooling over trial features",
+        "mean_pooling": "mean pooling over trial features",
+        "mean_probability": "mean trial probability",
+    }
+    aggregation_method = run.aggregation_method or "unknown"
+    method = methods.get(aggregation_method, aggregation_method)
+    if run.evaluation_unit == "participant":
+        return f"per participant using {method}"
+    return "per trial"
 
 
 def _dataset_summary(report: InspectionReport) -> dict[str, str]:
@@ -267,8 +288,32 @@ def _show_latest_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
         _show_result(latest, key=f"{key}-latest")
 
 
+def _experiment_settings(*, key: str) -> dict[str, Any]:
+    controls = st.columns(2)
+    pooling = controls[0].selectbox(
+        "Trial pooling",
+        list(TrialPooling),
+        format_func=lambda value: value.value.capitalize(),
+        key=f"{key}_pooling",
+        help="Attention learns weights; mean weights all valid trials equally.",
+    )
+    include_mask = controls[1].checkbox(
+        "Include missingness mask",
+        value=True,
+        key=f"{key}_missingness_mask",
+        help="Add a channel identifying averaging windows with no observed samples.",
+    )
+    st.caption("Pooling and missingness settings stay fixed during tuning.")
+    return {"pooling": pooling, "include_missingness_mask": include_mask}
+
+
 def _parameter_tuning(
-    input_dir: Path, fingerprint: str, *, key: str, model: str
+    input_dir: Path,
+    fingerprint: str,
+    *,
+    key: str,
+    model: str,
+    settings: dict[str, Any],
 ) -> TuningResult | None:
     directory = Path("tuning")
     with st.expander("Tune and save parameters"):
@@ -305,7 +350,7 @@ def _parameter_tuning(
                 with st.spinner("Searching parameters on validation participants…"):
                     result = tuner(
                         input_dir,
-                        {"epochs": int(epochs), "random_state": int(seed)},
+                        {**settings, "epochs": int(epochs), "random_state": int(seed)},
                         n_trials=int(trials),
                     )
                     save_tuning(result, directory)
@@ -319,7 +364,9 @@ def _parameter_tuning(
     matching = {
         result.tuning_id: result
         for result in results
-        if result.model == model and result.dataset_id == fingerprint
+        if result.model == model
+        and result.dataset_id == fingerprint
+        and all(result.parameters[name] == value for name, value in settings.items())
     }
     options = ["Manual parameters", *matching]
     if st.session_state.get(f"{key}_parameters") not in options:
@@ -341,7 +388,7 @@ def _parameter_tuning(
         chosen = {
             "Learning rate": f"{parameters['learning_rate']:.6g}",
             "Dropout": f"{parameters['dropout']:.0%}",
-            "Batch size": str(parameters["batch_size"]),
+            "Participants per batch": str(parameters["batch_size"]),
             "Subsample factor": str(parameters["subsample_factor"]),
         }
         if model == "1D CNN":
@@ -388,10 +435,14 @@ def _cnn_experiment(input_dir: Path) -> None:
     st.subheader("New experiment")
     st.caption(
         "60/20/20 participant split, stratified by diagnosis. "
-        "Metrics are calculated per trial on held-out participants."
+        "Each participant's trials form one bag; trial features are pooled "
+        "for one participant-level prediction."
     )
     output_dir = _run_storage(key="cnn")
-    tuning = _parameter_tuning(input_dir, fingerprint, key="cnn", model="1D CNN")
+    settings = _experiment_settings(key="cnn")
+    tuning = _parameter_tuning(
+        input_dir, fingerprint, key="cnn", model="1D CNN", settings=settings
+    )
     with st.form("cnn_training"):
         if tuning is None:
             controls = st.columns(4)
@@ -402,7 +453,7 @@ def _cnn_experiment(input_dir: Path) -> None:
                 key="cnn_epochs",
             )
             batch_size = controls[1].number_input(
-                "Batch size",
+                "Participants per batch",
                 min_value=1,
                 value=CNNConfig.batch_size,
                 key="cnn_batch_size",
@@ -422,6 +473,7 @@ def _cnn_experiment(input_dir: Path) -> None:
                 help="Average this many consecutive samples; 1 keeps full resolution.",
             )
             parameters = {
+                **settings,
                 "epochs": int(epochs),
                 "batch_size": int(batch_size),
                 "random_state": int(seed),
@@ -431,7 +483,7 @@ def _cnn_experiment(input_dir: Path) -> None:
             parameters = dict(tuning.parameters)
             st.caption(
                 f"Saved parameters · max epochs {parameters['epochs']} · "
-                f"batch size {parameters['batch_size']} · "
+                f"participants per batch {parameters['batch_size']} · "
                 f"seed {parameters['random_state']}"
             )
         submitted = st.form_submit_button(
@@ -460,10 +512,13 @@ def _lstm_experiment(input_dir: Path) -> None:
     st.subheader("New experiment")
     st.caption(
         "LSTM layers with dropout and sigmoid output. "
-        "Same 60/20/20 participant split and trial-level metrics as the CNN."
+        "Like the CNN, it pools trial features for one prediction per participant."
     )
     output_dir = _run_storage(key="lstm")
-    tuning = _parameter_tuning(input_dir, fingerprint, key="lstm", model="LSTM")
+    settings = _experiment_settings(key="lstm")
+    tuning = _parameter_tuning(
+        input_dir, fingerprint, key="lstm", model="LSTM", settings=settings
+    )
     with st.form("lstm_training"):
         if tuning is None:
             controls = st.columns(4)
@@ -474,7 +529,7 @@ def _lstm_experiment(input_dir: Path) -> None:
                 key="lstm_epochs",
             )
             batch_size = controls[1].number_input(
-                "Batch size",
+                "Participants per batch",
                 min_value=1,
                 value=LSTMConfig.batch_size,
                 key="lstm_batch_size",
@@ -494,6 +549,7 @@ def _lstm_experiment(input_dir: Path) -> None:
                 help="Average this many consecutive samples; 1 keeps full resolution.",
             )
             parameters = {
+                **settings,
                 "epochs": int(epochs),
                 "batch_size": int(batch_size),
                 "random_state": int(seed),
@@ -503,7 +559,7 @@ def _lstm_experiment(input_dir: Path) -> None:
             parameters = dict(tuning.parameters)
             st.caption(
                 f"Saved parameters · max epochs {parameters['epochs']} · "
-                f"batch size {parameters['batch_size']} · "
+                f"participants per batch {parameters['batch_size']} · "
                 f"seed {parameters['random_state']}"
             )
         submitted = st.form_submit_button(
@@ -559,9 +615,11 @@ def _compare() -> None:
         format_func=lambda key: f"{compatible[key].model} · {key}",
         key="compare_runs",
     )
+    evaluation_run = next(iter(compatible.values()))
     st.caption(
         "Identical dataset contents and participant splits only. "
-        "Single-split, trial-level scores; use validation loss for tuning."
+        f"Single-split scores are per {evaluation_run.evaluation_unit}. "
+        "Aggregation is shown per run; use validation loss for tuning."
     )
     if len(selected) < 2:
         st.info("Select at least two compatible saved runs.")

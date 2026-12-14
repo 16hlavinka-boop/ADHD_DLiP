@@ -27,14 +27,19 @@ def validate_cleaned_data(input_dir: Path) -> None:
 
 
 def prepare_sequence_inputs(
-    X: NDArray[np.float32], subsample_factor: int
+    X: NDArray[np.float32],
+    subsample_factor: int,
+    *,
+    include_missingness_mask: bool = False,
 ) -> NDArray[np.float32]:
-    """Average pupil samples, z-score each trial, then zero-fill remaining NaNs."""
+    """Average and z-score trials, optionally flag missing inputs, then zero-fill."""
     if subsample_factor > X.shape[1]:
         raise ValueError("Subsample factor cannot exceed the sequence length.")
     signals = subsample_trials(X[:, :, 0], factor=subsample_factor)
     signals = standardize_trials(signals)
     inputs: NDArray[np.float32] = np.nan_to_num(signals, nan=0.0).astype(np.float32)
+    if include_missingness_mask:
+        return np.stack((inputs, np.isnan(signals).astype(np.float32)), axis=-1)
     return inputs[..., np.newaxis]
 
 
@@ -85,3 +90,48 @@ def load_sequence_data(
     if np.isinf(X).any() or np.isnan(X).all(axis=1).any():
         raise ValueError("Cleaned trials must contain observations and no infinities.")
     return X[..., np.newaxis], y, groups
+
+
+def make_subject_bags(
+    X: NDArray[np.float32],
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    subject_ids: NDArray[np.int64],
+) -> tuple[NDArray[np.float32], NDArray[np.bool_], NDArray[np.int64]]:
+    """Pad selected participants' trials into bags and return a trial mask."""
+    if (
+        X.ndim != 3
+        or y.ndim != 1
+        or groups.ndim != 1
+        or subject_ids.ndim != 1
+        or not len(X)
+        or y.shape != groups.shape
+        or len(X) != len(y)
+        or not len(subject_ids)
+        or len(np.unique(subject_ids)) != len(subject_ids)
+        or not np.isin(y, [0, 1]).all()
+    ):
+        raise ValueError("Participant bags require aligned non-empty trial data.")
+
+    trial_indices = [np.flatnonzero(groups == subject) for subject in subject_ids]
+    if any(not len(indices) for indices in trial_indices):
+        raise ValueError("Every requested participant must have at least one trial.")
+
+    max_trials = max(len(indices) for indices in trial_indices)
+    bags = np.zeros(
+        (len(subject_ids), max_trials, *X.shape[1:]),
+        dtype=np.float32,
+    )
+    trial_mask = np.zeros((len(subject_ids), max_trials), dtype=np.bool_)
+    subject_labels = np.empty(len(subject_ids), dtype=np.int64)
+    for index, rows in enumerate(trial_indices):
+        labels = np.unique(y[rows])
+        if len(labels) != 1:
+            raise ValueError(
+                f"Participant {subject_ids[index]} has conflicting ADHD labels."
+            )
+        bags[index, : len(rows)] = X[rows]
+        trial_mask[index, : len(rows)] = True
+        subject_labels[index] = labels[0]
+
+    return bags, trial_mask, subject_labels

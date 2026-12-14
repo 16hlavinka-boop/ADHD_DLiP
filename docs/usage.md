@@ -31,6 +31,7 @@ uv run adhd-dlip tune --model lstm --trials 10
 uv run adhd-dlip train --tuning tuning/<tuning-id>.json
 uv run adhd-dlip train --model lstm --epochs 50
 uv run adhd-dlip train --model lstm --subsample-factor 20
+uv run adhd-dlip train --model lstm --pooling mean --no-missingness-mask
 uv run adhd-dlip compare
 uv run adhd-dlip compare <cnn-run-id> <lstm-run-id> \
   --output results/comparison.csv --roc-output results/roc.html
@@ -42,6 +43,9 @@ runs to `results/`. Saved parameters receive the same compatibility checks as
 the dashboard; explicit overrides must remain compatible. `compare` lists runs
 when no IDs are supplied and compares only matching datasets and participant
 splits. ROC exports are self-contained HTML. Use `--help` for paths and budgets.
+Both `train` and `tune` accept `--pooling attention|mean` and
+`--missingness-mask` / `--no-missingness-mask`. Defaults are attention pooling
+and an enabled missingness mask for both models.
 
 ## Dashboard
 
@@ -53,10 +57,16 @@ Use the Data tab to prepare, inspect, and clean data, then run experiments in
 Exp: CNN or Exp: LSTM. Compare saved runs in Compare; only identical datasets
 and participant splits are grouped. Use validation loss for tuning and test
 metrics for final comparison. Run records are stored locally in `results/`;
-scores are trial-level from a single participant split.
+each participant's trials are trained jointly as a bag. **Trial pooling** selects
+learned attention or the mean of valid trial features before one participant-level
+prediction. **Include missingness mask** controls the extra input channel. Both
+settings stay fixed during tuning and are saved with the parameters; saved tuning
+choices match the selected pooling and mask settings. All trials from one
+participant remain together in the participant split.
 Use **Tune and save parameters** in either experiment tab to search learning
-rate (0.0001–0.01), dropout (0.1–0.5), batch size (16/32/64), and model size
-(CNN base filters: 8/16/32; LSTM units: 16/32/64). Layer count is also searched:
+rate (0.0001–0.01), dropout (0.1–0.5), participant batch size (1/2/4), and
+model size (CNN base filters: 8/16/32; LSTM units: 16/32/64). Layer count is also
+searched:
 1–10 convolution/pooling blocks for CNN, and 1–5 recurrent layers for LSTM.
 Optuna also selects the subsampling factor from 5/16/20, giving 1600/500/400
 samples for the full-resolution 8000-sample trials. Inputs are averaged while
@@ -66,10 +76,10 @@ CNN depth is capped when needed to keep at least one sample after pooling.
 Filters double per block up to a cap of 128. Depth ranges are informed by
 [McFly's search defaults](https://mcfly.readthedocs.io/en/latest/technical_doc.html),
 whose architectures differ from ours; validation must establish suitable depths.
-The trial budget defaults to 10 for a quick exploratory run; a thorough search
-needs a larger budget. Maximum epochs applies to each trial. Selection uses
-validation loss only.
-Small JSON artifacts in `tuning/` contain selected parameters, trial scores, and
+The parameter-search budget defaults to 10 candidate trials for a quick
+exploratory run; a thorough search needs a larger budget. Maximum epochs applies
+to each candidate. Selection uses validation loss only.
+Small JSON artifacts in `tuning/` contain selected parameters, candidate scores, and
 compatibility metadata and can be committed. Select saved parameters under
 **Parameters**, then **Run experiment** separately to train and evaluate on test
 participants. Reuse requires matching data, participant splits, fixed training
