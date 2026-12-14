@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from adhd_dlip.adapters.cli.commands._models import Model
+from adhd_dlip.services.models.config import TrialPooling
 
 
 def command(
@@ -39,6 +40,17 @@ def command(
         int | None,
         typer.Option(min=1, help="Samples to average; defaults from model or tuning."),
     ] = None,
+    pooling: Annotated[
+        TrialPooling | None,
+        typer.Option(help="Trial pooling; defaults from model or tuning."),
+    ] = None,
+    missingness_mask: Annotated[
+        bool | None,
+        typer.Option(
+            "--missingness-mask/--no-missingness-mask",
+            help="Missingness input channel; defaults from model or tuning.",
+        ),
+    ] = None,
     seed: Annotated[
         int | None,
         typer.Option(
@@ -67,6 +79,8 @@ def command(
     for name, value in (
         ("batch_size", batch_size),
         ("subsample_factor", subsample_factor),
+        ("pooling", pooling),
+        ("include_missingness_mask", missingness_mask),
     ):
         if saved is not None and value is not None and value != parameters[name]:
             raise typer.BadParameter(f"{name} must match the saved tuning result.")
@@ -74,6 +88,8 @@ def command(
         ("epochs", epochs),
         ("batch_size", batch_size),
         ("subsample_factor", subsample_factor),
+        ("pooling", pooling),
+        ("include_missingness_mask", missingness_mask),
         ("random_state", seed),
     ):
         if value is not None:
@@ -86,7 +102,8 @@ def command(
         score = f"{metric:.3f}" if name == "ROC-AUC" else f"{metric:.1%}"
         typer.echo(f"{name}: {score}")
     typer.echo(
-        "Participant-level test scores use learned attention over all trial features."
+        f"Participant-level test scores use {result.parameters['pooling']} pooling "
+        "over trial features."
     )
     typer.echo("Test confusion matrix (participant count and % within each class):")
     for name, row in zip(("Control", "ADHD"), result.confusion, strict=True):

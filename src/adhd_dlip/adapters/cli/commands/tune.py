@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from adhd_dlip.adapters.cli.commands._models import Model
+from adhd_dlip.services.models.config import TrialPooling
 
 
 def command(
@@ -19,6 +20,16 @@ def command(
     ] = Path("tuning"),
     trials: Annotated[int, typer.Option(min=1, help="Optuna trial budget.")] = 10,
     epochs: Annotated[int, typer.Option(min=1, help="Maximum epochs per trial.")] = 50,
+    pooling: Annotated[
+        TrialPooling, typer.Option(help="Fixed trial pooling for this search.")
+    ] = TrialPooling.attention,
+    missingness_mask: Annotated[
+        bool,
+        typer.Option(
+            "--missingness-mask/--no-missingness-mask",
+            help="Include the missingness input channel throughout this search.",
+        ),
+    ] = True,
     seed: Annotated[
         int,
         typer.Option(min=0, max=2**32 - 1, help="Split, training, and search seed."),
@@ -36,7 +47,12 @@ def command(
     tuner = run_cnn_tuning if model == Model.cnn else run_lstm_tuning
     result = tuner(
         input_dir,
-        {"epochs": epochs, "random_state": seed},
+        {
+            "epochs": epochs,
+            "random_state": seed,
+            "pooling": pooling,
+            "include_missingness_mask": missingness_mask,
+        },
         n_trials=trials,
     )
     path = save_tuning(result, output_dir)
