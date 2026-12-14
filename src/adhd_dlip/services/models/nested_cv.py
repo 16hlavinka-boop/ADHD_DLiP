@@ -1,7 +1,9 @@
 """Nested participant-level cross-validation for sequence models."""
 
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
@@ -14,12 +16,15 @@ from adhd_dlip.services.experiments import (
     evaluate_predictions,
     package_versions,
 )
-from adhd_dlip.services.models.config import CNNConfig
+from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
 from adhd_dlip.services.models.data import (
     load_sequence_data,
     make_subject_bags,
     prepare_sequence_inputs,
 )
+
+if TYPE_CHECKING:
+    import keras
 
 
 def split_subjects_cv(
@@ -58,15 +63,16 @@ def split_subjects_cv(
     ]
 
 
-def run_nested_cnn_cv(
+def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     input_dir: Path = Path("data/cleaned"),
     *,
-    config: CNNConfig,
+    config: Config,
+    build_model: Callable[[Config], "keras.Model"],
+    model_name: str,
     outer_folds: int = 5,
     inner_folds: int = 3,
 ) -> NestedCVRunResult:
     """Select the stopping epoch in inner folds and score once per outer fold."""
-    from adhd_dlip.services.models.cnn import build_cnn
     from adhd_dlip.services.models.training import fit_sequence_model
 
     dataset_id = dataset_fingerprint(input_dir)
@@ -109,7 +115,7 @@ def run_nested_cnn_cv(
                     )
                     % 2**32,
                 ),
-                build_cnn,
+                build_model,
                 (X_train, train_mask),
                 y_train,
                 (X_val, val_mask),
@@ -134,7 +140,7 @@ def run_nested_cnn_cv(
                 )
                 % 2**32,
             ),
-            build_cnn,
+            build_model,
             (X_train, train_mask),
             y_train,
             verbose=0,
@@ -170,7 +176,7 @@ def run_nested_cnn_cv(
         }
     )
     return NestedCVRunResult(
-        model="1D CNN",
+        model=model_name,
         dataset_id=dataset_id,
         dataset_path=str(input_dir.resolve()),
         parameters=parameters,

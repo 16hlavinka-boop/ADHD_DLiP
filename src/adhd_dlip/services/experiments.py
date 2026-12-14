@@ -535,8 +535,9 @@ def run_nested_cnn_experiment(
     input_dir: Path, parameters: dict[str, Any]
 ) -> NestedCVRunResult:
     """Run nested participant-level CV for the CNN under the shared Keras lock."""
+    from adhd_dlip.services.models.cnn import build_cnn
     from adhd_dlip.services.models.config import CNNConfig
-    from adhd_dlip.services.models.nested_cv import run_nested_cnn_cv
+    from adhd_dlip.services.models.nested_cv import run_nested_sequence_cv
 
     config = CNNConfig(
         epochs=int(parameters["epochs"]),
@@ -544,9 +545,11 @@ def run_nested_cnn_experiment(
         random_state=int(parameters["random_state"]),
     )
     with _training_lock:
-        return run_nested_cnn_cv(
+        return run_nested_sequence_cv(
             input_dir,
             config=config,
+            build_model=build_cnn,
+            model_name="1D CNN",
             outer_folds=int(parameters["outer_folds"]),
             inner_folds=int(parameters["inner_folds"]),
         )

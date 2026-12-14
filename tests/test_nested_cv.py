@@ -12,7 +12,10 @@ from adhd_dlip.services.experiments import (
     save_nested_cv_run,
 )
 from adhd_dlip.services.models.config import CNNConfig
-from adhd_dlip.services.models.nested_cv import run_nested_cnn_cv, split_subjects_cv
+from adhd_dlip.services.models.nested_cv import (
+    run_nested_sequence_cv,
+    split_subjects_cv,
+)
 
 
 def test_subject_folds_keep_participants_together_and_stratified():
@@ -83,6 +86,8 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
 def test_nested_cnn_run_saves_fold_records_separately_from_single_split(tmp_path):
     pytest.importorskip("tensorflow")
 
+    from adhd_dlip.services.models.cnn import build_cnn
+
     signals = np.arange(8 * 8, dtype=np.float32).reshape(8, 8)
     labels = np.array([0, 0, 0, 0, 1, 1, 1, 1], dtype=np.int64)
     subjects = np.arange(100, 108, dtype=np.int64)
@@ -98,8 +103,10 @@ def test_nested_cnn_run_saves_fold_records_separately_from_single_split(tmp_path
         tmp_path / "trials.parquet",
     )
 
-    result = run_nested_cnn_cv(
+    result = run_nested_sequence_cv(
         tmp_path,
+        build_model=build_cnn,
+        model_name="1D CNN",
         config=CNNConfig(
             n_layers=1,
             filters=(2,),
