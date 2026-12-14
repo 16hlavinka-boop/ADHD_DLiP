@@ -49,6 +49,12 @@ class AttentionPooling(layers.Layer):  # type: ignore[misc]
         self.projection = layers.Dense(attention_units, activation="tanh")
         self.score = layers.Dense(1, use_bias=False)
 
+    def build(self, input_shape: tuple[tuple[int | None, ...], ...]) -> None:
+        embedding_shape = input_shape[0]
+        self.projection.build(embedding_shape)
+        self.score.build(self.projection.compute_output_shape(embedding_shape))
+        super().build(input_shape)
+
     def call(
         self, inputs: tuple[keras.KerasTensor, keras.KerasTensor]
     ) -> keras.KerasTensor:
