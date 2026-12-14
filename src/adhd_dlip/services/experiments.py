@@ -534,7 +534,7 @@ def run_cnn_experiment(
 
 
 def run_nested_cnn_experiment(
-    input_dir: Path, parameters: dict[str, Any]
+    input_dir: Path, parameters: dict[str, Any], *, n_trials: int = 10
 ) -> NestedCVRunResult:
     """Run nested participant-level CV for the CNN under the shared Keras lock."""
     from adhd_dlip.services.models.cnn import build_cnn
@@ -543,7 +543,6 @@ def run_nested_cnn_experiment(
 
     config = CNNConfig(
         epochs=int(parameters["epochs"]),
-        batch_size=int(parameters["batch_size"]),
         random_state=int(parameters["random_state"]),
     )
     with _training_lock:
@@ -554,11 +553,12 @@ def run_nested_cnn_experiment(
             model_name="1D CNN",
             outer_folds=int(parameters["outer_folds"]),
             inner_folds=int(parameters["inner_folds"]),
+            n_trials=n_trials,
         )
 
 
 def run_nested_lstm_experiment(
-    input_dir: Path, parameters: dict[str, Any]
+    input_dir: Path, parameters: dict[str, Any], *, n_trials: int = 10
 ) -> NestedCVRunResult:
     """Run nested participant-level CV for the LSTM under the shared Keras lock."""
     from adhd_dlip.services.models.config import LSTMConfig
@@ -567,7 +567,6 @@ def run_nested_lstm_experiment(
 
     config = LSTMConfig(
         epochs=int(parameters["epochs"]),
-        batch_size=int(parameters["batch_size"]),
         random_state=int(parameters["random_state"]),
     )
     with _training_lock:
@@ -578,6 +577,7 @@ def run_nested_lstm_experiment(
             model_name="LSTM",
             outer_folds=int(parameters["outer_folds"]),
             inner_folds=int(parameters["inner_folds"]),
+            n_trials=n_trials,
         )
 
 
