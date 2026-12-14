@@ -70,10 +70,10 @@ trial, and zero-fills remaining gaps during tuning/training. Cleaning settings
 are stored under `adhd_dlip.preprocessing` in the Parquet schema metadata.
 Use `uv run adhd-dlip clean --help` for paths and preprocessing options.
 
-For the CNN, a second channel flags missing inputs after averaging and before
-zero-filling: `1` when an entire averaging window is missing, `0` when it contains
-observations. Gaps interpolated during cleaning are not marked. The LSTM receives
-only the signal channel.
+For either model, an optional second channel flags missing inputs after averaging
+and before zero-filling: `1` when an entire averaging window is missing, `0` when it contains
+observations. Gaps interpolated during cleaning are not marked. The channel is
+enabled by default; use `--no-missingness-mask` to disable it.
 
 See the [CLI reference](cli.md) for source and path options, or the
 [Python API reference](api.md) for individual preparation functions.

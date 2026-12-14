@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
@@ -20,7 +21,7 @@ from adhd_dlip.services.experiments import (
     save_run,
     save_tuning,
 )
-from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.models.config import CNNConfig, LSTMConfig, TrialPooling
 from adhd_dlip.services.models.data import validate_cleaned_data
 from adhd_dlip.services.parsing import prepare_dataset
 from adhd_dlip.services.preprocessing import (
@@ -112,6 +113,7 @@ def _record_json(run: RunResult | TuningResult) -> str:
 def _evaluation_description(run: RunResult) -> str:
     methods = {
         "attention_pooling": "learned attention pooling over trial features",
+        "mean_pooling": "mean pooling over trial features",
         "mean_probability": "mean trial probability",
     }
     aggregation_method = run.aggregation_method or "unknown"
@@ -286,8 +288,32 @@ def _show_latest_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
         _show_result(latest, key=f"{key}-latest")
 
 
+def _experiment_settings(*, key: str) -> dict[str, Any]:
+    controls = st.columns(2)
+    pooling = controls[0].selectbox(
+        "Trial pooling",
+        list(TrialPooling),
+        format_func=lambda value: value.value.capitalize(),
+        key=f"{key}_pooling",
+        help="Attention learns weights; mean weights all valid trials equally.",
+    )
+    include_mask = controls[1].checkbox(
+        "Include missingness mask",
+        value=True,
+        key=f"{key}_missingness_mask",
+        help="Add a channel identifying averaging windows with no observed samples.",
+    )
+    st.caption("Pooling and missingness settings stay fixed during tuning.")
+    return {"pooling": pooling, "include_missingness_mask": include_mask}
+
+
 def _parameter_tuning(
-    input_dir: Path, fingerprint: str, *, key: str, model: str
+    input_dir: Path,
+    fingerprint: str,
+    *,
+    key: str,
+    model: str,
+    settings: dict[str, Any],
 ) -> TuningResult | None:
     directory = Path("tuning")
     with st.expander("Tune and save parameters"):
@@ -324,7 +350,7 @@ def _parameter_tuning(
                 with st.spinner("Searching parameters on validation participants…"):
                     result = tuner(
                         input_dir,
-                        {"epochs": int(epochs), "random_state": int(seed)},
+                        {**settings, "epochs": int(epochs), "random_state": int(seed)},
                         n_trials=int(trials),
                     )
                     save_tuning(result, directory)
@@ -338,7 +364,9 @@ def _parameter_tuning(
     matching = {
         result.tuning_id: result
         for result in results
-        if result.model == model and result.dataset_id == fingerprint
+        if result.model == model
+        and result.dataset_id == fingerprint
+        and all(result.parameters[name] == value for name, value in settings.items())
     }
     options = ["Manual parameters", *matching]
     if st.session_state.get(f"{key}_parameters") not in options:
@@ -407,12 +435,14 @@ def _cnn_experiment(input_dir: Path) -> None:
     st.subheader("New experiment")
     st.caption(
         "60/20/20 participant split, stratified by diagnosis. "
-        "Each participant's trials form one bag; learned attention pools trial "
-        "features before participant-level classification. The CNN's second "
-        "channel is 1 for averaging windows with no observations, 0 otherwise."
+        "Each participant's trials form one bag; trial features are pooled "
+        "for one participant-level prediction."
     )
     output_dir = _run_storage(key="cnn")
-    tuning = _parameter_tuning(input_dir, fingerprint, key="cnn", model="1D CNN")
+    settings = _experiment_settings(key="cnn")
+    tuning = _parameter_tuning(
+        input_dir, fingerprint, key="cnn", model="1D CNN", settings=settings
+    )
     with st.form("cnn_training"):
         if tuning is None:
             controls = st.columns(4)
@@ -443,6 +473,7 @@ def _cnn_experiment(input_dir: Path) -> None:
                 help="Average this many consecutive samples; 1 keeps full resolution.",
             )
             parameters = {
+                **settings,
                 "epochs": int(epochs),
                 "batch_size": int(batch_size),
                 "random_state": int(seed),
@@ -481,11 +512,13 @@ def _lstm_experiment(input_dir: Path) -> None:
     st.subheader("New experiment")
     st.caption(
         "LSTM layers with dropout and sigmoid output. "
-        "Like the CNN, it learns from a bag of each participant's trials using "
-        "attention pooling."
+        "Like the CNN, it pools trial features for one prediction per participant."
     )
     output_dir = _run_storage(key="lstm")
-    tuning = _parameter_tuning(input_dir, fingerprint, key="lstm", model="LSTM")
+    settings = _experiment_settings(key="lstm")
+    tuning = _parameter_tuning(
+        input_dir, fingerprint, key="lstm", model="LSTM", settings=settings
+    )
     with st.form("lstm_training"):
         if tuning is None:
             controls = st.columns(4)
@@ -516,6 +549,7 @@ def _lstm_experiment(input_dir: Path) -> None:
                 help="Average this many consecutive samples; 1 keeps full resolution.",
             )
             parameters = {
+                **settings,
                 "epochs": int(epochs),
                 "batch_size": int(batch_size),
                 "random_state": int(seed),

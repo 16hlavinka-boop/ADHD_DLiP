@@ -51,7 +51,7 @@ are generated in the [CLI](cli.md) and [Python API](api.md) references.
 The Streamlit adapter lives in `adapters/dashboard`. Each experiment has its own
 tab and controls. Services return a shared `RunResult` with dataset identity,
 participant splits, participant-level predictions and metrics for saved run
-records. The CNN and LSTM encode each trial and use learned attention pooling
+records. The CNN and LSTM encode each trial and use attention or masked mean pooling
 over the participant's bag of trial features. Older trial-level records remain
 explicitly marked as trial-level.
 Keep model-specific training in `services/models`.

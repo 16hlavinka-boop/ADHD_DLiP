@@ -31,6 +31,7 @@ uv run adhd-dlip tune --model lstm --trials 10
 uv run adhd-dlip train --tuning tuning/<tuning-id>.json
 uv run adhd-dlip train --model lstm --epochs 50
 uv run adhd-dlip train --model lstm --subsample-factor 20
+uv run adhd-dlip train --model lstm --pooling mean --no-missingness-mask
 uv run adhd-dlip compare
 uv run adhd-dlip compare <cnn-run-id> <lstm-run-id> \
   --output results/comparison.csv --roc-output results/roc.html
@@ -42,6 +43,9 @@ runs to `results/`. Saved parameters receive the same compatibility checks as
 the dashboard; explicit overrides must remain compatible. `compare` lists runs
 when no IDs are supplied and compares only matching datasets and participant
 splits. ROC exports are self-contained HTML. Use `--help` for paths and budgets.
+Both `train` and `tune` accept `--pooling attention|mean` and
+`--missingness-mask` / `--no-missingness-mask`. Defaults are attention pooling
+and an enabled missingness mask for both models.
 
 ## Dashboard
 
@@ -53,10 +57,12 @@ Use the Data tab to prepare, inspect, and clean data, then run experiments in
 Exp: CNN or Exp: LSTM. Compare saved runs in Compare; only identical datasets
 and participant splits are grouped. Use validation loss for tuning and test
 metrics for final comparison. Run records are stored locally in `results/`;
-each participant's trials are trained jointly as a bag. Learned attention
-weights pool trial features before a single participant-level prediction. The
-participant split is unchanged, so all of one participant's trials remain
-together.
+each participant's trials are trained jointly as a bag. **Trial pooling** selects
+learned attention or the mean of valid trial features before one participant-level
+prediction. **Include missingness mask** controls the extra input channel. Both
+settings stay fixed during tuning and are saved with the parameters; saved tuning
+choices match the selected pooling and mask settings. All trials from one
+participant remain together in the participant split.
 Use **Tune and save parameters** in either experiment tab to search learning
 rate (0.0001–0.01), dropout (0.1–0.5), participant batch size (1/2/4), and
 model size (CNN base filters: 8/16/32; LSTM units: 16/32/64). Layer count is also
