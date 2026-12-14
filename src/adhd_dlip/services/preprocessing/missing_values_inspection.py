@@ -40,8 +40,7 @@ def inspect_dataset(
 
     Follow the metadata's signal_row mapping and read one trace at a time.
     max_gap separates short and long missing runs, measured in current samples.
-    By default, use the saved cleaning threshold divided by its subsample factor,
-    or 500 samples for prepared data.
+    By default, use the saved cleaning threshold, or 500 samples for prepared data.
     Subject comparisons exclude fully missing trials from average gap metrics.
     """
     signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
@@ -53,7 +52,7 @@ def inspect_dataset(
         settings = json.loads(
             (table.schema.metadata or {}).get(b"adhd_dlip.preprocessing", b"{}")
         )
-        max_gap = settings.get("max_gap", 500) / settings.get("subsample_factor", 1)
+        max_gap = settings.get("max_gap", 500)
     if not np.isfinite(max_gap) or max_gap < 0:
         raise ValueError("max_gap must be finite and non-negative.")
     metadata = table.to_pandas()

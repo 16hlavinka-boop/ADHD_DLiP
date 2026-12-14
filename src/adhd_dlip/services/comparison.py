@@ -18,6 +18,9 @@ def compare_runs(runs: list[RunResult]) -> tuple[pd.DataFrame, go.Figure]:
             {
                 "Model": run.model,
                 "Run": run.run_id,
+                "Evaluation unit": run.evaluation_unit,
+                "Aggregation": run.aggregation_method or "none",
+                "Missingness mask": run.parameters.get("include_missingness_mask"),
                 "Epochs": len(run.history.get("loss", [])),
                 "Best validation loss": min(run.history["val_loss"])
                 if run.history.get("val_loss")

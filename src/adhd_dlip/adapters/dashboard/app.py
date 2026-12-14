@@ -2,25 +2,32 @@
 
 from dataclasses import asdict
 from pathlib import Path
+from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
 
 from adhd_dlip.services.comparison import compare_runs
 from adhd_dlip.services.experiments import (
+    NestedCVRunResult,
     RunResult,
     TuningResult,
     dataset_fingerprint,
+    load_nested_cv_runs,
     load_runs,
     load_tunings,
     run_cnn_experiment,
     run_cnn_tuning,
     run_lstm_experiment,
     run_lstm_tuning,
+    run_nested_cnn_experiment,
+    run_nested_lstm_experiment,
+    save_nested_cv_run,
     save_run,
     save_tuning,
 )
-from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.models.config import CNNConfig, LSTMConfig, TrialPooling
+from adhd_dlip.services.models.data import validate_cleaned_data
 from adhd_dlip.services.parsing import prepare_dataset
 from adhd_dlip.services.preprocessing import (
     InspectionReport,
@@ -38,6 +45,13 @@ def _inspect(directory: str, fingerprint: str) -> InspectionReport:
 def _show_result(run: RunResult, *, key: str) -> None:
     st.subheader("Run results")
     st.caption(f"{run.model} · {run.created_at} · run {run.run_id}")
+    if run.evaluation_unit == "participant":
+        st.caption(
+            f"Test scores are {_evaluation_description(run)}; "
+            f"{len(run.evaluation_ids or [])} held-out participants scored."
+        )
+    else:
+        st.caption("Test scores are per trial.")
     if run.tuning_id is not None:
         st.caption(f"Parameters from tuning: {run.tuning_id}")
     columns = st.columns(3)
@@ -95,10 +109,72 @@ def _show_result(run: RunResult, *, key: str) -> None:
         )
 
 
-def _record_json(run: RunResult | TuningResult) -> str:
+def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
+    st.subheader("Nested-CV outer-fold results")
+    st.caption(f"{run.model} · {run.created_at} · run {run.run_id}")
+    columns = st.columns(3)
+    for column, (name, (average, spread)) in zip(
+        columns, run.metrics_summary.items(), strict=True
+    ):
+        value = (
+            f"{average:.3f} ± {spread:.3f}"
+            if name == "ROC-AUC"
+            else (f"{average:.1%} ± {spread:.1%}")
+        )
+        column.metric(name, value)
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Outer fold": fold.outer_fold,
+                    "Test participants": len(fold.test_subjects),
+                    "Selected epochs": fold.selected_epochs,
+                    "Inner best epochs": fold.inner_best_epochs,
+                    "Inner validation loss": fold.study["best_validation_loss"],
+                    **fold.metrics,
+                }
+                for fold in run.folds
+            ]
+        ),
+        hide_index=True,
+    )
+    st.caption(
+        "Mean ± sample standard deviation across outer folds. "
+        "Metrics are participant-level; each participant is held out once."
+    )
+    with st.expander("Selected parameters per fold"):
+        for fold in run.folds:
+            st.markdown(f"**Outer fold {fold.outer_fold}**")
+            st.json(fold.parameters)
+    with st.expander("Run details"):
+        st.json({"parameters": run.parameters, "versions": run.versions})
+        st.caption(f"Dataset: {run.dataset_path} · SHA-256: {run.dataset_id}")
+        st.download_button(
+            "Download nested-CV record",
+            data=_record_json(run),
+            file_name=f"{run.run_id}.json",
+            mime="application/json",
+            key=f"{key}-{run.run_id}",
+        )
+
+
+def _record_json(run: RunResult | TuningResult | NestedCVRunResult) -> str:
     import json
 
     return json.dumps(asdict(run), indent=2, allow_nan=False)
+
+
+def _evaluation_description(run: RunResult) -> str:
+    methods = {
+        "attention_pooling": "learned attention pooling over trial features",
+        "mean_pooling": "mean pooling over trial features",
+        "mean_probability": "mean trial probability",
+    }
+    aggregation_method = run.aggregation_method or "unknown"
+    method = methods.get(aggregation_method, aggregation_method)
+    if run.evaluation_unit == "participant":
+        return f"per participant using {method}"
+    return "per trial"
 
 
 def _dataset_summary(report: InspectionReport) -> dict[str, str]:
@@ -159,10 +235,10 @@ def _data() -> Path:
         )
         with st.expander("Cleaning settings"):
             st.caption(
-                "Drop fully missing trials, interpolate gaps, subsample, "
-                "and standardize each trial."
+                "Drop fully missing trials and interpolate gaps. "
+                "Keep full resolution; experiments handle averaging "
+                "and standardization."
             )
-            factor = st.number_input("Subsample factor", min_value=1, value=5)
             max_gap = st.number_input(
                 "Maximum gap (input samples)", min_value=0, value=500
             )
@@ -179,7 +255,6 @@ def _data() -> Path:
                     clean_dataset(
                         clean_input,
                         cleaned_dir,
-                        subsample_factor=int(factor),
                         max_gap=int(max_gap),
                     )
                 st.session_state["cnn_dataset"] = str(cleaned_dir)
@@ -232,8 +307,9 @@ def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
     else:
         try:
             fingerprint = dataset_fingerprint(input_dir)
+            validate_cleaned_data(input_dir)
             _inspect(str(input_dir.resolve()), fingerprint)
-            st.caption("Remaining missing samples are zero-filled for this baseline.")
+            st.caption("Inputs are averaged, standardized per trial, then zero-filled.")
             return input_dir, fingerprint
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Cannot inspect this dataset: {error}")
@@ -266,8 +342,32 @@ def _show_latest_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
         _show_result(latest, key=f"{key}-latest")
 
 
+def _experiment_settings(*, key: str) -> dict[str, Any]:
+    controls = st.columns(2)
+    pooling = controls[0].selectbox(
+        "Trial pooling",
+        list(TrialPooling),
+        format_func=lambda value: value.value.capitalize(),
+        key=f"{key}_pooling",
+        help="Attention learns weights; mean weights all valid trials equally.",
+    )
+    include_mask = controls[1].checkbox(
+        "Include missingness mask",
+        value=True,
+        key=f"{key}_missingness_mask",
+        help="Add a channel identifying averaging windows with no observed samples.",
+    )
+    st.caption("Pooling and missingness settings stay fixed during tuning.")
+    return {"pooling": pooling, "include_missingness_mask": include_mask}
+
+
 def _parameter_tuning(
-    input_dir: Path, fingerprint: str, *, key: str, model: str
+    input_dir: Path,
+    fingerprint: str,
+    *,
+    key: str,
+    model: str,
+    settings: dict[str, Any],
 ) -> TuningResult | None:
     directory = Path("tuning")
     with st.expander("Tune and save parameters"):
@@ -290,7 +390,11 @@ def _parameter_tuning(
             trials = controls[2].number_input(
                 "Optuna trials", min_value=1, value=10, key=f"{key}_trials"
             )
-            st.caption("Save a validation-only search. Run the experiment separately.")
+            st.caption(
+                "Search subsampling factors 5/16/20 and model parameters "
+                "on validation. "
+                "Run the experiment separately."
+            )
             submitted = st.form_submit_button(
                 "Tune and save", disabled=not fingerprint, key=f"tune_{key}"
             )
@@ -300,7 +404,7 @@ def _parameter_tuning(
                 with st.spinner("Searching parameters on validation participants…"):
                     result = tuner(
                         input_dir,
-                        {"epochs": int(epochs), "random_state": int(seed)},
+                        {**settings, "epochs": int(epochs), "random_state": int(seed)},
                         n_trials=int(trials),
                     )
                     save_tuning(result, directory)
@@ -314,7 +418,9 @@ def _parameter_tuning(
     matching = {
         result.tuning_id: result
         for result in results
-        if result.model == model and result.dataset_id == fingerprint
+        if result.model == model
+        and result.dataset_id == fingerprint
+        and all(result.parameters[name] == value for name, value in settings.items())
     }
     options = ["Manual parameters", *matching]
     if st.session_state.get(f"{key}_parameters") not in options:
@@ -336,7 +442,8 @@ def _parameter_tuning(
         chosen = {
             "Learning rate": f"{parameters['learning_rate']:.6g}",
             "Dropout": f"{parameters['dropout']:.0%}",
-            "Batch size": str(parameters["batch_size"]),
+            "Participants per batch": str(parameters["batch_size"]),
+            "Subsample factor": str(parameters["subsample_factor"]),
         }
         if model == "1D CNN":
             chosen["Conv layers"] = str(parameters["n_layers"])
@@ -349,7 +456,8 @@ def _parameter_tuning(
         st.markdown("**Best Optuna parameters**")
         st.caption(
             f"Trial {selected_result.study['best_trial']} · validation loss "
-            f"{selected_result.study['best_validation_loss']:.4f}"
+            f"{selected_result.study['best_validation_loss']:.4f} · "
+            f"{parameters['input_length']} samples per trial"
         )
         st.dataframe(pd.DataFrame([chosen]), hide_index=True)
         with st.expander("Saved tuning details"):
@@ -374,20 +482,53 @@ def _parameter_tuning(
     return selected_result
 
 
+def _show_latest_nested_cv_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
+    runs, errors = load_nested_cv_runs(output_dir)
+    for error in errors:
+        st.warning(f"Skipped unreadable nested-CV run: {error}")
+    model = "1D CNN" if key == "cnn" else "LSTM"
+    matching = [
+        run for run in runs if run.model == model and run.dataset_id == fingerprint
+    ]
+    latest = next(
+        (
+            run
+            for run in matching
+            if run.run_id == st.session_state.get(f"latest_{key}_nested_run")
+        ),
+        matching[0] if matching else None,
+    )
+    if latest is not None:
+        _show_nested_cv_result(latest, key=f"{key}-nested-latest")
+
+
 def _cnn_experiment(input_dir: Path) -> None:
     """Inputs and training controls for the CNN baseline experiment."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key="cnn")
+    validation = st.radio(
+        "Validation",
+        ["Single split", "Nested CV"],
+        horizontal=True,
+        key="cnn_validation",
+    )
+    settings = _experiment_settings(key="cnn")
+    if validation == "Nested CV":
+        _nested_experiment(input_dir, fingerprint, key="cnn", settings=settings)
+        return
 
     st.subheader("New experiment")
     st.caption(
         "60/20/20 participant split, stratified by diagnosis. "
-        "Metrics are calculated per trial on held-out participants."
+        "Each participant's trials form one bag; trial features are pooled "
+        "for one participant-level prediction."
     )
     output_dir = _run_storage(key="cnn")
-    tuning = _parameter_tuning(input_dir, fingerprint, key="cnn", model="1D CNN")
+    tuning = _parameter_tuning(
+        input_dir, fingerprint, key="cnn", model="1D CNN", settings=settings
+    )
     with st.form("cnn_training"):
         if tuning is None:
-            controls = st.columns(3)
+            controls = st.columns(4)
             epochs = controls[0].number_input(
                 "Maximum epochs",
                 min_value=1,
@@ -395,7 +536,7 @@ def _cnn_experiment(input_dir: Path) -> None:
                 key="cnn_epochs",
             )
             batch_size = controls[1].number_input(
-                "Batch size",
+                "Participants per batch",
                 min_value=1,
                 value=CNNConfig.batch_size,
                 key="cnn_batch_size",
@@ -407,16 +548,25 @@ def _cnn_experiment(input_dir: Path) -> None:
                 value=CNNConfig.random_state,
                 key="cnn_seed",
             )
+            factor = controls[3].number_input(
+                "Subsample factor",
+                min_value=1,
+                value=CNNConfig.subsample_factor,
+                key="cnn_subsample_factor",
+                help="Average this many consecutive samples; 1 keeps full resolution.",
+            )
             parameters = {
+                **settings,
                 "epochs": int(epochs),
                 "batch_size": int(batch_size),
                 "random_state": int(seed),
+                "subsample_factor": int(factor),
             }
         else:
             parameters = dict(tuning.parameters)
             st.caption(
                 f"Saved parameters · max epochs {parameters['epochs']} · "
-                f"batch size {parameters['batch_size']} · "
+                f"participants per batch {parameters['batch_size']} · "
                 f"seed {parameters['random_state']}"
             )
         submitted = st.form_submit_button(
@@ -439,19 +589,105 @@ def _cnn_experiment(input_dir: Path) -> None:
     _show_latest_run(output_dir, fingerprint, key="cnn")
 
 
+def _nested_experiment(
+    input_dir: Path, fingerprint: str, *, key: str, settings: dict[str, Any]
+) -> None:
+    """Shared controls for CNN and LSTM nested participant validation."""
+    prefix = f"{key}_nested"
+    defaults = CNNConfig if key == "cnn" else LSTMConfig
+    st.subheader("Nested cross-validation")
+    st.caption(
+        "Inner folds select parameters and stopping epochs with Optuna; "
+        "outer participant folds estimate performance."
+    )
+    output_dir = _run_storage(key=prefix)
+    with st.form(f"{prefix}_training"):
+        fold_controls = st.columns(2)
+        outer_folds = fold_controls[0].number_input(
+            "Outer folds", min_value=2, value=5, key=f"{prefix}_outer_folds"
+        )
+        inner_folds = fold_controls[1].number_input(
+            "Inner folds", min_value=2, value=3, key=f"{prefix}_inner_folds"
+        )
+        controls = st.columns(3)
+        epochs = controls[0].number_input(
+            "Maximum epochs",
+            min_value=1,
+            value=defaults.epochs,
+            key=f"{prefix}_epochs",
+        )
+        trials = controls[1].number_input(
+            "Optuna trials per outer fold",
+            min_value=1,
+            value=10,
+            key=f"{prefix}_trials",
+            help="Each candidate is trained and validated across all inner folds.",
+        )
+        seed = controls[2].number_input(
+            "Split and training seed",
+            min_value=0,
+            max_value=2**32 - 1,
+            value=defaults.random_state,
+            key=f"{prefix}_seed",
+        )
+        submitted = st.form_submit_button(
+            "Run nested-CV experiment",
+            disabled=not fingerprint,
+            key=f"run_{prefix}",
+        )
+    if submitted:
+        try:
+            runner = (
+                run_nested_cnn_experiment
+                if key == "cnn"
+                else run_nested_lstm_experiment
+            )
+            with st.spinner("Tuning inner folds and evaluating outer folds…"):
+                run = runner(
+                    input_dir,
+                    {
+                        **settings,
+                        "epochs": int(epochs),
+                        "random_state": int(seed),
+                        "outer_folds": int(outer_folds),
+                        "inner_folds": int(inner_folds),
+                    },
+                    n_trials=int(trials),
+                )
+                save_nested_cv_run(run, output_dir)
+            st.session_state[f"latest_{key}_nested_run"] = run.run_id
+            st.success("Nested-CV experiment completed and saved.")
+        except (OSError, ValueError, KeyError) as error:
+            st.error(f"Nested-CV experiment failed: {error}")
+
+    _show_latest_nested_cv_run(output_dir, fingerprint, key=key)
+
+
 def _lstm_experiment(input_dir: Path) -> None:
     """Independent controls for an LSTM experiment."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key="lstm")
+    validation = st.radio(
+        "Validation",
+        ["Single split", "Nested CV"],
+        horizontal=True,
+        key="lstm_validation",
+    )
+    settings = _experiment_settings(key="lstm")
+    if validation == "Nested CV":
+        _nested_experiment(input_dir, fingerprint, key="lstm", settings=settings)
+        return
     st.subheader("New experiment")
     st.caption(
         "LSTM layers with dropout and sigmoid output. "
-        "Same 60/20/20 participant split and trial-level metrics as the CNN."
+        "Like the CNN, it pools trial features for one prediction per participant."
     )
     output_dir = _run_storage(key="lstm")
-    tuning = _parameter_tuning(input_dir, fingerprint, key="lstm", model="LSTM")
+    tuning = _parameter_tuning(
+        input_dir, fingerprint, key="lstm", model="LSTM", settings=settings
+    )
     with st.form("lstm_training"):
         if tuning is None:
-            controls = st.columns(3)
+            controls = st.columns(4)
             epochs = controls[0].number_input(
                 "Maximum epochs",
                 min_value=1,
@@ -459,7 +695,7 @@ def _lstm_experiment(input_dir: Path) -> None:
                 key="lstm_epochs",
             )
             batch_size = controls[1].number_input(
-                "Batch size",
+                "Participants per batch",
                 min_value=1,
                 value=LSTMConfig.batch_size,
                 key="lstm_batch_size",
@@ -471,16 +707,25 @@ def _lstm_experiment(input_dir: Path) -> None:
                 value=LSTMConfig.random_state,
                 key="lstm_seed",
             )
+            factor = controls[3].number_input(
+                "Subsample factor",
+                min_value=1,
+                value=LSTMConfig.subsample_factor,
+                key="lstm_subsample_factor",
+                help="Average this many consecutive samples; 1 keeps full resolution.",
+            )
             parameters = {
+                **settings,
                 "epochs": int(epochs),
                 "batch_size": int(batch_size),
                 "random_state": int(seed),
+                "subsample_factor": int(factor),
             }
         else:
             parameters = dict(tuning.parameters)
             st.caption(
                 f"Saved parameters · max epochs {parameters['epochs']} · "
-                f"batch size {parameters['batch_size']} · "
+                f"participants per batch {parameters['batch_size']} · "
                 f"seed {parameters['random_state']}"
             )
         submitted = st.form_submit_button(
@@ -536,9 +781,11 @@ def _compare() -> None:
         format_func=lambda key: f"{compatible[key].model} · {key}",
         key="compare_runs",
     )
+    evaluation_run = next(iter(compatible.values()))
     st.caption(
         "Identical dataset contents and participant splits only. "
-        "Single-split, trial-level scores; use validation loss for tuning."
+        f"Single-split scores are per {evaluation_run.evaluation_unit}. "
+        "Aggregation is shown per run; use validation loss for tuning."
     )
     if len(selected) < 2:
         st.info("Select at least two compatible saved runs.")

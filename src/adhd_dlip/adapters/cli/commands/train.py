@@ -6,6 +6,7 @@ from typing import Annotated
 import typer
 
 from adhd_dlip.adapters.cli.commands._models import Model
+from adhd_dlip.services.models.config import TrialPooling
 
 
 def command(
@@ -30,7 +31,25 @@ def command(
     ] = None,
     batch_size: Annotated[
         int | None,
-        typer.Option(min=1, help="Batch size; defaults from model or tuning."),
+        typer.Option(
+            min=1,
+            help="Participants per training batch; defaults from model or tuning.",
+        ),
+    ] = None,
+    subsample_factor: Annotated[
+        int | None,
+        typer.Option(min=1, help="Samples to average; defaults from model or tuning."),
+    ] = None,
+    pooling: Annotated[
+        TrialPooling | None,
+        typer.Option(help="Trial pooling; defaults from model or tuning."),
+    ] = None,
+    missingness_mask: Annotated[
+        bool | None,
+        typer.Option(
+            "--missingness-mask/--no-missingness-mask",
+            help="Missingness input channel; defaults from model or tuning.",
+        ),
     ] = None,
     seed: Annotated[
         int | None,
@@ -57,15 +76,20 @@ def command(
     ):
         raise typer.BadParameter("--model must match the saved tuning result.")
     parameters = dict(saved.parameters) if saved is not None else {}
-    if (
-        saved is not None
-        and batch_size is not None
-        and batch_size != parameters["batch_size"]
+    for name, value in (
+        ("batch_size", batch_size),
+        ("subsample_factor", subsample_factor),
+        ("pooling", pooling),
+        ("include_missingness_mask", missingness_mask),
     ):
-        raise typer.BadParameter("Batch size must match the saved tuning result.")
+        if saved is not None and value is not None and value != parameters[name]:
+            raise typer.BadParameter(f"{name} must match the saved tuning result.")
     for name, value in (
         ("epochs", epochs),
         ("batch_size", batch_size),
+        ("subsample_factor", subsample_factor),
+        ("pooling", pooling),
+        ("include_missingness_mask", missingness_mask),
         ("random_state", seed),
     ):
         if value is not None:
@@ -77,7 +101,11 @@ def command(
     for name, metric in result.metrics.items():
         score = f"{metric:.3f}" if name == "ROC-AUC" else f"{metric:.1%}"
         typer.echo(f"{name}: {score}")
-    typer.echo("Test confusion matrix (count and % within each actual class):")
+    typer.echo(
+        f"Participant-level test scores use {result.parameters['pooling']} pooling "
+        "over trial features."
+    )
+    typer.echo("Test confusion matrix (participant count and % within each class):")
     for name, row in zip(("Control", "ADHD"), result.confusion, strict=True):
         total = sum(row)
         cells = [

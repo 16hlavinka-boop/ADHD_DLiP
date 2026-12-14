@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import keras
+import numpy as np
 import optuna
 
 from adhd_dlip.services.experiments import (
@@ -15,8 +16,12 @@ from adhd_dlip.services.experiments import (
     tuning_conditions,
 )
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
-from adhd_dlip.services.models.data import load_sequence_data
-from adhd_dlip.services.models.split import split_data, split_subjects
+from adhd_dlip.services.models.data import (
+    load_sequence_data,
+    make_subject_bags,
+    prepare_sequence_inputs,
+)
+from adhd_dlip.services.models.split import split_subjects
 from adhd_dlip.services.models.training import fit_sequence_model
 
 
@@ -31,9 +36,20 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     The scorer may use a holdout or aggregate inner-fold losses in nested CV.
     It must not use test participants. Model fitting and final evaluation belong
     to the caller; only candidate configurations and scores cross this boundary.
+    On entry, input_length is the full-resolution length; candidates contain
+    the model input length after their selected subsampling factor.
     """
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial.")
+    factors = [
+        factor
+        for factor in (5, 16, 20)
+        if factor <= config.input_length
+        and (config.input_length + factor - 1) // factor
+        >= (config.pool_size if isinstance(config, CNNConfig) else 1)
+    ]
+    if not factors:
+        raise ValueError("Input is too short for the subsampling search (5/16/20).")
     study = optuna.create_study(
         direction="minimize",
         sampler=optuna.samplers.TPESampler(
@@ -43,15 +59,18 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     candidates: dict[int, Config] = {}
 
     def objective(trial: optuna.Trial) -> float:
+        factor = trial.suggest_categorical("subsample_factor", factors)
         parameters: dict[str, Any] = {
+            "subsample_factor": factor,
+            "input_length": (config.input_length + factor - 1) // factor,
             "learning_rate": trial.suggest_float("learning_rate", 1e-4, 1e-2, log=True),
             "dropout": trial.suggest_float("dropout", 0.1, 0.5, step=0.1),
-            "batch_size": trial.suggest_categorical("batch_size", [16, 32, 64]),
+            "batch_size": trial.suggest_categorical("batch_size", [1, 2, 4]),
         }
         if isinstance(config, CNNConfig):
             width = trial.suggest_categorical("base_filters", [8, 16, 32])
             max_layers = sum(
-                config.pool_size**depth <= config.input_length
+                config.pool_size**depth <= parameters["input_length"]
                 for depth in range(1, min(10, len(config.kernel_sizes)) + 1)
             )
             if max_layers < 1:
@@ -92,16 +111,21 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
     input_dir: Path,
     *,
     config: Config,
-    build_model: Callable[[Config], keras.Sequential],
+    build_model: Callable[[Config], keras.Model],
     model_name: str,
     n_trials: int,
 ) -> TuningResult:
     """Select parameters on holdout validation without fitting a final test model."""
     dataset_id = dataset_fingerprint(input_dir)
     X, y, groups = load_sequence_data(input_dir)
-    config = replace(config, input_length=X.shape[1], input_channels=X.shape[2])
-    X_train, y_train, X_val, y_val, _, _ = split_data(X, y, groups, config.random_state)
+    config = replace(
+        config,
+        input_length=X.shape[1],
+        input_channels=2 if config.include_missingness_mask else 1,
+    )
     partitions = split_subjects(y, groups, config.random_state)
+    train_rows = np.isin(groups, partitions[0])
+    val_rows = np.isin(groups, partitions[1])
     split = {
         name: ids.tolist()
         for name, ids in zip(("train", "validation", "test"), partitions, strict=True)
@@ -109,8 +133,33 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
     conditions = tuning_conditions(config, model_name, split)
 
     def score(candidate: Config) -> float:
+        X_train, train_mask, y_train = make_subject_bags(
+            prepare_sequence_inputs(
+                X[train_rows],
+                candidate.subsample_factor,
+                include_missingness_mask=candidate.include_missingness_mask,
+            ),
+            y[train_rows],
+            groups[train_rows],
+            partitions[0],
+        )
+        X_val, val_mask, y_val = make_subject_bags(
+            prepare_sequence_inputs(
+                X[val_rows],
+                candidate.subsample_factor,
+                include_missingness_mask=candidate.include_missingness_mask,
+            ),
+            y[val_rows],
+            groups[val_rows],
+            partitions[1],
+        )
         _, history = fit_sequence_model(
-            candidate, build_model, X_train, y_train, X_val, y_val
+            candidate,
+            build_model,
+            (X_train, train_mask),
+            y_train,
+            (X_val, val_mask),
+            y_val,
         )
         return min(history["val_loss"])
 
