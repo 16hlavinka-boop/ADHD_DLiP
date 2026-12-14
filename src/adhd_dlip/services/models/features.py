@@ -5,6 +5,24 @@ from numpy.typing import NDArray
 from scipy.stats import kurtosis, skew  # type: ignore[import-untyped]
 
 
+def safe_max(values: NDArray[np.float64]) -> float:
+    """Return the maximum of available observations."""
+    valid = values[np.isfinite(values)]
+    return float(np.max(valid)) if valid.size else float("nan")
+
+
+def safe_min(values: NDArray[np.float64]) -> float:
+    """Return the minimum of available observations."""
+    valid = values[np.isfinite(values)]
+    return float(np.min(valid)) if valid.size else float("nan")
+
+
+def safe_mean(values: NDArray[np.float64]) -> float:
+    """Return the mean of available observations."""
+    valid = values[np.isfinite(values)]
+    return float(np.mean(valid)) if valid.size else float("nan")
+
+
 # Helper function for calculating velocity: Feature 10-13
 def calculate_velocity(
     trial: NDArray[np.float64],
@@ -43,9 +61,6 @@ def extract_basic_features(
 ) -> dict[str, float]:
     """Extract statistical and time-window features from one trial."""
 
-    # Convert timestamps to time relative to trial onset
-    time_ms = time_ms - time_ms[0]
-
     # Define experimental time windows
     before_probe = time_ms < 5000
     after_probe = (time_ms >= 5000) & (time_ms < 7000)
@@ -70,8 +85,8 @@ def extract_basic_features(
     accumulated_after = accumulated_velocity[time_ms >= 5000]
 
     # Calculate maximum accumulated velocities
-    max_accumulated_before = float(np.nanmax(accumulated_before))
-    max_accumulated_after = float(np.nanmax(accumulated_after))
+    max_accumulated_before = float(safe_max(accumulated_before))
+    max_accumulated_after = float(safe_max(accumulated_after))
 
     def calculate_acceleration(
         velocity: NDArray[np.float64],
@@ -111,16 +126,16 @@ def extract_basic_features(
 
     return {
         # From Article, Pg 5, Table
-        # Features 1–4: time-window statistics
+        # Features 1Ã¢â‚¬â€œ4: time-window statistics
         # 1. Local maxima during P500-700
         # 2. Local maxima during P1-500
         # 3. Local minima during P6500-8000
         # 4. Mean pupil size during P5500-700
-        "max_5000_7000": float(np.nanmax(trial[after_probe])),
-        "max_0_5000": float(np.nanmax(trial[before_probe])),
-        "min_6500_8000": float(np.nanmin(trial[late_trial])),
-        "mean_5500_7000": float(np.nanmean(trial[dilation_window])),
-        # Features 5–9: overall statistical properties
+        "max_5000_7000": float(safe_max(trial[after_probe])),
+        "max_0_5000": float(safe_max(trial[before_probe])),
+        "min_6500_8000": float(safe_min(trial[late_trial])),
+        "mean_5500_7000": float(safe_mean(trial[dilation_window])),
+        # Features 5Ã¢â‚¬â€œ9: overall statistical properties
         # 5. Pupil size SD
         # 6. Pupil size kurtosis
         # 7. Pupil size skew
@@ -130,43 +145,43 @@ def extract_basic_features(
         "kurtosis": float(kurtosis(trial, nan_policy="omit")),
         "skewness": float(skew(trial, nan_policy="omit")),
         "median": float(np.nanmedian(trial)),
-        "mean": float(np.nanmean(trial)),
-        # Features 10–13: pupil dilation velocity
+        "mean": float(safe_mean(trial)),
+        # Features 10Ã¢â‚¬â€œ13: pupil dilation velocity
         # 10. Mean pupil size dilation velocity before PS
         # 11. Mean pupil size dilation velocity after PS
         # 12. Max pupil size dilation velocity (MaxPSDV) before PS
         # 13. MaxPSDV after PS
-        "mean_velocity_before": float(np.nanmean(velocity_before)),
-        "mean_velocity_after": float(np.nanmean(velocity_after)),
-        "max_velocity_before": float(np.nanmax(velocity_before)),
-        "max_velocity_after": float(np.nanmax(velocity_after)),
-        # Features 14–16: accumulated pupil dilation velocity
+        "mean_velocity_before": float(safe_mean(velocity_before)),
+        "mean_velocity_after": float(safe_mean(velocity_after)),
+        "max_velocity_before": float(safe_max(velocity_before)),
+        "max_velocity_after": float(safe_max(velocity_after)),
+        # Features 14Ã¢â‚¬â€œ16: accumulated pupil dilation velocity
         # 14. Max accumulated pupil size dilation velocity (MaxAPSDV) before PS
         # 15. MaxAPSDV after PS
-        # 16. MaxAPSDV after PS − MaxAPSDV before PS
+        # 16. MaxAPSDV after PS Ã¢Ë†â€™ MaxAPSDV before PS
         "max_accumulated_velocity_before": max_accumulated_before,
         "max_accumulated_velocity_after": max_accumulated_after,
         "max_accumulated_velocity_difference": (
             max_accumulated_after - max_accumulated_before
         ),
-        # Features 17–19: velocity contrasts
-        # 17. MaxPSDV after PS − MaxAPSDV before PS
-        # 18. Mean pupil size dilation PS − MaxAPSDV before PS
-        # 19. MaxPSDV after PS − MaxASPDV before PS
+        # Features 17Ã¢â‚¬â€œ19: velocity contrasts
+        # 17. MaxPSDV after PS Ã¢Ë†â€™ MaxAPSDV before PS
+        # 18. Mean pupil size dilation PS Ã¢Ë†â€™ MaxAPSDV before PS
+        # 19. MaxPSDV after PS Ã¢Ë†â€™ MaxASPDV before PS
         "max_velocity_accumulated_difference": (
-            float(np.nanmax(velocity_after)) - max_accumulated_before
+            float(safe_max(velocity_after)) - max_accumulated_before
         ),
         "mean_velocity_accumulated_difference": (
-            float(np.nanmean(velocity_after)) - max_accumulated_before
+            float(safe_mean(velocity_after)) - max_accumulated_before
         ),
         "max_velocity_difference": (
-            float(np.nanmax(velocity_after)) - float(np.nanmax(velocity_before))
+            float(safe_max(velocity_after)) - float(safe_max(velocity_before))
         ),
-        # Features 20–22: pupil dilation acceleration
-        # 20. Max pupil size acceleration during P5000−7000
-        # 21. Min pupil size acceleration during P5000−7000
-        # 22. Mean pupil size acceleration during P5000−7000
-        "max_acceleration_5000_7000": float(np.nanmax(acceleration_window)),
-        "min_acceleration_5000_7000": float(np.nanmin(acceleration_window)),
-        "mean_acceleration_5000_7000": float(np.nanmean(acceleration_window)),
+        # Features 20Ã¢â‚¬â€œ22: pupil dilation acceleration
+        # 20. Max pupil size acceleration during P5000Ã¢Ë†â€™7000
+        # 21. Min pupil size acceleration during P5000Ã¢Ë†â€™7000
+        # 22. Mean pupil size acceleration during P5000Ã¢Ë†â€™7000
+        "max_acceleration_5000_7000": float(safe_max(acceleration_window)),
+        "min_acceleration_5000_7000": float(safe_min(acceleration_window)),
+        "mean_acceleration_5000_7000": float(safe_mean(acceleration_window)),
     }
