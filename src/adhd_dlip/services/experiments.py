@@ -555,6 +555,30 @@ def run_nested_cnn_experiment(
         )
 
 
+def run_nested_lstm_experiment(
+    input_dir: Path, parameters: dict[str, Any]
+) -> NestedCVRunResult:
+    """Run nested participant-level CV for the LSTM under the shared Keras lock."""
+    from adhd_dlip.services.models.config import LSTMConfig
+    from adhd_dlip.services.models.lstm import build_lstm
+    from adhd_dlip.services.models.nested_cv import run_nested_sequence_cv
+
+    config = LSTMConfig(
+        epochs=int(parameters["epochs"]),
+        batch_size=int(parameters["batch_size"]),
+        random_state=int(parameters["random_state"]),
+    )
+    with _training_lock:
+        return run_nested_sequence_cv(
+            input_dir,
+            config=config,
+            build_model=build_lstm,
+            model_name="LSTM",
+            outer_folds=int(parameters["outer_folds"]),
+            inner_folds=int(parameters["inner_folds"]),
+        )
+
+
 def run_lstm_experiment(
     input_dir: Path, parameters: dict[str, Any], *, tuning: TuningResult | None = None
 ) -> RunResult:
