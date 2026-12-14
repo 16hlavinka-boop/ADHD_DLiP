@@ -7,6 +7,39 @@ from keras import layers
 
 
 @keras.saving.register_keras_serializable(package="adhd_dlip")
+class TrialBagEncoder(layers.Layer):  # type: ignore[misc]
+    """Encode all trials in a participant batch with one shared model call."""
+
+    def __init__(self, encoder: keras.Model, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.encoder = encoder
+
+    def build(self, input_shape: tuple[int | None, ...]) -> None:
+        if not self.encoder.built:
+            self.encoder.build((None, *input_shape[2:]))
+        super().build(input_shape)
+
+    def call(
+        self, inputs: keras.KerasTensor, training: bool | None = None
+    ) -> keras.KerasTensor:
+        shape = keras.ops.shape(inputs)
+        trials = keras.ops.reshape(inputs, (-1, shape[2], shape[3]))
+        embeddings = self.encoder(trials, training=training)
+        return keras.ops.reshape(embeddings, (shape[0], shape[1], embeddings.shape[-1]))
+
+    def get_config(self) -> dict[str, object]:
+        return {
+            **super().get_config(),
+            "encoder": keras.saving.serialize_keras_object(self.encoder),
+        }
+
+    @classmethod
+    def from_config(cls, config: dict[str, Any]) -> "TrialBagEncoder":
+        encoder = keras.saving.deserialize_keras_object(config.pop("encoder"))
+        return cls(encoder, **config)
+
+
+@keras.saving.register_keras_serializable(package="adhd_dlip")
 class AttentionPooling(layers.Layer):  # type: ignore[misc]
     """Learn a weighted participant representation from trial embeddings."""
 
@@ -48,9 +81,9 @@ def build_mil_classifier(
         shape=(None, input_length, input_channels), name="trial_bag"
     )
     trial_mask = keras.Input(shape=(None,), dtype="bool", name="trial_mask")
-    trial_embeddings = layers.TimeDistributed(
-        trial_encoder, name="shared_trial_encoder"
-    )(trial_bag)
+    trial_embeddings = TrialBagEncoder(trial_encoder, name="shared_trial_encoder")(
+        trial_bag
+    )
     participant_embedding = AttentionPooling(name="attention_pooling")(
         (trial_embeddings, trial_mask)
     )
