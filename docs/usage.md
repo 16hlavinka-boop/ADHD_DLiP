@@ -86,7 +86,10 @@ participants. Reuse requires matching data, participant splits, fixed training
 settings, model code, validation strategy, and runtime versions. Evaluated runs
 reference the tuning artifact by ID; they remain in `results/`.
 
-CNN nested CV selects the stopping epoch across inner folds and estimates
-performance on outer participant folds. Its participant-level records are stored in
-`results/nested-cv/`.
+The CNN nested-CV tab runs a separate Optuna search inside each outer training
+fold. Candidates are ranked by mean minimum inner-fold validation loss; the
+winning candidate's median best epoch sets the refit duration, rounded up.
+The trial budget applies per outer fold. Pooling and missingness settings stay
+fixed. The shared Python runner also supports LSTM. Participant-level records
+in `results/nested-cv/` include each fold's selected parameters and study.
 Use `--port` and `--headless` to control the local server.

@@ -576,8 +576,8 @@ def _nested_cnn_experiment(input_dir: Path) -> None:
     input_dir, fingerprint = _experiment_dataset(input_dir, key="cnn_nested")
     st.subheader("Nested cross-validation")
     st.caption(
-        "Inner folds select the stopping epoch; outer participant folds estimate "
-        "performance. The existing single-split CNN experiment remains available."
+        "Inner folds select parameters and stopping epochs with Optuna; "
+        "outer participant folds estimate performance."
     )
     output_dir = _run_storage(key="cnn_nested")
     with st.form("cnn_nested_training"):
@@ -595,11 +595,12 @@ def _nested_cnn_experiment(input_dir: Path) -> None:
             value=CNNConfig.epochs,
             key="cnn_nested_epochs",
         )
-        batch_size = controls[1].number_input(
-            "Participants per batch",
+        trials = controls[1].number_input(
+            "Optuna trials per outer fold",
             min_value=1,
-            value=CNNConfig.batch_size,
-            key="cnn_nested_batch_size",
+            value=10,
+            key="cnn_nested_trials",
+            help="Each candidate is trained and validated across all inner folds.",
         )
         seed = controls[2].number_input(
             "Split and training seed",
@@ -615,16 +616,16 @@ def _nested_cnn_experiment(input_dir: Path) -> None:
         )
     if submitted:
         try:
-            with st.spinner("Training inner folds and evaluating outer folds…"):
+            with st.spinner("Tuning inner folds and evaluating outer folds…"):
                 run = run_nested_cnn_experiment(
                     input_dir,
                     {
                         "epochs": int(epochs),
-                        "batch_size": int(batch_size),
                         "random_state": int(seed),
                         "outer_folds": int(outer_folds),
                         "inner_folds": int(inner_folds),
                     },
+                    n_trials=int(trials),
                 )
                 save_nested_cv_run(run, output_dir)
             st.session_state["latest_cnn_nested_run"] = run.run_id
