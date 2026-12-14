@@ -9,15 +9,20 @@ import streamlit as st
 
 from adhd_dlip.services.comparison import compare_runs
 from adhd_dlip.services.experiments import (
+    NestedCVRunResult,
     RunResult,
     TuningResult,
     dataset_fingerprint,
+    load_nested_cv_runs,
     load_runs,
     load_tunings,
     run_cnn_experiment,
     run_cnn_tuning,
     run_lstm_experiment,
     run_lstm_tuning,
+    run_nested_cnn_experiment,
+    run_nested_lstm_experiment,
+    save_nested_cv_run,
     save_run,
     save_tuning,
 )
@@ -104,7 +109,56 @@ def _show_result(run: RunResult, *, key: str) -> None:
         )
 
 
-def _record_json(run: RunResult | TuningResult) -> str:
+def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
+    st.subheader("Nested-CV outer-fold results")
+    st.caption(f"{run.model} · {run.created_at} · run {run.run_id}")
+    columns = st.columns(3)
+    for column, (name, (average, spread)) in zip(
+        columns, run.metrics_summary.items(), strict=True
+    ):
+        value = (
+            f"{average:.3f} ± {spread:.3f}"
+            if name == "ROC-AUC"
+            else (f"{average:.1%} ± {spread:.1%}")
+        )
+        column.metric(name, value)
+    st.dataframe(
+        pd.DataFrame(
+            [
+                {
+                    "Outer fold": fold.outer_fold,
+                    "Test participants": len(fold.test_subjects),
+                    "Selected epochs": fold.selected_epochs,
+                    "Inner best epochs": fold.inner_best_epochs,
+                    "Inner validation loss": fold.study["best_validation_loss"],
+                    **fold.metrics,
+                }
+                for fold in run.folds
+            ]
+        ),
+        hide_index=True,
+    )
+    st.caption(
+        "Mean ± sample standard deviation across outer folds. "
+        "Metrics are participant-level; each participant is held out once."
+    )
+    with st.expander("Selected parameters per fold"):
+        for fold in run.folds:
+            st.markdown(f"**Outer fold {fold.outer_fold}**")
+            st.json(fold.parameters)
+    with st.expander("Run details"):
+        st.json({"parameters": run.parameters, "versions": run.versions})
+        st.caption(f"Dataset: {run.dataset_path} · SHA-256: {run.dataset_id}")
+        st.download_button(
+            "Download nested-CV record",
+            data=_record_json(run),
+            file_name=f"{run.run_id}.json",
+            mime="application/json",
+            key=f"{key}-{run.run_id}",
+        )
+
+
+def _record_json(run: RunResult | TuningResult | NestedCVRunResult) -> str:
     import json
 
     return json.dumps(asdict(run), indent=2, allow_nan=False)
@@ -428,9 +482,39 @@ def _parameter_tuning(
     return selected_result
 
 
+def _show_latest_nested_cv_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
+    runs, errors = load_nested_cv_runs(output_dir)
+    for error in errors:
+        st.warning(f"Skipped unreadable nested-CV run: {error}")
+    model = "1D CNN" if key == "cnn" else "LSTM"
+    matching = [
+        run for run in runs if run.model == model and run.dataset_id == fingerprint
+    ]
+    latest = next(
+        (
+            run
+            for run in matching
+            if run.run_id == st.session_state.get(f"latest_{key}_nested_run")
+        ),
+        matching[0] if matching else None,
+    )
+    if latest is not None:
+        _show_nested_cv_result(latest, key=f"{key}-nested-latest")
+
+
 def _cnn_experiment(input_dir: Path) -> None:
     """Inputs and training controls for the CNN baseline experiment."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key="cnn")
+    validation = st.radio(
+        "Validation",
+        ["Single split", "Nested CV"],
+        horizontal=True,
+        key="cnn_validation",
+    )
+    settings = _experiment_settings(key="cnn")
+    if validation == "Nested CV":
+        _nested_experiment(input_dir, fingerprint, key="cnn", settings=settings)
+        return
 
     st.subheader("New experiment")
     st.caption(
@@ -439,7 +523,6 @@ def _cnn_experiment(input_dir: Path) -> None:
         "for one participant-level prediction."
     )
     output_dir = _run_storage(key="cnn")
-    settings = _experiment_settings(key="cnn")
     tuning = _parameter_tuning(
         input_dir, fingerprint, key="cnn", model="1D CNN", settings=settings
     )
@@ -506,16 +589,99 @@ def _cnn_experiment(input_dir: Path) -> None:
     _show_latest_run(output_dir, fingerprint, key="cnn")
 
 
+def _nested_experiment(
+    input_dir: Path, fingerprint: str, *, key: str, settings: dict[str, Any]
+) -> None:
+    """Shared controls for CNN and LSTM nested participant validation."""
+    prefix = f"{key}_nested"
+    defaults = CNNConfig if key == "cnn" else LSTMConfig
+    st.subheader("Nested cross-validation")
+    st.caption(
+        "Inner folds select parameters and stopping epochs with Optuna; "
+        "outer participant folds estimate performance."
+    )
+    output_dir = _run_storage(key=prefix)
+    with st.form(f"{prefix}_training"):
+        fold_controls = st.columns(2)
+        outer_folds = fold_controls[0].number_input(
+            "Outer folds", min_value=2, value=5, key=f"{prefix}_outer_folds"
+        )
+        inner_folds = fold_controls[1].number_input(
+            "Inner folds", min_value=2, value=3, key=f"{prefix}_inner_folds"
+        )
+        controls = st.columns(3)
+        epochs = controls[0].number_input(
+            "Maximum epochs",
+            min_value=1,
+            value=defaults.epochs,
+            key=f"{prefix}_epochs",
+        )
+        trials = controls[1].number_input(
+            "Optuna trials per outer fold",
+            min_value=1,
+            value=10,
+            key=f"{prefix}_trials",
+            help="Each candidate is trained and validated across all inner folds.",
+        )
+        seed = controls[2].number_input(
+            "Split and training seed",
+            min_value=0,
+            max_value=2**32 - 1,
+            value=defaults.random_state,
+            key=f"{prefix}_seed",
+        )
+        submitted = st.form_submit_button(
+            "Run nested-CV experiment",
+            disabled=not fingerprint,
+            key=f"run_{prefix}",
+        )
+    if submitted:
+        try:
+            runner = (
+                run_nested_cnn_experiment
+                if key == "cnn"
+                else run_nested_lstm_experiment
+            )
+            with st.spinner("Tuning inner folds and evaluating outer folds…"):
+                run = runner(
+                    input_dir,
+                    {
+                        **settings,
+                        "epochs": int(epochs),
+                        "random_state": int(seed),
+                        "outer_folds": int(outer_folds),
+                        "inner_folds": int(inner_folds),
+                    },
+                    n_trials=int(trials),
+                )
+                save_nested_cv_run(run, output_dir)
+            st.session_state[f"latest_{key}_nested_run"] = run.run_id
+            st.success("Nested-CV experiment completed and saved.")
+        except (OSError, ValueError, KeyError) as error:
+            st.error(f"Nested-CV experiment failed: {error}")
+
+    _show_latest_nested_cv_run(output_dir, fingerprint, key=key)
+
+
 def _lstm_experiment(input_dir: Path) -> None:
     """Independent controls for an LSTM experiment."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key="lstm")
+    validation = st.radio(
+        "Validation",
+        ["Single split", "Nested CV"],
+        horizontal=True,
+        key="lstm_validation",
+    )
+    settings = _experiment_settings(key="lstm")
+    if validation == "Nested CV":
+        _nested_experiment(input_dir, fingerprint, key="lstm", settings=settings)
+        return
     st.subheader("New experiment")
     st.caption(
         "LSTM layers with dropout and sigmoid output. "
         "Like the CNN, it pools trial features for one prediction per participant."
     )
     output_dir = _run_storage(key="lstm")
-    settings = _experiment_settings(key="lstm")
     tuning = _parameter_tuning(
         input_dir, fingerprint, key="lstm", model="LSTM", settings=settings
     )
