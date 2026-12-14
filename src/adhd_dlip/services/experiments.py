@@ -542,8 +542,11 @@ def run_nested_cnn_experiment(
     from adhd_dlip.services.models.nested_cv import run_nested_sequence_cv
 
     config = CNNConfig(
-        epochs=int(parameters["epochs"]),
-        random_state=int(parameters["random_state"]),
+        **{
+            name: value
+            for name, value in parameters.items()
+            if name not in {"outer_folds", "inner_folds"}
+        }
     )
     with _training_lock:
         return run_nested_sequence_cv(
@@ -566,8 +569,11 @@ def run_nested_lstm_experiment(
     from adhd_dlip.services.models.nested_cv import run_nested_sequence_cv
 
     config = LSTMConfig(
-        epochs=int(parameters["epochs"]),
-        random_state=int(parameters["random_state"]),
+        **{
+            name: value
+            for name, value in parameters.items()
+            if name not in {"outer_folds", "inner_folds"}
+        }
     )
     with _training_lock:
         return run_nested_sequence_cv(
