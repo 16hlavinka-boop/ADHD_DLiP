@@ -60,7 +60,6 @@ class RunResult:
             self.dataset_id,
             split,
             self.evaluation_unit,
-            self.aggregation_method,
             self.threshold,
         ]
         return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()

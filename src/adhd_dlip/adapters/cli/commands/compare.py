@@ -65,13 +65,9 @@ def command(
         )
     )
     if evaluation_run.evaluation_unit == "participant":
-        aggregation = {
-            "attention_pooling": "learned attention pooling",
-            "mean_probability": "mean trial probability",
-        }.get(evaluation_run.aggregation_method or "unknown", "unknown")
         typer.echo(
-            "Single-split participant-level scores; "
-            f"{aggregation} is used. Use validation loss for tuning."
+            "Single-split participant-level scores; aggregation is shown per run. "
+            "Use validation loss for tuning."
         )
     else:
         typer.echo("Single-split trial-level scores; use validation loss for tuning.")

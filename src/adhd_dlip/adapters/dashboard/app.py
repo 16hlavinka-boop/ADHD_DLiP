@@ -584,8 +584,8 @@ def _compare() -> None:
     evaluation_run = next(iter(compatible.values()))
     st.caption(
         "Identical dataset contents and participant splits only. "
-        f"Single-split scores are {_evaluation_description(evaluation_run)}; "
-        "use validation loss for tuning."
+        f"Single-split scores are per {evaluation_run.evaluation_unit}. "
+        "Aggregation is shown per run; use validation loss for tuning."
     )
     if len(selected) < 2:
         st.info("Select at least two compatible saved runs.")
