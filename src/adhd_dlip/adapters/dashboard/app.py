@@ -486,14 +486,17 @@ def _show_latest_nested_cv_run(output_dir: Path, fingerprint: str, *, key: str) 
     runs, errors = load_nested_cv_runs(output_dir)
     for error in errors:
         st.warning(f"Skipped unreadable nested-CV run: {error}")
+    model = "1D CNN" if key == "cnn" else "LSTM"
+    matching = [
+        run for run in runs if run.model == model and run.dataset_id == fingerprint
+    ]
     latest = next(
         (
             run
-            for run in runs
+            for run in matching
             if run.run_id == st.session_state.get(f"latest_{key}_nested_run")
-            and run.dataset_id == fingerprint
         ),
-        None,
+        matching[0] if matching else None,
     )
     if latest is not None:
         _show_nested_cv_result(latest, key=f"{key}-nested-latest")
