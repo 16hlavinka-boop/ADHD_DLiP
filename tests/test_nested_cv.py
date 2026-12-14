@@ -101,6 +101,7 @@ def test_nested_cnn_run_saves_fold_records_separately_from_single_split(tmp_path
     result = run_nested_cnn_cv(
         tmp_path,
         config=CNNConfig(
+            n_layers=1,
             filters=(2,),
             kernel_sizes=(3,),
             dropout=0,

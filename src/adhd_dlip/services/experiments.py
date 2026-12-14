@@ -68,7 +68,7 @@ class RunResult:
 
 @dataclass
 class NestedCVFoldResult:
-    """Held-out outer-fold results and the epoch choices from its inner folds."""
+    """Outer-fold predictions ordered by test_subjects, with inner epoch choices."""
 
     outer_fold: int
     train_subjects: list[int]
@@ -91,7 +91,7 @@ class NestedCVRunResult:
     parameters: dict[str, Any]
     folds: list[NestedCVFoldResult]
     versions: dict[str, str]
-    evaluation_unit: str = "trial"
+    evaluation_unit: str = "participant"
     threshold: float = 0.5
     schema_version: int = 1
     run_id: str = field(default_factory=lambda: uuid4().hex[:12])
@@ -251,7 +251,7 @@ def load_nested_cv_runs(
 
 
 def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
-    if result.schema_version != 1 or result.evaluation_unit != "trial":
+    if result.schema_version != 1 or result.evaluation_unit != "participant":
         raise ValueError("Unsupported nested-CV result format.")
     if result.threshold != 0.5:
         raise ValueError("Unsupported nested-CV prediction threshold.")
@@ -285,6 +285,8 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             or train_subjects & test_subjects
             or train_subjects | test_subjects != all_subjects
             or held_out_subjects & test_subjects
+            or len(test_subjects) != len(fold.test_subjects)
+            or len(fold.y_true) != len(fold.test_subjects)
             or len(fold.inner_best_epochs) != inner_folds
             or not 1 <= fold.selected_epochs <= max_epochs
             or any(not 1 <= epoch <= max_epochs for epoch in fold.inner_best_epochs)

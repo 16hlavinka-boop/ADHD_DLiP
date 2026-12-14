@@ -15,7 +15,11 @@ from adhd_dlip.services.experiments import (
     package_versions,
 )
 from adhd_dlip.services.models.config import CNNConfig
-from adhd_dlip.services.models.data import load_sequence_data
+from adhd_dlip.services.models.data import (
+    load_sequence_data,
+    make_subject_bags,
+    prepare_sequence_inputs,
+)
 
 
 def split_subjects_cv(
@@ -62,13 +66,16 @@ def run_nested_cnn_cv(
     inner_folds: int = 3,
 ) -> NestedCVRunResult:
     """Select the stopping epoch in inner folds and score once per outer fold."""
-    import keras
-
     from adhd_dlip.services.models.cnn import build_cnn
     from adhd_dlip.services.models.training import fit_sequence_model
 
     dataset_id = dataset_fingerprint(input_dir)
     X, y, groups = load_sequence_data(input_dir)
+    X = prepare_sequence_inputs(
+        X,
+        config.subsample_factor,
+        include_missingness_mask=config.include_missingness_mask,
+    )
     config = replace(config, input_length=X.shape[1], input_channels=X.shape[2])
     outer_partitions = split_subjects_cv(
         y, groups, outer_folds, random_state=config.random_state
@@ -79,7 +86,6 @@ def run_nested_cnn_cv(
         outer_partitions
     ):
         outer_train_mask = np.isin(groups, outer_train_subjects)
-        outer_test_mask = np.isin(groups, outer_test_subjects)
         inner_partitions = split_subjects_cv(
             y[outer_train_mask],
             groups[outer_train_mask],
@@ -91,42 +97,53 @@ def run_nested_cnn_cv(
         for inner_index, (inner_train_subjects, inner_val_subjects) in enumerate(
             inner_partitions
         ):
-            inner_train_mask = np.isin(groups, inner_train_subjects)
-            inner_val_mask = np.isin(groups, inner_val_subjects)
-            keras.backend.clear_session()
-            keras.utils.set_random_seed(
-                (config.random_state + outer_index * inner_folds + inner_index) % 2**32
+            X_train, train_mask, y_train = make_subject_bags(
+                X, y, groups, inner_train_subjects
             )
+            X_val, val_mask, y_val = make_subject_bags(X, y, groups, inner_val_subjects)
             _, history = fit_sequence_model(
-                X[inner_train_mask],
-                y[inner_train_mask],
-                config=config,
-                build_model=build_cnn,
-                validation_data=(X[inner_val_mask], y[inner_val_mask]),
-                epochs=config.epochs,
+                replace(
+                    config,
+                    random_state=(
+                        config.random_state + outer_index * inner_folds + inner_index
+                    )
+                    % 2**32,
+                ),
+                build_cnn,
+                (X_train, train_mask),
+                y_train,
+                (X_val, val_mask),
+                y_val,
                 verbose=0,
             )
-            validation_losses = history.history.get("val_loss", [])
+            validation_losses = history.get("val_loss", [])
             if not validation_losses or not np.isfinite(validation_losses).all():
                 raise ValueError("Inner validation did not produce finite loss values.")
             inner_best_epochs.append(int(np.argmin(validation_losses)) + 1)
 
         selected_epochs = max(1, int(np.ceil(np.median(inner_best_epochs))))
-        keras.backend.clear_session()
-        keras.utils.set_random_seed(
-            (config.random_state + outer_index * inner_folds + inner_folds) % 2**32
+        X_train, train_mask, y_train = make_subject_bags(
+            X, y, groups, outer_train_subjects
         )
         model, _ = fit_sequence_model(
-            X[outer_train_mask],
-            y[outer_train_mask],
-            config=config,
-            build_model=build_cnn,
-            validation_data=None,
-            epochs=selected_epochs,
+            replace(
+                config,
+                epochs=selected_epochs,
+                random_state=(
+                    config.random_state + outer_index * inner_folds + inner_folds
+                )
+                % 2**32,
+            ),
+            build_cnn,
+            (X_train, train_mask),
+            y_train,
             verbose=0,
         )
-        y_prob = model.predict(X[outer_test_mask], verbose=0).ravel()
-        metrics, confusion = evaluate_predictions(y[outer_test_mask], y_prob)
+        X_test, test_mask, y_test = make_subject_bags(X, y, groups, outer_test_subjects)
+        y_prob = model.predict(
+            (X_test, test_mask), batch_size=config.batch_size, verbose=0
+        ).ravel()
+        metrics, confusion = evaluate_predictions(y_test, y_prob)
         results.append(
             NestedCVFoldResult(
                 outer_fold=outer_index + 1,
@@ -136,7 +153,7 @@ def run_nested_cnn_cv(
                 selected_epochs=selected_epochs,
                 metrics=metrics,
                 confusion=confusion,
-                y_true=y[outer_test_mask].tolist(),
+                y_true=y_test.tolist(),
                 y_prob=y_prob.tolist(),
             )
         )

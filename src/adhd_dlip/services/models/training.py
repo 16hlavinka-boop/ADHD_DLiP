@@ -36,25 +36,31 @@ def fit_sequence_model[Config: CNNConfig | LSTMConfig](
     build_model: Callable[[Config], keras.Model],
     X_train: BagInputs,
     y_train: NDArray[np.int64],
-    X_val: BagInputs,
-    y_val: NDArray[np.int64],
+    X_val: BagInputs | None = None,
+    y_val: NDArray[np.int64] | None = None,
+    *,
+    verbose: int = 2,
 ) -> tuple[keras.Model, dict[str, list[float]]]:
-    """Fit participant bags and restore weights with the best validation loss."""
+    """Fit bags for fixed epochs, or restore the best weights when validating."""
+    if (X_val is None) != (y_val is None):
+        raise ValueError("Validation inputs and labels must be supplied together.")
     keras.backend.clear_session()
     keras.utils.set_random_seed(candidate.random_state)
     model = build_model(candidate)
     history = model.fit(
         X_train,
         y_train,
-        validation_data=(X_val, y_val),
+        validation_data=(X_val, y_val) if X_val is not None else None,
         epochs=candidate.epochs,
         batch_size=candidate.batch_size,
         callbacks=[
             keras.callbacks.EarlyStopping(
                 monitor="val_loss", patience=5, restore_best_weights=True
             )
-        ],
-        verbose=2,
+        ]
+        if X_val is not None
+        else [],
+        verbose=verbose,
     )
     return model, {
         name: [float(value) for value in values]
