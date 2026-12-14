@@ -21,6 +21,7 @@ from adhd_dlip.services.experiments import (
     run_lstm_experiment,
     run_lstm_tuning,
     run_nested_cnn_experiment,
+    run_nested_lstm_experiment,
     save_nested_cv_run,
     save_run,
     save_tuning,
@@ -129,6 +130,7 @@ def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
                     "Test participants": len(fold.test_subjects),
                     "Selected epochs": fold.selected_epochs,
                     "Inner best epochs": fold.inner_best_epochs,
+                    "Inner validation loss": fold.study["best_validation_loss"],
                     **fold.metrics,
                 }
                 for fold in run.folds
@@ -140,6 +142,10 @@ def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
         "Mean ± sample standard deviation across outer folds. "
         "Metrics are participant-level; each participant is held out once."
     )
+    with st.expander("Selected parameters per fold"):
+        for fold in run.folds:
+            st.markdown(f"**Outer fold {fold.outer_fold}**")
+            st.json(fold.parameters)
     with st.expander("Run details"):
         st.json({"parameters": run.parameters, "versions": run.versions})
         st.caption(f"Dataset: {run.dataset_path} · SHA-256: {run.dataset_id}")
@@ -476,7 +482,7 @@ def _parameter_tuning(
     return selected_result
 
 
-def _show_latest_nested_cv_run(output_dir: Path, fingerprint: str) -> None:
+def _show_latest_nested_cv_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
     runs, errors = load_nested_cv_runs(output_dir)
     for error in errors:
         st.warning(f"Skipped unreadable nested-CV run: {error}")
@@ -484,18 +490,28 @@ def _show_latest_nested_cv_run(output_dir: Path, fingerprint: str) -> None:
         (
             run
             for run in runs
-            if run.run_id == st.session_state.get("latest_cnn_nested_run")
+            if run.run_id == st.session_state.get(f"latest_{key}_nested_run")
             and run.dataset_id == fingerprint
         ),
         None,
     )
     if latest is not None:
-        _show_nested_cv_result(latest, key="cnn-nested-latest")
+        _show_nested_cv_result(latest, key=f"{key}-nested-latest")
 
 
 def _cnn_experiment(input_dir: Path) -> None:
     """Inputs and training controls for the CNN baseline experiment."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key="cnn")
+    validation = st.radio(
+        "Validation",
+        ["Single split", "Nested CV"],
+        horizontal=True,
+        key="cnn_validation",
+    )
+    settings = _experiment_settings(key="cnn")
+    if validation == "Nested CV":
+        _nested_experiment(input_dir, fingerprint, key="cnn", settings=settings)
+        return
 
     st.subheader("New experiment")
     st.caption(
@@ -504,7 +520,6 @@ def _cnn_experiment(input_dir: Path) -> None:
         "for one participant-level prediction."
     )
     output_dir = _run_storage(key="cnn")
-    settings = _experiment_settings(key="cnn")
     tuning = _parameter_tuning(
         input_dir, fingerprint, key="cnn", model="1D CNN", settings=settings
     )
@@ -571,55 +586,64 @@ def _cnn_experiment(input_dir: Path) -> None:
     _show_latest_run(output_dir, fingerprint, key="cnn")
 
 
-def _nested_cnn_experiment(input_dir: Path) -> None:
-    """Controls and results for participant-level nested CNN cross-validation."""
-    input_dir, fingerprint = _experiment_dataset(input_dir, key="cnn_nested")
+def _nested_experiment(
+    input_dir: Path, fingerprint: str, *, key: str, settings: dict[str, Any]
+) -> None:
+    """Shared controls for CNN and LSTM nested participant validation."""
+    prefix = f"{key}_nested"
+    defaults = CNNConfig if key == "cnn" else LSTMConfig
     st.subheader("Nested cross-validation")
     st.caption(
         "Inner folds select parameters and stopping epochs with Optuna; "
         "outer participant folds estimate performance."
     )
-    output_dir = _run_storage(key="cnn_nested")
-    with st.form("cnn_nested_training"):
+    output_dir = _run_storage(key=prefix)
+    with st.form(f"{prefix}_training"):
         fold_controls = st.columns(2)
         outer_folds = fold_controls[0].number_input(
-            "Outer folds", min_value=2, value=5, key="cnn_nested_outer_folds"
+            "Outer folds", min_value=2, value=5, key=f"{prefix}_outer_folds"
         )
         inner_folds = fold_controls[1].number_input(
-            "Inner folds", min_value=2, value=3, key="cnn_nested_inner_folds"
+            "Inner folds", min_value=2, value=3, key=f"{prefix}_inner_folds"
         )
         controls = st.columns(3)
         epochs = controls[0].number_input(
             "Maximum epochs",
             min_value=1,
-            value=CNNConfig.epochs,
-            key="cnn_nested_epochs",
+            value=defaults.epochs,
+            key=f"{prefix}_epochs",
         )
         trials = controls[1].number_input(
             "Optuna trials per outer fold",
             min_value=1,
             value=10,
-            key="cnn_nested_trials",
+            key=f"{prefix}_trials",
             help="Each candidate is trained and validated across all inner folds.",
         )
         seed = controls[2].number_input(
             "Split and training seed",
             min_value=0,
             max_value=2**32 - 1,
-            value=CNNConfig.random_state,
-            key="cnn_nested_seed",
+            value=defaults.random_state,
+            key=f"{prefix}_seed",
         )
         submitted = st.form_submit_button(
             "Run nested-CV experiment",
             disabled=not fingerprint,
-            key="run_cnn_nested",
+            key=f"run_{prefix}",
         )
     if submitted:
         try:
+            runner = (
+                run_nested_cnn_experiment
+                if key == "cnn"
+                else run_nested_lstm_experiment
+            )
             with st.spinner("Tuning inner folds and evaluating outer folds…"):
-                run = run_nested_cnn_experiment(
+                run = runner(
                     input_dir,
                     {
+                        **settings,
                         "epochs": int(epochs),
                         "random_state": int(seed),
                         "outer_folds": int(outer_folds),
@@ -628,24 +652,33 @@ def _nested_cnn_experiment(input_dir: Path) -> None:
                     n_trials=int(trials),
                 )
                 save_nested_cv_run(run, output_dir)
-            st.session_state["latest_cnn_nested_run"] = run.run_id
+            st.session_state[f"latest_{key}_nested_run"] = run.run_id
             st.success("Nested-CV experiment completed and saved.")
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Nested-CV experiment failed: {error}")
 
-    _show_latest_nested_cv_run(output_dir, fingerprint)
+    _show_latest_nested_cv_run(output_dir, fingerprint, key=key)
 
 
 def _lstm_experiment(input_dir: Path) -> None:
     """Independent controls for an LSTM experiment."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key="lstm")
+    validation = st.radio(
+        "Validation",
+        ["Single split", "Nested CV"],
+        horizontal=True,
+        key="lstm_validation",
+    )
+    settings = _experiment_settings(key="lstm")
+    if validation == "Nested CV":
+        _nested_experiment(input_dir, fingerprint, key="lstm", settings=settings)
+        return
     st.subheader("New experiment")
     st.caption(
         "LSTM layers with dropout and sigmoid output. "
         "Like the CNN, it pools trial features for one prediction per participant."
     )
     output_dir = _run_storage(key="lstm")
-    settings = _experiment_settings(key="lstm")
     tuning = _parameter_tuning(
         input_dir, fingerprint, key="lstm", model="LSTM", settings=settings
     )
@@ -778,15 +811,11 @@ def main() -> None:
     st.set_page_config(page_title="ADHD_DLiP · Model lab", layout="wide")
     st.title("Model lab")
     st.caption("ADHD_DLiP · Pupil-response classification experiments")
-    data, cnn, cnn_nested, lstm, compare = st.tabs(
-        ["Data", "Exp: CNN", "CNN nested CV", "Exp: LSTM", "Compare"]
-    )
+    data, cnn, lstm, compare = st.tabs(["Data", "Exp: CNN", "Exp: LSTM", "Compare"])
     with data:
         input_dir = _data()
     with cnn:
         _cnn_experiment(input_dir)
-    with cnn_nested:
-        _nested_cnn_experiment(input_dir)
     with lstm:
         _lstm_experiment(input_dir)
     with compare:
