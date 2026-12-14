@@ -68,7 +68,7 @@ class RunResult:
 
 @dataclass
 class NestedCVFoldResult:
-    """Outer-fold predictions ordered by test_subjects, with inner epoch choices."""
+    """Ordered participant predictions, selected parameters, and inner search."""
 
     outer_fold: int
     train_subjects: list[int]
@@ -79,6 +79,8 @@ class NestedCVFoldResult:
     confusion: list[list[int]]
     y_true: list[int]
     y_prob: list[float]
+    parameters: dict[str, Any]
+    study: dict[str, Any]
 
 
 @dataclass

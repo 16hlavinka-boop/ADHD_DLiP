@@ -50,6 +50,8 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
             confusion=confusion,
             y_true=y_true,
             y_prob=y_prob,
+            parameters={"epochs": 3},
+            study={},
         ),
         NestedCVFoldResult(
             outer_fold=2,
@@ -61,6 +63,8 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
             confusion=confusion,
             y_true=y_true,
             y_prob=y_prob,
+            parameters={"epochs": 4},
+            study={},
         ),
     ]
     result = NestedCVRunResult(
@@ -117,6 +121,7 @@ def test_nested_cnn_run_saves_fold_records_separately_from_single_split(tmp_path
         ),
         outer_folds=2,
         inner_folds=2,
+        n_trials=1,
     )
 
     output_dir = tmp_path / "results"
