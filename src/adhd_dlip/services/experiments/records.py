@@ -22,12 +22,6 @@ from sklearn.metrics import (
 )
 
 from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
-from adhd_dlip.services.data.provenance import (
-    dataset_fingerprint as dataset_fingerprint,
-)
-from adhd_dlip.services.data.provenance import (
-    feature_dataset_fingerprint as feature_dataset_fingerprint,
-)
 
 
 @dataclass
@@ -492,8 +486,8 @@ def tuning_conditions(
     """Describe the current holdout fitting conditions conservatively.
 
     Hash model, loader, configuration, fitting, and split code so changes cannot
-    silently reuse stale parameters. Future nested validation must describe its
-    own strategy and folds here; the Optuna search itself does not own splits.
+    silently reuse stale parameters. This describes standalone holdout tuning;
+    nested searches select parameters separately within each outer training fold.
     """
     model_file = {"1D CNN": "cnn.py", "LSTM": "lstm.py"}[model]
     digest = hashlib.sha256()

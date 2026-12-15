@@ -16,12 +16,11 @@ from adhd_dlip.services.data.inputs import (
     make_subject_bags,
     prepare_sequence_inputs,
 )
-from adhd_dlip.services.data.provenance import read_source_id
+from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
 from adhd_dlip.services.experiments.records import (
     RunResult,
     TuningResult,
     apply_tuning,
-    dataset_fingerprint,
     evaluate_predictions,
     package_versions,
 )
