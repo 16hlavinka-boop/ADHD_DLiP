@@ -1,6 +1,5 @@
 """Results views for the research dashboard."""
 
-from dataclasses import asdict
 from pathlib import Path
 
 import pandas as pd  # type: ignore[import-untyped]
@@ -10,9 +9,9 @@ from adhd_dlip.models.baseline import BASELINE_CLASSIFIERS
 from adhd_dlip.services.experiments import (
     NestedCVRunResult,
     RunResult,
-    TuningResult,
     load_nested_cv_runs,
     load_runs,
+    record_json,
 )
 
 
@@ -76,7 +75,7 @@ def _show_result(run: RunResult, *, key: str) -> None:
         st.caption(f"Dataset: {run.dataset_path} · SHA-256: {run.dataset_id}")
         st.download_button(
             "Download run record",
-            data=_record_json(run),
+            data=record_json(run),
             file_name=f"{run.run_id}.json",
             mime="application/json",
             key=f"{key}-{run.run_id}",
@@ -132,17 +131,11 @@ def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
         st.caption(f"Dataset: {run.dataset_path} · SHA-256: {run.dataset_id}")
         st.download_button(
             "Download nested-CV record",
-            data=_record_json(run),
+            data=record_json(run),
             file_name=f"{run.run_id}.json",
             mime="application/json",
             key=f"{key}-{run.run_id}",
         )
-
-
-def _record_json(run: RunResult | TuningResult | NestedCVRunResult) -> str:
-    import json
-
-    return json.dumps(asdict(run), indent=2, allow_nan=False)
 
 
 def _evaluation_description(run: RunResult) -> str:

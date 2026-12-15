@@ -7,7 +7,6 @@ import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
 
 from adhd_dlip.adapters.dashboard.results import (
-    _record_json,
     _run_storage,
     _show_latest_nested_cv_run,
     _show_latest_run,
@@ -20,6 +19,7 @@ from adhd_dlip.services.data.provenance import (
 from adhd_dlip.services.experiments import (
     TuningResult,
     load_tunings,
+    record_json,
     run_experiment,
     run_nested_experiment,
     save_nested_cv_run,
@@ -188,7 +188,7 @@ def _parameter_tuning(
             )
             st.download_button(
                 "Download tuning result",
-                _record_json(selected_result),
+                record_json(selected_result),
                 f"{selected_result.tuning_id}.json",
                 "application/json",
                 key=f"{key}_download_tuning",

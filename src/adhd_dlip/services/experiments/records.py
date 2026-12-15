@@ -172,8 +172,7 @@ def package_versions() -> dict[str, str]:
 
 def save_run(result: RunResult, output_dir: Path) -> Path:
     """Save one JSON record per run without overwriting an earlier result."""
-    _validate_run(result)
-    payload = json.dumps(asdict(result), indent=2, allow_nan=False)
+    payload = record_json(result)
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{result.run_id}.json"
     with path.open("x", encoding="utf-8") as stream:
@@ -223,11 +222,10 @@ def _validate_run(result: RunResult) -> None:
 
 def save_nested_cv_run(result: NestedCVRunResult, output_dir: Path) -> Path:
     """Save a nested-CV record separately from single-split run records."""
-    _validate_nested_cv_run(result)
+    payload = record_json(result)
     nested_dir = output_dir / "nested-cv"
     nested_dir.mkdir(parents=True, exist_ok=True)
     path = nested_dir / f"{result.run_id}.json"
-    payload = json.dumps(asdict(result), indent=2, allow_nan=False)
     with path.open("x", encoding="utf-8") as stream:
         stream.write(payload)
     return path
@@ -588,8 +586,7 @@ def _validate_tuning(result: TuningResult) -> None:
 
 def save_tuning(result: TuningResult, output_dir: Path) -> Path:
     """Save a standalone JSON artifact without overwriting an earlier study."""
-    _validate_tuning(result)
-    payload = json.dumps(asdict(result), indent=2, allow_nan=False)
+    payload = record_json(result)
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / f"{result.tuning_id}.json"
     with path.open("x", encoding="utf-8") as stream:
@@ -642,3 +639,14 @@ def apply_tuning[Config: CNNConfig | LSTMConfig](
         for key in ("filters", "kernel_sizes"):
             parameters[key] = tuple(parameters[key])
     return replace(config, **parameters)
+
+
+def record_json(result: RunResult | NestedCVRunResult | TuningResult) -> str:
+    """Validate and serialize an experiment record for storage or download."""
+    if isinstance(result, RunResult):
+        _validate_run(result)
+    elif isinstance(result, NestedCVRunResult):
+        _validate_nested_cv_run(result)
+    else:
+        _validate_tuning(result)
+    return json.dumps(asdict(result), indent=2, allow_nan=False)
