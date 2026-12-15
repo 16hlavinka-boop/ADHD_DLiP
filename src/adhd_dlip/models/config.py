@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
+DEFAULT_RANDOM_STATE = 42
+
 
 class TrialPooling(StrEnum):
     attention = "attention"
@@ -29,7 +31,7 @@ class SequenceConfig:
     batch_size: int = 1
     epochs: int = 50
     patience: int = 5
-    random_state: int = 42
+    random_state: int = DEFAULT_RANDOM_STATE
 
     def __post_init__(self) -> None:
         self.input_channels = 2 if self.include_missingness_mask else 1

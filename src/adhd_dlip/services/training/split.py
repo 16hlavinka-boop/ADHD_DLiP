@@ -4,9 +4,13 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
+from adhd_dlip.models.config import DEFAULT_RANDOM_STATE
+
 
 def split_subjects(
-    y: NDArray[np.int64], groups: NDArray[np.int64], random_state: int = 42
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    random_state: int = DEFAULT_RANDOM_STATE,
 ) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.int64]]:
     """Return the participant IDs used by the shared 60/20/20 split."""
     subjects, indices = np.unique(groups, return_index=True)
@@ -30,7 +34,7 @@ def split_subjects_cv(
     y: NDArray[np.int64],
     groups: NDArray[np.int64],
     n_splits: int,
-    random_state: int = 42,
+    random_state: int = DEFAULT_RANDOM_STATE,
 ) -> list[tuple[NDArray[np.int64], NDArray[np.int64]]]:
     """Split participant IDs into stratified folds without separating their trials."""
     if n_splits < 2:

@@ -16,6 +16,7 @@ from adhd_dlip.models.baseline import (
     baseline_search_space,
     build_baseline,
 )
+from adhd_dlip.models.config import DEFAULT_RANDOM_STATE
 from adhd_dlip.services.data.provenance import feature_dataset_fingerprint
 from adhd_dlip.services.experiments.compatibility import package_versions
 from adhd_dlip.services.experiments.records import (
@@ -147,7 +148,7 @@ def run_baseline_models(
     input_dir: Path = DEFAULT_FEATURE_DATASET_DIR,
     *,
     classifiers: tuple[str, ...] | None = None,
-    random_state: int = 42,
+    random_state: int = DEFAULT_RANDOM_STATE,
 ) -> dict[str, BaselineResult]:
     """Load prepared features and evaluate the selected baseline classifiers."""
     selected = _validate_classifiers(classifiers)
@@ -171,7 +172,7 @@ def run_nested_baseline_models(
     classifiers: tuple[str, ...] | None = None,
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
-    random_state: int = 42,
+    random_state: int = DEFAULT_RANDOM_STATE,
 ) -> dict[str, NestedCVRunResult]:
     """Tune selected baselines on inner folds and evaluate outer participant folds."""
     if outer_folds < 2 or inner_folds < 2:

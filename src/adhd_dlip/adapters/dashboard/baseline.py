@@ -10,6 +10,7 @@ from adhd_dlip.adapters.dashboard.results import (
     _show_latest_nested_cv_run,
 )
 from adhd_dlip.models.baseline import BASELINE_CLASSIFIERS
+from adhd_dlip.models.config import DEFAULT_RANDOM_STATE
 from adhd_dlip.services.data.provenance import (
     feature_dataset_fingerprint,
 )
@@ -23,6 +24,7 @@ from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     FEATURE_DATA_FILENAME,
 )
+from adhd_dlip.services.training.config import DEFAULT_INNER_FOLDS, DEFAULT_OUTER_FOLDS
 
 
 def _baseline_dataset() -> tuple[Path, str]:
@@ -84,7 +86,7 @@ def render_baseline_experiment() -> None:
             "Split seed",
             min_value=0,
             max_value=2**32 - 1,
-            value=42,
+            value=DEFAULT_RANDOM_STATE,
             key="baseline_seed",
         )
         submitted = st.form_submit_button(
@@ -124,16 +126,22 @@ def _nested_baseline_experiment(
     with st.form("baseline_nested_training"):
         fold_controls = st.columns(2)
         outer_folds = fold_controls[0].number_input(
-            "Outer folds", min_value=2, value=5, key="baseline_nested_outer"
+            "Outer folds",
+            min_value=2,
+            value=DEFAULT_OUTER_FOLDS,
+            key="baseline_nested_outer",
         )
         inner_folds = fold_controls[1].number_input(
-            "Inner folds", min_value=2, value=3, key="baseline_nested_inner"
+            "Inner folds",
+            min_value=2,
+            value=DEFAULT_INNER_FOLDS,
+            key="baseline_nested_inner",
         )
         random_state = st.number_input(
             "Split seed",
             min_value=0,
             max_value=2**32 - 1,
-            value=42,
+            value=DEFAULT_RANDOM_STATE,
             key="baseline_nested_seed",
         )
         submitted = st.form_submit_button(

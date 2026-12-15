@@ -27,6 +27,13 @@ from adhd_dlip.services.experiments import (
     save_tuning,
     tune_experiment,
 )
+from adhd_dlip.services.training.config import (
+    DEFAULT_INNER_FOLDS,
+    DEFAULT_OUTER_FOLDS,
+    DEFAULT_TRIALS,
+    CNNSearchSpace,
+    LSTMSearchSpace,
+)
 from adhd_dlip.services.training.inputs import validate_cleaned_data
 
 
@@ -52,17 +59,19 @@ def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
 
 
 def _experiment_settings(*, key: str) -> dict[str, Any]:
+    defaults = CNNConfig if key == "cnn" else LSTMConfig
     controls = st.columns(2)
     pooling = controls[0].selectbox(
         "Trial pooling",
         list(TrialPooling),
+        index=list(TrialPooling).index(defaults.pooling),
         format_func=lambda value: value.value.capitalize(),
         key=f"{key}_pooling",
         help="Attention learns weights; mean weights all valid trials equally.",
     )
     include_mask = controls[1].checkbox(
         "Include missingness mask",
-        value=True,
+        value=defaults.include_missingness_mask,
         key=f"{key}_missingness_mask",
         help="Add a channel identifying averaging windows with no observed samples.",
     )
@@ -78,6 +87,8 @@ def _parameter_tuning(
     model: str,
     settings: dict[str, Any],
 ) -> TuningResult | None:
+    defaults = CNNConfig if key == "cnn" else LSTMConfig
+    space = CNNSearchSpace() if key == "cnn" else LSTMSearchSpace()
     directory = Path("tuning")
     with st.expander("Tune and save parameters"):
         st.caption("Tuning files: `tuning/`.")
@@ -86,21 +97,22 @@ def _parameter_tuning(
             epochs = controls[0].number_input(
                 "Maximum epochs per trial",
                 min_value=1,
-                value=50,
+                value=defaults.epochs,
                 key=f"{key}_tune_epochs",
             )
             seed = controls[1].number_input(
                 "Split and training seed",
                 min_value=0,
                 max_value=2**32 - 1,
-                value=42,
+                value=defaults.random_state,
                 key=f"{key}_tune_seed",
             )
             trials = controls[2].number_input(
-                "Optuna trials", min_value=1, value=10, key=f"{key}_trials"
+                "Optuna trials", min_value=1, value=DEFAULT_TRIALS, key=f"{key}_trials"
             )
+            factors = "/".join(map(str, space.subsample_factor))
             st.caption(
-                "Search subsampling factors 5/16/20 and model parameters "
+                f"Search subsampling factors {factors} and model parameters "
                 "on validation. "
                 "Run the experiment separately."
             )
@@ -109,11 +121,10 @@ def _parameter_tuning(
             )
         if submitted:
             try:
-                config_type = CNNConfig if key == "cnn" else LSTMConfig
                 with st.spinner("Searching parameters on validation participants…"):
                     result = tune_experiment(
                         input_dir,
-                        config=config_type(
+                        config=defaults(
                             **{
                                 **settings,
                                 "epochs": int(epochs),
@@ -121,6 +132,7 @@ def _parameter_tuning(
                             }
                         ),
                         n_trials=int(trials),
+                        search_space=space,
                     )
                     save_tuning(result, directory)
                 st.session_state[f"{key}_parameters"] = result.tuning_id
@@ -222,10 +234,16 @@ def _nested_experiment(
     with st.form(f"{prefix}_training"):
         fold_controls = st.columns(2)
         outer_folds = fold_controls[0].number_input(
-            "Outer folds", min_value=2, value=5, key=f"{prefix}_outer_folds"
+            "Outer folds",
+            min_value=2,
+            value=DEFAULT_OUTER_FOLDS,
+            key=f"{prefix}_outer_folds",
         )
         inner_folds = fold_controls[1].number_input(
-            "Inner folds", min_value=2, value=3, key=f"{prefix}_inner_folds"
+            "Inner folds",
+            min_value=2,
+            value=DEFAULT_INNER_FOLDS,
+            key=f"{prefix}_inner_folds",
         )
         controls = st.columns(3)
         epochs = controls[0].number_input(
@@ -237,7 +255,7 @@ def _nested_experiment(
         trials = controls[1].number_input(
             "Optuna trials per outer fold",
             min_value=1,
-            value=10,
+            value=DEFAULT_TRIALS,
             key=f"{prefix}_trials",
             help="Each candidate is trained and validated across all inner folds.",
         )
