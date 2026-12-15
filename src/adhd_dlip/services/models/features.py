@@ -62,7 +62,8 @@ def extract_distribution_features(trial: NDArray[np.float64]) -> dict[str, float
     if not values.size:
         return {}
 
-    complexity = float(np.sqrt(np.sum(np.diff(values) ** 2)))
+    differences = np.diff(trial)
+    complexity = float(np.sqrt(np.sum(differences[np.isfinite(differences)] ** 2)))
     standard_deviation = float(np.std(values))
     features = {
         f"quantile_{quantile:.1f}": float(np.quantile(values, quantile))
@@ -87,14 +88,16 @@ def extract_distribution_features(trial: NDArray[np.float64]) -> dict[str, float
 
 def extract_peak_features(trial: NDArray[np.float64]) -> dict[str, float]:
     """Calculate table peak, threshold-crossing, and maximum-location features."""
-    values = trial[np.isfinite(trial)]
-    if not values.size:
+    values = trial
+    valid = np.isfinite(values)
+    if not valid.any():
         return {}
 
     features: dict[str, float] = {}
     for window in (1, 3, 5, 10, 50):
         peaks = sum(
-            values[i] > np.max(values[i - window : i])
+            valid[i - window : i + window + 1].all()
+            and values[i] > np.max(values[i - window : i])
             and values[i] > np.max(values[i + 1 : i + window + 1])
             for i in range(window, len(values) - window)
         )
@@ -105,17 +108,17 @@ def extract_peak_features(trial: NDArray[np.float64]) -> dict[str, float]:
     )
     for threshold in (-1, 1):
         features[f"number_crossing_{threshold}"] = float(
-            np.count_nonzero(np.diff(values < threshold))
+            np.count_nonzero(np.diff(values < threshold) & valid[:-1] & valid[1:])
         )
 
-    max_indices = np.flatnonzero(values == np.max(values))
+    max_indices = np.flatnonzero(values == np.max(values[valid]))
     features["first_location_of_maximum"] = float(max_indices[0] / len(values))
     features["last_location_of_maximum"] = float(max_indices[-1] / len(values))
     cumulative = np.cumsum(values)
     total = float(cumulative[-1])
     features["index_mass_quantile_0.4"] = (
         float(np.searchsorted(cumulative, 0.4 * total) / len(values))
-        if total > 0
+        if valid.all() and total > 0
         else float("nan")
     )
     return features
@@ -329,8 +332,9 @@ def extract_trend_features(trial: NDArray[np.float64]) -> dict[str, float]:
 
 def extract_change_quantile_features(trial: NDArray[np.float64]) -> dict[str, float]:
     """Calculate table variances of changes within selected quantile ranges."""
-    values = trial[np.isfinite(trial)]
-    if not values.size:
+    values = trial
+    observed = values[np.isfinite(values)]
+    if not observed.size:
         return {}
 
     specifications = (
@@ -359,7 +363,7 @@ def extract_change_quantile_features(trial: NDArray[np.float64]) -> dict[str, fl
     features: dict[str, float] = {}
     differences = np.diff(values)
     for is_absolute, high, low in specifications:
-        lower, upper = np.quantile(values, (low, high))
+        lower, upper = np.quantile(observed, (low, high))
         inside = (values >= lower) & (values <= upper)
         changes = differences[inside[:-1] & inside[1:]]
         if is_absolute:
