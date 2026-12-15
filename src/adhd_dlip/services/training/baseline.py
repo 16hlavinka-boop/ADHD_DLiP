@@ -27,6 +27,7 @@ from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     load_feature_dataset,
 )
+from adhd_dlip.services.training.config import DEFAULT_INNER_FOLDS, DEFAULT_OUTER_FOLDS
 from adhd_dlip.services.training.split import split_subjects, split_subjects_cv
 
 
@@ -168,8 +169,8 @@ def run_nested_baseline_models(
     input_dir: Path = DEFAULT_FEATURE_DATASET_DIR,
     *,
     classifiers: tuple[str, ...] | None = None,
-    outer_folds: int = 5,
-    inner_folds: int = 3,
+    outer_folds: int = DEFAULT_OUTER_FOLDS,
+    inner_folds: int = DEFAULT_INNER_FOLDS,
     random_state: int = 42,
 ) -> dict[str, NestedCVRunResult]:
     """Tune selected baselines on inner folds and evaluate outer participant folds."""

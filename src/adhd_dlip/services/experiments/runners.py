@@ -10,6 +10,13 @@ from adhd_dlip.services.experiments.records import (
     RunResult,
     TuningResult,
 )
+from adhd_dlip.services.training.config import (
+    DEFAULT_INNER_FOLDS,
+    DEFAULT_OUTER_FOLDS,
+    DEFAULT_TRIALS,
+    CNNSearchSpace,
+    LSTMSearchSpace,
+)
 
 if TYPE_CHECKING:
     import keras
@@ -52,9 +59,10 @@ def run_nested_experiment(
     input_dir: Path,
     *,
     config: CNNConfig | LSTMConfig,
-    outer_folds: int = 5,
-    inner_folds: int = 3,
-    n_trials: int = 10,
+    outer_folds: int = DEFAULT_OUTER_FOLDS,
+    inner_folds: int = DEFAULT_INNER_FOLDS,
+    n_trials: int = DEFAULT_TRIALS,
+    search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
 ) -> NestedCVRunResult:
     """Tune and evaluate a sequence model with nested participant folds."""
     from adhd_dlip.services.training.validation import run_nested_sequence_cv
@@ -68,6 +76,7 @@ def run_nested_experiment(
             outer_folds=outer_folds,
             inner_folds=inner_folds,
             n_trials=n_trials,
+            search_space=search_space,
         )
 
 
@@ -75,7 +84,8 @@ def tune_experiment(
     input_dir: Path,
     *,
     config: CNNConfig | LSTMConfig,
-    n_trials: int = 10,
+    n_trials: int = DEFAULT_TRIALS,
+    search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
 ) -> TuningResult:
     """Select reusable parameters on validation participants without testing."""
     from adhd_dlip.services.training.tuning import tune_sequence_model
@@ -87,6 +97,7 @@ def tune_experiment(
             build_model=_build_model,
             model_name="1D CNN" if isinstance(config, CNNConfig) else "LSTM",
             n_trials=n_trials,
+            search_space=search_space,
         )
 
 
@@ -138,8 +149,8 @@ def run_nested_baseline_experiment(
     input_dir: Path,
     *,
     classifiers: tuple[str, ...] | None = None,
-    outer_folds: int = 5,
-    inner_folds: int = 3,
+    outer_folds: int = DEFAULT_OUTER_FOLDS,
+    inner_folds: int = DEFAULT_INNER_FOLDS,
     random_state: int = 42,
 ) -> dict[str, NestedCVRunResult]:
     """Tune and evaluate classical models on nested participant folds."""

@@ -18,6 +18,7 @@ from adhd_dlip.models.config import (
     TrialPooling,
     cnn_filter_profile,
 )
+from adhd_dlip.services.training.config import SHARED_TUNED_PARAMETERS
 from adhd_dlip.services.training.split import split_subjects
 
 if TYPE_CHECKING:
@@ -36,14 +37,7 @@ def package_versions() -> dict[str, str]:
 
 
 def _fixed_parameters(parameters: dict[str, Any], model: str) -> dict[str, Any]:
-    searched = {
-        "learning_rate",
-        "dropout",
-        "batch_size",
-        "n_layers",
-        "subsample_factor",
-        "input_length",  # Derived from the chosen subsampling factor.
-    }
+    searched = {*SHARED_TUNED_PARAMETERS, "input_length"}
     searched.add("filters" if model == "1D CNN" else "units")
     return {key: value for key, value in parameters.items() if key not in searched}
 
@@ -69,6 +63,7 @@ def tuning_conditions(
         "services/training/sequence.py",
         "services/training/split.py",
         "services/training/tuning.py",
+        "services/training/config.py",
         "services/experiments/compatibility.py",
         "services/data/preprocessing/cleaning.py",
     ):
@@ -132,10 +127,7 @@ def _validate_tuning(result: "TuningResult") -> None:
     if (
         result.study["best_trial"] != best["trial"]
         or result.study["best_validation_loss"] != best["validation_loss"]
-        or any(
-            result.parameters[key] != best[key]
-            for key in ("learning_rate", "dropout", "batch_size", "subsample_factor")
-        )
+        or any(result.parameters[key] != best[key] for key in SHARED_TUNED_PARAMETERS)
     ):
         raise ValueError("Selected parameters do not match tuning scores.")
     if result.model == "1D CNN":

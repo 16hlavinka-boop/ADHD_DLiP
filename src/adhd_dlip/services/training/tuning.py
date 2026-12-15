@@ -14,6 +14,7 @@ from adhd_dlip.models.config import CNNConfig, LSTMConfig, cnn_filter_profile
 from adhd_dlip.services.data.provenance import dataset_fingerprint
 from adhd_dlip.services.experiments.compatibility import tuning_conditions
 from adhd_dlip.services.experiments.records import TuningResult
+from adhd_dlip.services.training.config import CNNSearchSpace, LSTMSearchSpace
 from adhd_dlip.services.training.inputs import (
     load_sequence_data,
     make_subject_bags,
@@ -28,6 +29,7 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     score: Callable[[Config], float],
     *,
     n_trials: int,
+    search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
 ) -> tuple[Config, dict[str, Any]]:
     """Minimize a caller-supplied validation loss, independently of data splits.
 
@@ -39,19 +41,28 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     """
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial.")
+    space = search_space or (
+        CNNSearchSpace() if isinstance(config, CNNConfig) else LSTMSearchSpace()
+    )
+    if (isinstance(config, CNNConfig) and not isinstance(space, CNNSearchSpace)) or (
+        isinstance(config, LSTMConfig) and not isinstance(space, LSTMSearchSpace)
+    ):
+        raise ValueError("Search space must match the model configuration.")
+    minimum_length = (
+        config.pool_size ** space.n_layers[0] if isinstance(config, CNNConfig) else 1
+    )
     factors = [
         factor
-        for factor in (5, 16, 20)
+        for factor in space.subsample_factor
         if factor <= config.input_length
-        and (config.input_length + factor - 1) // factor
-        >= (config.pool_size if isinstance(config, CNNConfig) else 1)
+        and (config.input_length + factor - 1) // factor >= minimum_length
     ]
     if not factors:
-        raise ValueError("Input is too short for the subsampling search (5/16/20).")
+        raise ValueError("Input is too short for the selected subsampling search.")
     study = optuna.create_study(
         direction="minimize",
         sampler=optuna.samplers.TPESampler(
-            seed=config.random_state, n_startup_trials=3
+            seed=config.random_state, n_startup_trials=space.startup_trials
         ),
     )
     candidates: dict[int, Config] = {}
@@ -61,25 +72,34 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
         parameters: dict[str, Any] = {
             "subsample_factor": factor,
             "input_length": (config.input_length + factor - 1) // factor,
-            "learning_rate": trial.suggest_float("learning_rate", 1e-4, 1e-2, log=True),
-            "dropout": trial.suggest_float("dropout", 0.1, 0.5, step=0.1),
-            "batch_size": trial.suggest_categorical("batch_size", [1, 2, 4]),
+            "learning_rate": trial.suggest_float(
+                "learning_rate", *space.learning_rate, log=True
+            ),
+            "dropout": trial.suggest_float(
+                "dropout", *space.dropout, step=space.dropout_step
+            ),
+            "batch_size": trial.suggest_categorical("batch_size", space.batch_size),
         }
-        if isinstance(config, CNNConfig):
-            width = trial.suggest_categorical("base_filters", [8, 16, 32])
+        if isinstance(space, CNNSearchSpace):
+            assert isinstance(config, CNNConfig)
+            width = trial.suggest_categorical("base_filters", space.base_filters)
             max_layers = sum(
                 config.pool_size**depth <= parameters["input_length"]
-                for depth in range(1, min(10, len(config.kernel_sizes)) + 1)
-            )
-            if max_layers < 1:
-                raise ValueError(
-                    "CNN tuning requires room for at least one pooled layer."
+                for depth in range(
+                    1, min(space.n_layers[1], len(config.kernel_sizes)) + 1
                 )
-            parameters["n_layers"] = trial.suggest_int("n_layers", 1, max_layers)
+            )
+            if max_layers < space.n_layers[0]:
+                raise ValueError(
+                    "CNN tuning requires room for the minimum selected depth."
+                )
+            parameters["n_layers"] = trial.suggest_int(
+                "n_layers", space.n_layers[0], max_layers
+            )
             parameters["filters"] = cnn_filter_profile(width, len(config.kernel_sizes))
         else:
-            parameters["units"] = trial.suggest_categorical("units", [16, 32, 64])
-            parameters["n_layers"] = trial.suggest_int("n_layers", 1, 5)
+            parameters["units"] = trial.suggest_categorical("units", space.units)
+            parameters["n_layers"] = trial.suggest_int("n_layers", *space.n_layers)
         candidate = replace(config, **parameters)
         candidates[trial.number] = candidate
         value = float(score(candidate))
@@ -91,6 +111,7 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     return candidates[study.best_trial.number], {
         "method": "optuna",
         "sampler": "TPESampler",
+        "search_space": asdict(space),
         "seed": config.random_state,
         "direction": "minimize",
         "n_trials": len(study.trials),
@@ -110,6 +131,7 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
     build_model: Callable[[Config], keras.Model],
     model_name: str,
     n_trials: int,
+    search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
 ) -> TuningResult:
     """Select parameters on holdout validation without fitting a final test model."""
     dataset_id = dataset_fingerprint(input_dir)
@@ -159,7 +181,9 @@ def tune_sequence_model[Config: CNNConfig | LSTMConfig](
         )
         return min(history["val_loss"])
 
-    selected, study = tune_parameters(config, score, n_trials=n_trials)
+    selected, study = tune_parameters(
+        config, score, n_trials=n_trials, search_space=search_space
+    )
     if dataset_fingerprint(input_dir) != dataset_id:
         raise ValueError("Dataset files changed during tuning; run again.")
     if conditions != tuning_conditions(config, model_name, split):

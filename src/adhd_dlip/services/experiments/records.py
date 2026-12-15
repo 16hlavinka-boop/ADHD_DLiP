@@ -25,6 +25,7 @@ from adhd_dlip.services.experiments.compatibility import (
     _fixed_parameters,
     _validate_tuning,
 )
+from adhd_dlip.services.training.config import SHARED_TUNED_PARAMETERS
 
 
 @dataclass
@@ -385,16 +386,7 @@ def _validate_nested_tuning(
         or fold.inner_best_epochs != best["inner_best_epochs"]
         or fold.selected_epochs != math.ceil(median(fold.inner_best_epochs))
         or fold.parameters["epochs"] != fold.selected_epochs
-        or any(
-            fold.parameters[name] != best[name]
-            for name in (
-                "learning_rate",
-                "dropout",
-                "batch_size",
-                "subsample_factor",
-                "n_layers",
-            )
-        )
+        or any(fold.parameters[name] != best[name] for name in SHARED_TUNED_PARAMETERS)
     ):
         raise ValueError(
             "Selected parameters or epochs do not match the winning trial."

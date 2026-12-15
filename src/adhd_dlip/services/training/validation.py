@@ -16,6 +16,13 @@ from adhd_dlip.services.experiments.records import (
     NestedCVRunResult,
     evaluate_predictions,
 )
+from adhd_dlip.services.training.config import (
+    DEFAULT_INNER_FOLDS,
+    DEFAULT_OUTER_FOLDS,
+    DEFAULT_TRIALS,
+    CNNSearchSpace,
+    LSTMSearchSpace,
+)
 from adhd_dlip.services.training.inputs import (
     load_sequence_data,
     make_subject_bags,
@@ -33,9 +40,10 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     config: Config,
     build_model: Callable[[Config], "keras.Model"],
     model_name: str,
-    outer_folds: int = 5,
-    inner_folds: int = 3,
-    n_trials: int = 10,
+    outer_folds: int = DEFAULT_OUTER_FOLDS,
+    inner_folds: int = DEFAULT_INNER_FOLDS,
+    n_trials: int = DEFAULT_TRIALS,
+    search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
 ) -> NestedCVRunResult:
     """Tune on inner folds, refit their winner, and score held-out participants."""
     from adhd_dlip.services.training.sequence import fit_sequence_model
@@ -135,6 +143,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             replace(config, random_state=(config.random_state + outer_index) % 2**32),
             score,
             n_trials=n_trials,
+            search_space=search_space,
         )
         # tune_parameters evaluates trials sequentially.
         for trial, epochs in zip(study["trials"], epochs_by_trial, strict=True):
