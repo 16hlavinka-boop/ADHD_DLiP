@@ -15,27 +15,26 @@ from adhd_dlip.services.data import (
     prepare_dataset,
 )
 from adhd_dlip.services.data.inputs import validate_cleaned_data
-from adhd_dlip.services.experiments.comparison import compare_runs, load_comparison_runs
-from adhd_dlip.services.experiments.records import (
+from adhd_dlip.services.data.provenance import (
+    dataset_fingerprint,
+    feature_dataset_fingerprint,
+)
+from adhd_dlip.services.experiments import (
     NestedCVRunResult,
     RunResult,
     TuningResult,
-    dataset_fingerprint,
-    feature_dataset_fingerprint,
     load_nested_cv_runs,
     load_runs,
     load_tunings,
-    package_versions,
-    run_cnn_experiment,
-    run_cnn_tuning,
-    run_lstm_experiment,
-    run_lstm_tuning,
-    run_nested_cnn_experiment,
-    run_nested_lstm_experiment,
+    run_experiment,
+    run_nested_experiment,
     save_nested_cv_run,
     save_run,
     save_tuning,
+    tune_experiment,
 )
+from adhd_dlip.services.experiments.comparison import compare_runs, load_comparison_runs
+from adhd_dlip.services.experiments.records import package_versions
 from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     FEATURE_DATA_FILENAME,
@@ -460,11 +459,17 @@ def _parameter_tuning(
             )
         if submitted:
             try:
-                tuner = run_cnn_tuning if key == "cnn" else run_lstm_tuning
+                config_type = CNNConfig if key == "cnn" else LSTMConfig
                 with st.spinner("Searching parameters on validation participants…"):
-                    result = tuner(
+                    result = tune_experiment(
                         input_dir,
-                        {**settings, "epochs": int(epochs), "random_state": int(seed)},
+                        config=config_type(
+                            **{
+                                **settings,
+                                "epochs": int(epochs),
+                                "random_state": int(seed),
+                            }
+                        ),
                         n_trials=int(trials),
                     )
                     save_tuning(result, directory)
@@ -651,9 +656,9 @@ def _cnn_experiment(input_dir: Path) -> None:
     if submitted:
         try:
             with st.spinner("Training and evaluating on held-out participants…"):
-                run = run_cnn_experiment(
+                run = run_experiment(
                     input_dir,
-                    parameters,
+                    config=CNNConfig(**parameters),
                     tuning=tuning,
                 )
                 save_run(run, output_dir)
@@ -713,21 +718,14 @@ def _nested_experiment(
         )
     if submitted:
         try:
-            runner = (
-                run_nested_cnn_experiment
-                if key == "cnn"
-                else run_nested_lstm_experiment
-            )
             with st.spinner("Tuning inner folds and evaluating outer folds…"):
-                run = runner(
+                run = run_nested_experiment(
                     input_dir,
-                    {
-                        **settings,
-                        "epochs": int(epochs),
-                        "random_state": int(seed),
-                        "outer_folds": int(outer_folds),
-                        "inner_folds": int(inner_folds),
-                    },
+                    config=defaults(
+                        **{**settings, "epochs": int(epochs), "random_state": int(seed)}
+                    ),
+                    outer_folds=int(outer_folds),
+                    inner_folds=int(inner_folds),
                     n_trials=int(trials),
                 )
                 save_nested_cv_run(run, output_dir)
@@ -810,9 +808,9 @@ def _lstm_experiment(input_dir: Path) -> None:
     if submitted:
         try:
             with st.spinner("Training and evaluating on held-out participants…"):
-                run = run_lstm_experiment(
+                run = run_experiment(
                     input_dir,
-                    parameters,
+                    config=LSTMConfig(**parameters),
                     tuning=tuning,
                 )
                 save_run(run, output_dir)

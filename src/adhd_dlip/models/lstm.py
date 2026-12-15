@@ -1,14 +1,10 @@
 """An LSTM classifier with configurable recurrent depth."""
 
-from pathlib import Path
-
 import keras
 from keras import layers
 
 from adhd_dlip.models.config import LSTMConfig
 from adhd_dlip.models.mil import build_mil_classifier
-from adhd_dlip.services.experiments.records import RunResult, TuningResult
-from adhd_dlip.services.training.sequence import run_sequence_model
 
 
 def build_lstm(config: LSTMConfig) -> keras.Model:
@@ -30,20 +26,4 @@ def build_lstm(config: LSTMConfig) -> keras.Model:
         dropout=config.dropout,
         learning_rate=config.learning_rate,
         name="lstm_mil",
-    )
-
-
-def run_lstm(
-    input_dir: Path = Path("data/cleaned"),
-    *,
-    config: LSTMConfig | None = None,
-    tuning: TuningResult | None = None,
-) -> tuple[keras.Model, RunResult]:
-    """Train the LSTM using manual or compatible saved parameters."""
-    return run_sequence_model(
-        input_dir,
-        config=config or LSTMConfig(),
-        build_model=build_lstm,
-        model_name="LSTM",
-        tuning=tuning,
     )

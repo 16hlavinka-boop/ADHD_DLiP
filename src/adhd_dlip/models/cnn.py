@@ -1,14 +1,10 @@
-"""Build, train, and evaluate a CNN multiple-instance model."""
-
-from pathlib import Path
+"""Build a CNN participant-bag classifier."""
 
 import keras
 from keras import layers
 
 from adhd_dlip.models.config import CNNConfig
 from adhd_dlip.models.mil import build_mil_classifier
-from adhd_dlip.services.experiments.records import RunResult, TuningResult
-from adhd_dlip.services.training.sequence import run_sequence_model
 
 
 def build_cnn(config: CNNConfig) -> keras.Model:
@@ -46,28 +42,4 @@ def build_cnn(config: CNNConfig) -> keras.Model:
         dropout=config.dropout,
         learning_rate=config.learning_rate,
         name="cnn_mil",
-    )
-
-
-def train_cnn(
-    input_dir: Path = Path("data/cleaned"), *, config: CNNConfig | None = None
-) -> keras.Model:
-    """Train with participant-separated validation and log test-set metrics."""
-    model, _ = run_cnn(input_dir, config=config)
-    return model
-
-
-def run_cnn(
-    input_dir: Path = Path("data/cleaned"),
-    *,
-    config: CNNConfig | None = None,
-    tuning: TuningResult | None = None,
-) -> tuple[keras.Model, RunResult]:
-    """Train the CNN using manual or compatible saved parameters."""
-    return run_sequence_model(
-        input_dir,
-        config=config or CNNConfig(),
-        build_model=build_cnn,
-        model_name="1D CNN",
-        tuning=tuning,
     )

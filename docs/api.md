@@ -18,7 +18,7 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ## Experiments and records
 
-::: adhd_dlip.services.experiments.records
+::: adhd_dlip.services.experiments
 
 ## Comparison
 

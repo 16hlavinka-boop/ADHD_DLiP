@@ -31,11 +31,14 @@ Cleaning writes a new directory. Feature tables are saved separately from pupil
 signals. Both carry the prepared dataset's source identity for model comparison.
 
 ```python
-from adhd_dlip.services.experiments.records import run_nested_cnn_experiment, save_nested_cv_run
+from adhd_dlip.models import CNNConfig
+from adhd_dlip.services.experiments import run_nested_experiment, save_nested_cv_run
 
-run = run_nested_cnn_experiment(
+run = run_nested_experiment(
     cleaned,
-    {"epochs": 50, "outer_folds": 5, "inner_folds": 3},
+    config=CNNConfig(epochs=50),
+    outer_folds=5,
+    inner_folds=3,
     n_trials=10,
 )
 save_nested_cv_run(run, Path("results"))

@@ -9,7 +9,6 @@ from datetime import UTC, datetime
 from importlib.metadata import version
 from pathlib import Path
 from statistics import mean, median, stdev
-from threading import Lock
 from typing import Any
 from uuid import uuid4
 
@@ -29,8 +28,6 @@ from adhd_dlip.services.data.provenance import (
 from adhd_dlip.services.data.provenance import (
     feature_dataset_fingerprint as feature_dataset_fingerprint,
 )
-
-_training_lock = Lock()
 
 
 @dataclass
@@ -651,114 +648,3 @@ def apply_tuning[Config: CNNConfig | LSTMConfig](
         for key in ("filters", "kernel_sizes"):
             parameters[key] = tuple(parameters[key])
     return replace(config, **parameters)
-
-
-def run_cnn_experiment(
-    input_dir: Path, parameters: dict[str, Any], *, tuning: TuningResult | None = None
-) -> RunResult:
-    """Run the CNN baseline while serializing shared Keras state."""
-    from adhd_dlip.models.cnn import run_cnn
-    from adhd_dlip.models.config import CNNConfig
-
-    # Keras seeds and session state are shared across dashboard sessions.
-    with _training_lock:
-        _, result = run_cnn(input_dir, config=CNNConfig(**parameters), tuning=tuning)
-    return result
-
-
-def run_nested_cnn_experiment(
-    input_dir: Path, parameters: dict[str, Any], *, n_trials: int = 10
-) -> NestedCVRunResult:
-    """Run nested participant-level CV for the CNN under the shared Keras lock."""
-    from adhd_dlip.models.cnn import build_cnn
-    from adhd_dlip.models.config import CNNConfig
-    from adhd_dlip.services.training.validation import run_nested_sequence_cv
-
-    config = CNNConfig(
-        **{
-            name: value
-            for name, value in parameters.items()
-            if name not in {"outer_folds", "inner_folds"}
-        }
-    )
-    with _training_lock:
-        return run_nested_sequence_cv(
-            input_dir,
-            config=config,
-            build_model=build_cnn,
-            model_name="1D CNN",
-            outer_folds=int(parameters["outer_folds"]),
-            inner_folds=int(parameters["inner_folds"]),
-            n_trials=n_trials,
-        )
-
-
-def run_nested_lstm_experiment(
-    input_dir: Path, parameters: dict[str, Any], *, n_trials: int = 10
-) -> NestedCVRunResult:
-    """Run nested participant-level CV for the LSTM under the shared Keras lock."""
-    from adhd_dlip.models.config import LSTMConfig
-    from adhd_dlip.models.lstm import build_lstm
-    from adhd_dlip.services.training.validation import run_nested_sequence_cv
-
-    config = LSTMConfig(
-        **{
-            name: value
-            for name, value in parameters.items()
-            if name not in {"outer_folds", "inner_folds"}
-        }
-    )
-    with _training_lock:
-        return run_nested_sequence_cv(
-            input_dir,
-            config=config,
-            build_model=build_lstm,
-            model_name="LSTM",
-            outer_folds=int(parameters["outer_folds"]),
-            inner_folds=int(parameters["inner_folds"]),
-            n_trials=n_trials,
-        )
-
-
-def run_lstm_experiment(
-    input_dir: Path, parameters: dict[str, Any], *, tuning: TuningResult | None = None
-) -> RunResult:
-    """Run the LSTM baseline under the same Keras lock as the CNN."""
-    from adhd_dlip.models.config import LSTMConfig
-    from adhd_dlip.models.lstm import run_lstm
-
-    with _training_lock:
-        _, result = run_lstm(input_dir, config=LSTMConfig(**parameters), tuning=tuning)
-    return result
-
-
-def run_cnn_tuning(
-    input_dir: Path, parameters: dict[str, Any], *, n_trials: int
-) -> TuningResult:
-    from adhd_dlip.models.cnn import build_cnn
-    from adhd_dlip.services.training.tuning import tune_sequence_model
-
-    with _training_lock:
-        return tune_sequence_model(
-            input_dir,
-            config=CNNConfig(**parameters),
-            build_model=build_cnn,
-            model_name="1D CNN",
-            n_trials=n_trials,
-        )
-
-
-def run_lstm_tuning(
-    input_dir: Path, parameters: dict[str, Any], *, n_trials: int
-) -> TuningResult:
-    from adhd_dlip.models.lstm import build_lstm
-    from adhd_dlip.services.training.tuning import tune_sequence_model
-
-    with _training_lock:
-        return tune_sequence_model(
-            input_dir,
-            config=LSTMConfig(**parameters),
-            build_model=build_lstm,
-            model_name="LSTM",
-            n_trials=n_trials,
-        )
