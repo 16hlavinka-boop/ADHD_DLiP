@@ -18,6 +18,7 @@ from adhd_dlip.services.data.provenance import (
 )
 from adhd_dlip.services.experiments import (
     TuningResult,
+    compatible_tunings,
     load_tunings,
     record_json,
     run_experiment,
@@ -129,13 +130,23 @@ def _parameter_tuning(
     results, errors = load_tunings(directory)
     for issue in errors:
         st.warning(f"Skipped unreadable tuning result: {issue}")
-    matching = {
-        result.tuning_id: result
-        for result in results
-        if result.model == model
-        and result.dataset_id == fingerprint
-        and all(result.parameters[name] == value for name, value in settings.items())
-    }
+    matching: dict[str, TuningResult] = {}
+    rejected: dict[str, list[str]] = {}
+    if fingerprint:
+        try:
+            matching, rejected = compatible_tunings(
+                results,
+                input_dir,
+                model=model,
+                dataset_id=fingerprint,
+                settings=settings,
+            )
+        except (OSError, ValueError, KeyError) as error:
+            st.warning(f"Cannot check saved parameters: {error}")
+    if rejected:
+        with st.expander("Unavailable saved parameters"):
+            for tuning_id, reasons in rejected.items():
+                st.write(f"{tuning_id}: {' '.join(reasons)}")
     options = ["Manual parameters", *matching]
     if st.session_state.get(f"{key}_parameters") not in options:
         st.session_state[f"{key}_parameters"] = options[0]

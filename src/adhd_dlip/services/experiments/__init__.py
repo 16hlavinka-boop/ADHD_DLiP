@@ -1,6 +1,7 @@
 """Run experiments and save reusable tuning and evaluation records."""
 
 from adhd_dlip.services.experiments.comparison import compare_runs, load_comparison_runs
+from adhd_dlip.services.experiments.compatibility import compatible_tunings
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
@@ -29,6 +30,7 @@ __all__ = [
     "RunResult",
     "TuningResult",
     "compare_runs",
+    "compatible_tunings",
     "load_comparison_runs",
     "load_nested_cv_runs",
     "load_runs",

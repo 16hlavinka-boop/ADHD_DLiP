@@ -37,8 +37,11 @@ folds, including SVM calibration folds.
 
 Evaluated records in `results/` and reusable tuning artifacts in `tuning/` are
 separate. Saved tuning requires matching data, participant splits, fixed settings,
-implementation, and runtime. Source identity connects derived signal and feature
-datasets, while each record also fingerprints its actual input artifact.
+implementation, and runtime. `services.experiments.compatibility` owns those
+checks; both dashboard selection and training use them. Record validation and
+JSON serialization are shared by storage and dashboard downloads. Source identity
+connects derived signal and feature datasets, while each record also fingerprints
+its actual input artifact.
 
 See the [Python API](api.md), [documentation setup](documentation.md), and
 [contribution policy](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md).

@@ -9,7 +9,11 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
+import pyarrow.parquet as pq
+
 from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
+from adhd_dlip.services.training.split import split_subjects
 
 if TYPE_CHECKING:
     from adhd_dlip.services.experiments.records import TuningResult
@@ -155,21 +159,104 @@ def apply_tuning[Config: CNNConfig | LSTMConfig](
     split: dict[str, list[int]],
 ) -> Config:
     """Reject incompatible artifacts before fitting or test-set evaluation."""
-    _validate_tuning(result)
-    if result.model != model or result.dataset_id != dataset_id:
-        raise ValueError("Saved tuning requires the same model and dataset contents.")
-    expected = tuning_conditions(config, model, split)
-    changed = [
-        key
-        for key, value in expected.items()
-        if _canonical(value) != _canonical(result.conditions[key])
-    ]
-    if changed:
-        raise ValueError(
-            f"Saved tuning cannot be reused; changed: {', '.join(changed)}."
-        )
+    errors = tuning_compatibility_errors(
+        result, config=config, model=model, dataset_id=dataset_id, split=split
+    )
+    if errors:
+        raise ValueError(f"Saved tuning cannot be reused; {' '.join(errors)}")
     parameters = dict(result.parameters)
     if isinstance(config, CNNConfig):
         for key in ("filters", "kernel_sizes"):
             parameters[key] = tuple(parameters[key])
     return replace(config, **parameters)
+
+
+def tuning_compatibility_errors(
+    result: "TuningResult",
+    *,
+    config: CNNConfig | LSTMConfig,
+    model: str,
+    dataset_id: str,
+    split: dict[str, list[int]],
+) -> list[str]:
+    """Return the same tuning-reuse rejection reasons for selection and fitting."""
+    try:
+        _validate_tuning(result)
+        if result.model != model or result.dataset_id != dataset_id:
+            return ["Model or dataset contents do not match."]
+        expected = tuning_conditions(config, model, split)
+        names = {
+            "input_samples": "Input sample count",
+            "fixed_parameters": "Fixed parameters",
+            "split": "Participant splits",
+            "validation": "Validation strategy",
+            "implementation_id": "Model or training code",
+            "versions": "Runtime versions",
+        }
+        return [
+            f"{names[name]} changed."
+            for name, value in expected.items()
+            if _canonical(value) != _canonical(result.conditions[name])
+        ]
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        return [str(error)]
+
+
+def compatible_tunings(
+    results: list["TuningResult"],
+    input_dir: Path,
+    *,
+    model: str,
+    dataset_id: str,
+    settings: dict[str, Any],
+) -> tuple[dict[str, "TuningResult"], dict[str, list[str]]]:
+    """Check saved settings against current data and requested parameter overrides.
+
+    Return eligible artifacts and rejection reasons for this model and dataset.
+    Read array dimensions and participant metadata without loading pupil traces.
+    """
+    candidates = [
+        result
+        for result in results
+        if result.model == model and result.dataset_id == dataset_id
+    ]
+    if not candidates:
+        return {}, {}
+    config_types: dict[str, type[CNNConfig] | type[LSTMConfig]] = {
+        "1D CNN": CNNConfig,
+        "LSTM": LSTMConfig,
+    }
+    config_type = config_types[model]
+    signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
+    if signals.ndim != 2 or not signals.shape[1]:
+        raise ValueError("Tuning reuse requires non-empty 2D pupil signals.")
+    trials = pq.read_table(
+        input_dir / "trials.parquet", columns=["adhd_label", "subject_id"]
+    )
+    labels = trials["adhd_label"].to_numpy()
+    groups = trials["subject_id"].to_numpy()
+    matching = {}
+    rejected = {}
+    for result in candidates:
+        try:
+            config = replace(
+                config_type(**{**result.parameters, **settings}),
+                input_length=signals.shape[1],
+            )
+            partitions = split_subjects(labels, groups, config.random_state)
+            split = {
+                name: ids.tolist()
+                for name, ids in zip(
+                    ("train", "validation", "test"), partitions, strict=True
+                )
+            }
+            errors = tuning_compatibility_errors(
+                result, config=config, model=model, dataset_id=dataset_id, split=split
+            )
+        except (ValueError, TypeError, KeyError) as error:
+            errors = [str(error)]
+        if errors:
+            rejected[result.tuning_id] = errors
+        else:
+            matching[result.tuning_id] = result
+    return matching, rejected
