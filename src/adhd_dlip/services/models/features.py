@@ -192,14 +192,27 @@ def extract_spectral_features(trial: NDArray[np.float64]) -> dict[str, float]:
     magnitude = np.abs(fft)
     frequencies = np.arange(magnitude.size, dtype=np.float64)
     magnitude_sum = float(np.sum(magnitude))
-    features["fft_aggregated_centroid"] = (
-        float(np.sum(frequencies * magnitude) / magnitude_sum)
+    weights = (
+        magnitude / magnitude_sum
         if magnitude_sum > 0
+        else np.full(magnitude.shape, np.nan)
+    )
+    centroid = float(np.sum(frequencies * weights))
+    centered = frequencies - centroid
+    variance = float(np.sum(centered**2 * weights))
+    features["fft_aggregated_centroid"] = centroid
+    features["fft_aggregated_variance"] = variance
+    # Match tsfresh's minimum spectral variance for stable higher moments.
+    features["fft_aggregated_skew"] = (
+        float(np.sum(centered**3 * weights) / variance**1.5)
+        if variance >= 0.5
         else float("nan")
     )
-    features["fft_aggregated_variance"] = float(np.var(magnitude))
-    features["fft_aggregated_skew"] = float(skew(magnitude))
-    features["fft_aggregated_kurtosis"] = float(kurtosis(magnitude))
+    features["fft_aggregated_kurtosis"] = (
+        float(np.sum(centered**4 * weights) / variance**2)
+        if variance >= 0.5
+        else float("nan")
+    )
 
     if len(values) > 1:
         _, density = welch(values, nperseg=min(256, len(values)))
