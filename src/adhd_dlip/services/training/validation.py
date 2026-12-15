@@ -16,11 +16,11 @@ from adhd_dlip.services.data.inputs import (
     prepare_sequence_inputs,
 )
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
+from adhd_dlip.services.experiments.compatibility import package_versions
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
     evaluate_predictions,
-    package_versions,
 )
 
 if TYPE_CHECKING:

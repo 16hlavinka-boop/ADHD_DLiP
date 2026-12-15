@@ -17,11 +17,11 @@ from adhd_dlip.models.baseline import (
     build_baseline,
 )
 from adhd_dlip.services.data.provenance import feature_dataset_fingerprint
+from adhd_dlip.services.experiments.compatibility import package_versions
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
     evaluate_predictions,
-    package_versions,
 )
 from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,

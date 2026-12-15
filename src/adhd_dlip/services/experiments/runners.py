@@ -98,7 +98,7 @@ def run_baseline_experiment(
 ) -> dict[str, RunResult]:
     """Fit selected classical models and return records ready to save or compare."""
     from adhd_dlip.services.data.provenance import feature_dataset_fingerprint
-    from adhd_dlip.services.experiments.records import package_versions
+    from adhd_dlip.services.experiments.compatibility import package_versions
     from adhd_dlip.services.training.baseline import run_baseline_models
 
     fingerprint = feature_dataset_fingerprint(input_dir)

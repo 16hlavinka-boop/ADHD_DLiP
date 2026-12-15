@@ -17,10 +17,8 @@ from adhd_dlip.services.data.inputs import (
     prepare_sequence_inputs,
 )
 from adhd_dlip.services.data.provenance import dataset_fingerprint
-from adhd_dlip.services.experiments.records import (
-    TuningResult,
-    tuning_conditions,
-)
+from adhd_dlip.services.experiments.compatibility import tuning_conditions
+from adhd_dlip.services.experiments.records import TuningResult
 from adhd_dlip.services.training.sequence import fit_sequence_model
 from adhd_dlip.services.training.split import split_subjects
 
