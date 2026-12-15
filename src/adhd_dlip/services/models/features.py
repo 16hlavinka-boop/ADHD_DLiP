@@ -2,7 +2,8 @@
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.stats import kurtosis, skew  # type: ignore[import-untyped]
+from scipy.signal import welch  # type: ignore[import-untyped]
+from scipy.stats import kurtosis, linregress, skew  # type: ignore[import-untyped]
 
 
 def safe_max(values: NDArray[np.float64]) -> float:
@@ -53,6 +54,304 @@ def calculate_velocity(
     )
 
     return velocity
+
+
+def extract_distribution_features(trial: NDArray[np.float64]) -> dict[str, float]:
+    """Calculate table quantile, energy, variance, and complexity features."""
+    values = trial[np.isfinite(trial)]
+    if not values.size:
+        return {}
+
+    complexity = float(np.sqrt(np.sum(np.diff(values) ** 2)))
+    standard_deviation = float(np.std(values))
+    features = {
+        f"quantile_{quantile:.1f}": float(np.quantile(values, quantile))
+        for quantile in (0.1, 0.2, 0.3, 0.9)
+    }
+    features.update(
+        {
+            "abs_energy": float(np.sum(values**2)),
+            "maximum": float(np.max(values)),
+            "minimum": float(np.min(values)),
+            "variance": float(np.var(values)),
+            "cid_ce": complexity,
+            "cid_ce_normalized": (
+                complexity / standard_deviation
+                if standard_deviation > 0
+                else float("nan")
+            ),
+        }
+    )
+    return features
+
+
+def extract_peak_features(trial: NDArray[np.float64]) -> dict[str, float]:
+    """Calculate table peak, threshold-crossing, and maximum-location features."""
+    values = trial[np.isfinite(trial)]
+    if not values.size:
+        return {}
+
+    features: dict[str, float] = {}
+    for window in (1, 3, 5, 10, 50):
+        peaks = sum(
+            values[i] > np.max(values[i - window : i])
+            and values[i] > np.max(values[i + 1 : i + window + 1])
+            for i in range(window, len(values) - window)
+        )
+        features[f"number_peaks_{window}"] = float(peaks)
+
+    features["range_count_-1_1"] = float(
+        np.count_nonzero((values >= -1) & (values <= 1))
+    )
+    for threshold in (-1, 1):
+        features[f"number_crossing_{threshold}"] = float(
+            np.count_nonzero(np.diff(values < threshold))
+        )
+
+    max_indices = np.flatnonzero(values == np.max(values))
+    features["first_location_of_maximum"] = float(max_indices[0] / len(values))
+    features["last_location_of_maximum"] = float(max_indices[-1] / len(values))
+    cumulative = np.cumsum(values)
+    total = float(cumulative[-1])
+    features["index_mass_quantile_0.4"] = (
+        float(np.searchsorted(cumulative, 0.4 * total) / len(values))
+        if total > 0
+        else float("nan")
+    )
+    return features
+
+
+def extract_spectral_features(trial: NDArray[np.float64]) -> dict[str, float]:
+    """Calculate table FFT coefficients, FFT summaries, and Welch density features."""
+    values = trial[np.isfinite(trial)]
+    if not values.size:
+        return {}
+
+    coefficient_indices = {
+        "abs": (
+            0,
+            1,
+            2,
+            3,
+            4,
+            9,
+            11,
+            13,
+            18,
+            20,
+            25,
+            26,
+            27,
+            28,
+            29,
+            30,
+            33,
+            34,
+            35,
+            41,
+            42,
+            63,
+            64,
+            68,
+            71,
+            72,
+            73,
+            78,
+            79,
+            81,
+            90,
+            92,
+            93,
+            95,
+            96,
+            97,
+        ),
+        "angle": (1, 3, 9, 15, 23, 24, 42, 52, 53, 55, 56, 72, 73, 84, 86, 94),
+        "imag": (1, 3, 4, 11, 18, 19, 20, 31, 55, 68),
+        "real": (1, 2, 4, 15, 20, 21, 23, 51, 52, 70, 72, 78, 79, 95),
+    }
+    fft = np.fft.rfft(values)
+    features: dict[str, float] = {}
+    for attribute, indices in coefficient_indices.items():
+        for coefficient in indices:
+            key = f"fft_{attribute}_{coefficient}"
+            if coefficient >= fft.size:
+                features[key] = float("nan")
+                continue
+            value = fft[coefficient]
+            if attribute == "abs":
+                result = abs(value)
+            elif attribute == "angle":
+                result = np.angle(value, deg=True)
+            elif attribute == "imag":
+                result = value.imag
+            else:
+                result = value.real
+            features[key] = float(result)
+
+    magnitude = np.abs(fft)
+    frequencies = np.arange(magnitude.size, dtype=np.float64)
+    magnitude_sum = float(np.sum(magnitude))
+    features["fft_aggregated_centroid"] = (
+        float(np.sum(frequencies * magnitude) / magnitude_sum)
+        if magnitude_sum > 0
+        else float("nan")
+    )
+    features["fft_aggregated_variance"] = float(np.var(magnitude))
+    features["fft_aggregated_skew"] = float(skew(magnitude))
+    features["fft_aggregated_kurtosis"] = float(kurtosis(magnitude))
+
+    if len(values) > 1:
+        _, density = welch(values, nperseg=min(256, len(values)))
+    else:
+        density = np.array([], dtype=np.float64)
+    for coefficient in (2, 5, 8):
+        features[f"welch_density_{coefficient}"] = (
+            float(density[coefficient]) if coefficient < len(density) else float("nan")
+        )
+    return features
+
+
+def extract_chunk_energy_features(trial: NDArray[np.float64]) -> dict[str, float]:
+    """Calculate the table's selected energy ratios across ten trial segments."""
+    values = trial[np.isfinite(trial)]
+    if not values.size:
+        return {}
+
+    chunks = np.array_split(values, 10)
+    energy = float(np.sum(values**2))
+    return {
+        f"energy_ratio_by_chunks_10_{segment}": (
+            float(np.sum(chunks[segment] ** 2) / energy) if energy > 0 else float("nan")
+        )
+        for segment in (3, 5, 7)
+    }
+
+
+def extract_autoregressive_features(trial: NDArray[np.float64]) -> dict[str, float]:
+    """Calculate table third-order correlation and autoregressive coefficients."""
+    values = trial[np.isfinite(trial)]
+    if not values.size:
+        return {}
+
+    features: dict[str, float] = {}
+    for lag in (1, 2, 3):
+        features[f"c3_{lag}"] = (
+            float(np.mean(values[: -2 * lag] * values[lag:-lag] * values[2 * lag :]))
+            if len(values) > 2 * lag
+            else float("nan")
+        )
+
+    order = 10
+    coefficients = (1, 4, 7, 8, 10)
+    if len(values) > order:
+        targets = values[order:]
+        lagged = np.column_stack(
+            [values[order - lag : len(values) - lag] for lag in range(1, order + 1)]
+        )
+        design = np.column_stack((np.ones(len(targets)), lagged))
+        fitted = np.linalg.lstsq(design, targets, rcond=None)[0]
+        for coefficient in coefficients:
+            features[f"ar_coefficient_{coefficient}_k_10"] = float(fitted[coefficient])
+    else:
+        for coefficient in coefficients:
+            features[f"ar_coefficient_{coefficient}_k_10"] = float("nan")
+    return features
+
+
+def extract_trend_features(trial: NDArray[np.float64]) -> dict[str, float]:
+    """Calculate table linear-trend and aggregated chunk-trend features."""
+    values = trial[np.isfinite(trial)]
+    if not values.size:
+        return {}
+
+    features: dict[str, float] = {}
+    specifications = (
+        ("stderr", 10, "max"),
+        ("stderr", 10, "mean"),
+        ("stderr", 10, "min"),
+        ("stderr", 5, "max"),
+        ("stderr", 5, "mean"),
+        ("stderr", 5, "min"),
+        ("stderr", 5, "var"),
+        ("stderr", 50, "max"),
+        ("stderr", 50, "mean"),
+        ("stderr", 50, "min"),
+        ("stderr", 50, "var"),
+        ("slope", 50, "var"),
+        ("rvalue", 5, "var"),
+    )
+    for attribute, chunk_len, aggregation in specifications:
+        trend_values = []
+        for start in range(0, len(values), chunk_len):
+            chunk = values[start : start + chunk_len]
+            if len(chunk) < 2:
+                continue
+            trend = linregress(np.arange(len(chunk)), chunk)
+            value = getattr(trend, attribute)
+            if value is not None:
+                trend_values.append(float(value))
+
+        if not trend_values:
+            result = float("nan")
+        elif aggregation == "max":
+            result = float(np.max(trend_values))
+        elif aggregation == "min":
+            result = float(np.min(trend_values))
+        elif aggregation == "mean":
+            result = float(np.mean(trend_values))
+        else:
+            result = float(np.var(trend_values))
+        features[f"agg_linear_trend_{attribute}_{chunk_len}_{aggregation}"] = result
+
+    trend = linregress(np.arange(len(values)), values) if len(values) > 1 else None
+    features["linear_trend_stderr"] = (
+        float(trend.stderr)
+        if trend is not None and trend.stderr is not None
+        else float("nan")
+    )
+    return features
+
+
+def extract_change_quantile_features(trial: NDArray[np.float64]) -> dict[str, float]:
+    """Calculate table variances of changes within selected quantile ranges."""
+    values = trial[np.isfinite(trial)]
+    if not values.size:
+        return {}
+
+    specifications = (
+        (False, 0.6, 0.2),
+        (False, 0.6, 0.4),
+        (False, 0.8, 0.0),
+        (False, 0.8, 0.2),
+        (False, 0.8, 0.4),
+        (False, 0.8, 0.6),
+        (False, 1.0, 0.0),
+        (False, 1.0, 0.2),
+        (False, 1.0, 0.4),
+        (True, 0.4, 0.2),
+        (True, 0.6, 0.2),
+        (True, 0.6, 0.4),
+        (True, 0.8, 0.0),
+        (True, 0.8, 0.2),
+        (True, 0.8, 0.4),
+        (True, 0.8, 0.6),
+        (True, 1.0, 0.0),
+        (True, 1.0, 0.2),
+        (True, 1.0, 0.4),
+        (True, 1.0, 0.6),
+        (True, 1.0, 0.8),
+    )
+    features: dict[str, float] = {}
+    for is_absolute, high, low in specifications:
+        selected_values = np.abs(values) if is_absolute else values
+        lower, upper = np.quantile(selected_values, (low, high))
+        selected = (selected_values[:-1] >= lower) & (selected_values[:-1] <= upper)
+        selected &= (selected_values[1:] >= lower) & (selected_values[1:] <= upper)
+        changes = np.diff(selected_values)[selected]
+        key = f"change_quantiles_var_abs_{is_absolute}_qh_{high}_ql_{low}"
+        features[key] = float(np.var(changes)) if changes.size else float("nan")
+    return features
 
 
 def extract_basic_features(
@@ -125,6 +424,20 @@ def extract_basic_features(
     acceleration_window = acceleration[after_probe]
 
     return {
+        # Table: distribution and complexity features (quantiles, energy, CID-CE).
+        **extract_distribution_features(trial),
+        # Table: local peaks, threshold crossings, and maximum locations.
+        **extract_peak_features(trial),
+        # Table: FFT coefficients, FFT summaries, and Welch spectral density.
+        **extract_spectral_features(trial),
+        # Table: energy ratios for selected ten-segment trial chunks.
+        **extract_chunk_energy_features(trial),
+        # Table: third-order correlation and autoregressive coefficients.
+        **extract_autoregressive_features(trial),
+        # Table: linear trend and aggregated chunk-trend statistics.
+        **extract_trend_features(trial),
+        # Table: variance of changes in the selected quantile ranges.
+        **extract_change_quantile_features(trial),
         # Custom features from Das and Khanna (2021), Table 1.
         # Features 1-4: time-window statistics
         # 1. Maximum pupil size from 5000 to 7000 ms
