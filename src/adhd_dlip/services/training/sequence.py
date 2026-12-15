@@ -54,7 +54,9 @@ def fit_sequence_model[Config: CNNConfig | LSTMConfig](
         batch_size=candidate.batch_size,
         callbacks=[
             keras.callbacks.EarlyStopping(
-                monitor="val_loss", patience=5, restore_best_weights=True
+                monitor="val_loss",
+                patience=candidate.patience,
+                restore_best_weights=True,
             )
         ]
         if X_val is not None

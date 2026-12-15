@@ -12,7 +12,12 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pyarrow.parquet as pq
 
-from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
+from adhd_dlip.models.config import (
+    CNNConfig,
+    LSTMConfig,
+    TrialPooling,
+    cnn_filter_profile,
+)
 from adhd_dlip.services.training.split import split_subjects
 
 if TYPE_CHECKING:
@@ -138,11 +143,10 @@ def _validate_tuning(result: "TuningResult") -> None:
             len(result.parameters["filters"]), len(result.parameters["kernel_sizes"])
         ):
             raise ValueError("Selected CNN depth exceeds its filter or kernel profile.")
-        expected = [
-            min(best["base_filters"] * 2**i, 128)
-            for i in range(len(result.parameters["kernel_sizes"]))
-        ]
-        if list(result.parameters["filters"]) != expected:
+        expected = cnn_filter_profile(
+            best["base_filters"], len(result.parameters["kernel_sizes"])
+        )
+        if tuple(result.parameters["filters"]) != expected:
             raise ValueError("Selected filters do not match the winning trial.")
     elif result.parameters["units"] != best["units"]:
         raise ValueError("Selected units do not match the winning trial.")

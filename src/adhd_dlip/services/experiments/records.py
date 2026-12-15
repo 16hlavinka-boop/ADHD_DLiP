@@ -19,6 +19,7 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
+from adhd_dlip.models.config import cnn_filter_profile
 from adhd_dlip.services.experiments.compatibility import (
     _canonical,
     _fixed_parameters,
@@ -407,11 +408,10 @@ def _validate_nested_tuning(
     ):
         raise ValueError("Invalid nested model input length.")
     if result.model == "1D CNN":
-        expected = [
-            min(best["base_filters"] * 2**index, 128)
-            for index in range(len(fold.parameters["kernel_sizes"]))
-        ]
-        if list(fold.parameters["filters"]) != expected:
+        expected = cnn_filter_profile(
+            best["base_filters"], len(fold.parameters["kernel_sizes"])
+        )
+        if tuple(fold.parameters["filters"]) != expected:
             raise ValueError("Selected filters do not match the winning trial.")
     elif fold.parameters["units"] != best["units"]:
         raise ValueError("Selected units do not match the winning trial.")

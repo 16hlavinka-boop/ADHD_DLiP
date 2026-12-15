@@ -10,7 +10,7 @@ import keras
 import numpy as np
 import optuna
 
-from adhd_dlip.models.config import CNNConfig, LSTMConfig
+from adhd_dlip.models.config import CNNConfig, LSTMConfig, cnn_filter_profile
 from adhd_dlip.services.data.provenance import dataset_fingerprint
 from adhd_dlip.services.experiments.compatibility import tuning_conditions
 from adhd_dlip.services.experiments.records import TuningResult
@@ -76,9 +76,7 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
                     "CNN tuning requires room for at least one pooled layer."
                 )
             parameters["n_layers"] = trial.suggest_int("n_layers", 1, max_layers)
-            parameters["filters"] = tuple(
-                min(width * 2**index, 128) for index in range(len(config.kernel_sizes))
-            )
+            parameters["filters"] = cnn_filter_profile(width, len(config.kernel_sizes))
         else:
             parameters["units"] = trial.suggest_categorical("units", [16, 32, 64])
             parameters["n_layers"] = trial.suggest_int("n_layers", 1, 5)
