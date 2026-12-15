@@ -96,10 +96,8 @@ def _aggregate_feature_data(
     y = labels.to_numpy(dtype=np.int64)
     X = X_frame.to_numpy(dtype=np.float64)
 
-    available_features = np.isfinite(X).any(axis=0)
-    if not available_features.any():
+    if not np.isfinite(X).any():
         raise ValueError("Feature data contains no finite feature values.")
-    X = X[:, available_features]
     return X, y, groups
 
 
