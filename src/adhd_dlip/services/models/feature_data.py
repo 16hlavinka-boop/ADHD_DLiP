@@ -65,7 +65,7 @@ def extract_feature_dataset(
         time_ms = time_ms - time_ms[0]
 
         # Downsample timestamps consistently with pupil signals
-        time_ms = time_ms.reshape(-1, 16).mean(axis=1)
+        time_ms = subsample_trials(time_ms[np.newaxis, :], factor=16)[0]
 
         # Extract the 22 features
         try:
