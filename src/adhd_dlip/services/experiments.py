@@ -69,6 +69,9 @@ class RunResult:
             split,
             self.evaluation_unit,
             self.threshold,
+            sorted(zip(self.evaluation_ids, self.y_true, strict=True))
+            if self.evaluation_ids is not None
+            else None,
         ]
         return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
 
@@ -113,7 +116,11 @@ class NestedCVRunResult:
     def comparison_key(self) -> str:
         """Group runs only when their dataset and outer participant folds match."""
         folds = [
-            {"fold": fold.outer_fold, "test": sorted(fold.test_subjects)}
+            {
+                "fold": fold.outer_fold,
+                "test": sorted(fold.test_subjects),
+                "labels": sorted(zip(fold.test_subjects, fold.y_true, strict=True)),
+            }
             for fold in sorted(self.folds, key=lambda value: value.outer_fold)
         ]
         protocol = [
