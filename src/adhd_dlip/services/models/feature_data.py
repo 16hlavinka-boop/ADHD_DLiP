@@ -103,3 +103,8 @@ if __name__ == "__main__":
 
     print("\nMissing values per column:")
     print(features.isna().sum())
+
+    # Save the extracted features as a CSV file
+    features.to_csv("data/processed/hand_engineered_features.csv", index=False)
+
+    print("\nFeatures saved successfully.")
