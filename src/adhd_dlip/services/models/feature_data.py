@@ -86,21 +86,3 @@ def extract_feature_dataset(
         feature_records.append(features)
 
     return pd.DataFrame(feature_records)
-
-
-if __name__ == "__main__":
-    features = extract_feature_dataset()
-
-    print("Feature dataset shape:", features.shape)
-    print("Number of participants:", features["subject_id"].nunique())
-
-    print("\nFirst five rows:")
-    print(features.head())
-
-    print("\nMissing values per column:")
-    print(features.isna().sum())
-
-    # Save the extracted features as a CSV file
-    features.to_csv("data/processed/hand_engineered_features.csv", index=False)
-
-    print("\nFeatures saved successfully.")
