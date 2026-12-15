@@ -57,7 +57,9 @@ def tuning_conditions(
     for name in (
         f"models/{model_file}",
         "models/mil.py",
-        "services/data/inputs.py",
+        "services/data/loading.py",
+        "services/data/transforms.py",
+        "services/training/inputs.py",
         "models/config.py",
         "services/training/sequence.py",
         "services/training/split.py",

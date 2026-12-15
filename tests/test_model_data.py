@@ -7,7 +7,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from adhd_dlip.services.data import (
+from adhd_dlip.services.training.inputs import (
     load_sequence_data,
     make_subject_bags,
     prepare_sequence_inputs,

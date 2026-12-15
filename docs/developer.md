@@ -20,13 +20,24 @@ services and handles controls and presentation.
 
 | Package | Responsibility |
 | --- | --- |
-| `adhd_dlip.services.data` | Downloading, conversion, aligned loading, inspection, cleaning, and source identity. |
+| `adhd_dlip.services.data` | Downloading, conversion, generic trial loading, inspection, cleaning, shared array transforms, and source identity. |
 | `adhd_dlip.features` | Feature formulas for individual pupil traces. |
 | `adhd_dlip.services.features` | Feature-dataset preparation and storage. |
 | `adhd_dlip.models` | Neural and classical model definitions, participant pooling, and configurations. |
 | `adhd_dlip.services.training` | Shared fitting, participant splits, nested validation, and Optuna objectives. |
 | `adhd_dlip.services.experiments` | Experiment entry points, validated records, persistence, tuning reuse, and comparisons. |
 | `adhd_dlip.adapters.dashboard` | Data preparation and experiment controls, results, and comparison views. |
+
+Data responsibilities are separated by stage:
+
+| Module | Responsibility |
+| --- | --- |
+| `services.data.loading` | Load signals aligned with trial metadata. |
+| `services.data.cleaning` | Remove empty trials, interpolate gaps, and save cleaned datasets. |
+| `services.data.transforms` | Average or standardize arrays without reading or writing files. |
+| `services.training.inputs` | Prepare neural inputs and pad participant trial bags. |
+| `services.training.split` | Participant holdout and cross-validation partitions. |
+| `services.features` | Prepare feature-specific trials, extract features, and store feature tables. |
 
 Domain modules do not import services or adapters. Services do not import
 adapters; adapters do not fit models or construct experiment metadata. Data and

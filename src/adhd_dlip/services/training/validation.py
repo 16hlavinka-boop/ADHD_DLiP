@@ -9,17 +9,17 @@ import numpy as np
 from numpy.typing import NDArray
 
 from adhd_dlip.models.config import CNNConfig, LSTMConfig
-from adhd_dlip.services.data.inputs import (
-    load_sequence_data,
-    make_subject_bags,
-    prepare_sequence_inputs,
-)
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
 from adhd_dlip.services.experiments.compatibility import package_versions
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
     evaluate_predictions,
+)
+from adhd_dlip.services.training.inputs import (
+    load_sequence_data,
+    make_subject_bags,
+    prepare_sequence_inputs,
 )
 from adhd_dlip.services.training.split import split_subjects_cv
 

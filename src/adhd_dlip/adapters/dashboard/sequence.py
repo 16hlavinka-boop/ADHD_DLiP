@@ -12,7 +12,6 @@ from adhd_dlip.adapters.dashboard.results import (
     _show_latest_run,
 )
 from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
-from adhd_dlip.services.data.inputs import validate_cleaned_data
 from adhd_dlip.services.data.provenance import (
     dataset_fingerprint,
 )
@@ -28,6 +27,7 @@ from adhd_dlip.services.experiments import (
     save_tuning,
     tune_experiment,
 )
+from adhd_dlip.services.training.inputs import validate_cleaned_data
 
 
 def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
