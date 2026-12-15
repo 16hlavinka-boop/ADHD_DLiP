@@ -7,7 +7,6 @@ from typing import Any
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 from numpy.typing import NDArray
-from scipy.special import expit  # type: ignore[import-untyped]
 from sklearn.base import BaseEstimator
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.impute import SimpleImputer
@@ -44,7 +43,7 @@ class BaselineResult:
     """Fitted baseline model and participant-level holdout results."""
 
     model: str
-    estimator: Pipeline
+    estimator: Pipeline | CalibratedClassifierCV
     metrics: dict[str, float]
     confusion: list[list[int]]
     split: dict[str, list[int]]
@@ -131,7 +130,7 @@ def _prepare_baseline_data(
 def _fit_baseline(
     feature_data: pd.DataFrame,
     *,
-    estimator: Pipeline,
+    estimator: Pipeline | CalibratedClassifierCV,
     model_name: str,
     random_state: int,
 ) -> BaselineResult:
@@ -142,7 +141,7 @@ def _fit_baseline(
 
 def _fit_prepared_baseline(
     data: _BaselineData,
-    estimator: Pipeline,
+    estimator: Pipeline | CalibratedClassifierCV,
     model_name: str,
 ) -> BaselineResult:
     """Fit one classifier against an already prepared shared participant split."""
@@ -291,7 +290,7 @@ def run_nested_baseline_models(
                         y_outer[inner_train_mask],
                     )
                     estimator.fit(X_outer[inner_train_mask], y_outer[inner_train_mask])
-                    score = _positive_class_scores(
+                    score = _positive_class_probabilities(
                         estimator, X_outer[inner_validation_mask]
                     )
                     inner_scores.append(
@@ -393,7 +392,7 @@ def _make_selected_pipeline(
     parameters: dict[str, Any],
     random_state: int,
     labels: NDArray[np.int64],
-) -> Pipeline:
+) -> Pipeline | CalibratedClassifierCV:
     if classifier == "naive_bayes":
         model: BaseEstimator = GaussianNB(
             var_smoothing=float(parameters.get("var_smoothing", 1e-9))
@@ -411,32 +410,20 @@ def _make_selected_pipeline(
         )
         class_counts = np.bincount(labels, minlength=2)
         calibration_folds = min(5, int(np.min(class_counts)))
-        model = (
-            CalibratedClassifierCV(svm, cv=calibration_folds)
-            if calibration_folds >= 2
-            else svm
-        )
+        if calibration_folds < 2:
+            raise ValueError(
+                "SVM calibration requires at least two training participants per class."
+            )
+        return CalibratedClassifierCV(_make_pipeline(svm), cv=calibration_folds)
     else:
         raise ValueError(f"Unknown baseline classifier: {classifier}")
     return _make_pipeline(model)
 
 
-def _positive_class_scores(
-    estimator: Pipeline,
-    X: NDArray[np.float64],
-) -> NDArray[np.float64]:
-    if hasattr(estimator, "predict_proba"):
-        probabilities = np.asarray(estimator.predict_proba(X), dtype=np.float64)
-        positive_class = int(np.flatnonzero(estimator.classes_ == 1)[0])
-        return probabilities[:, positive_class]
-    scores = np.asarray(estimator.decision_function(X), dtype=np.float64)
-    return scores if estimator.classes_[1] == 1 else -scores
-
-
 def _positive_class_probabilities(
-    estimator: Pipeline,
+    estimator: Pipeline | CalibratedClassifierCV,
     X: NDArray[np.float64],
 ) -> NDArray[np.float64]:
-    if hasattr(estimator, "predict_proba"):
-        return _positive_class_scores(estimator, X)
-    return np.asarray(expit(_positive_class_scores(estimator, X)), dtype=np.float64)
+    probabilities = np.asarray(estimator.predict_proba(X), dtype=np.float64)
+    positive_class = int(np.flatnonzero(estimator.classes_ == 1)[0])
+    return probabilities[:, positive_class]
