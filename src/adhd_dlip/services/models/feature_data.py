@@ -78,21 +78,14 @@ def extract_feature_dataset(
         # Downsample timestamps consistently with pupil signals
         time_ms = subsample_trials(time_ms[np.newaxis, :], factor=16)[0]
 
-        # Extract the 22 features
         try:
             features = extract_basic_features(trial, time_ms)
-        except ValueError:
-            print("Problematic trial:", i)
-            print("Signal row:", metadata["signal_row"])
-            print("Subject ID:", metadata["subject_id"])
-            print("Signal shape:", trial.shape)
-            print("Timestamp shape:", time_ms.shape)
-            print("First timestamps:", time_ms[:10])
-            print("Last timestamps:", time_ms[-10:])
-            print("Minimum timestamp:", np.nanmin(time_ms))
-            print("Maximum timestamp:", np.nanmax(time_ms))
-            print("Missing timestamps:", np.isnan(time_ms).sum())
-            raise
+        except ValueError as error:
+            raise ValueError(
+                f"Feature extraction failed for subject {metadata['subject_id']}, "
+                f"signal row {metadata['signal_row']}: {error}"
+            ) from error
+
         # Attach participant and trial identifiers
         features["subject_id"] = int(metadata["subject_id"])
         features["adhd_label"] = int(metadata["adhd_label"])
