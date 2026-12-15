@@ -1,9 +1,11 @@
-"""Load cleaned pupil signals and prepare aligned sequence-model inputs."""
+"""Load aligned pupil trials and prepare sequence-model inputs."""
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+import pyarrow as pa
 import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
@@ -43,24 +45,21 @@ def prepare_sequence_inputs(
     return inputs[..., np.newaxis]
 
 
-def load_sequence_data(
-    input_dir: Path = Path("data/cleaned"),
-) -> tuple[NDArray[np.float32], NDArray[np.int64], NDArray[np.int64]]:
-    """Return sequence inputs, ADHD labels, and subject IDs from cleaned data.
+def load_trial_data(
+    input_dir: Path,
+    *,
+    columns: list[str] | None = None,
+) -> tuple[NDArray[Any], pa.Table]:
+    """Load 2D signals aligned with metadata, preserving precision and NaNs.
 
-    Follow signal_row to align signals with trial metadata. Preserve NaNs
-    for candidate-specific averaging, convert signals to float32, and add the
-    channel axis: (trials, samples, 1). Require binary labels, integer subject
-    IDs that fit int64, and one label per subject. Leave source files unchanged.
+    Requested columns must include signal_row, adhd_label, and subject_id.
+    Omit columns to retain all metadata, including timestamps. Cleaning and
+    model-specific transforms belong to the caller.
     """
-    validate_cleaned_data(input_dir)
     signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
-    trials = pq.read_table(
-        input_dir / "trials.parquet",
-        columns=["signal_row", "adhd_label", "subject_id"],
-    )
+    trials = pq.read_table(input_dir / "trials.parquet", columns=columns)
     if signals.ndim != 2 or not signals.shape[1] or not trials.num_rows:
-        raise ValueError("Sequence inputs require non-empty 2D signals and metadata.")
+        raise ValueError("Trial inputs require non-empty 2D signals and metadata.")
     rows = trials["signal_row"].to_numpy()
     if (
         rows.dtype.kind not in "iu"
@@ -86,7 +85,26 @@ def load_sequence_data(
         if np.unique(y[groups == subject]).size != 1:
             raise ValueError(f"Subject {subject} has conflicting ADHD labels.")
 
-    X = signals[rows].astype(np.float32)
+    return signals[rows], trials
+
+
+def load_sequence_data(
+    input_dir: Path = Path("data/cleaned"),
+) -> tuple[NDArray[np.float32], NDArray[np.int64], NDArray[np.int64]]:
+    """Return sequence inputs, ADHD labels, and subject IDs from cleaned data.
+
+    Follow signal_row to align signals with trial metadata. Preserve NaNs
+    for candidate-specific averaging, convert signals to float32, and add the
+    channel axis: (trials, samples, 1). Require binary labels, integer subject
+    IDs that fit int64, and one label per subject. Leave source files unchanged.
+    """
+    validate_cleaned_data(input_dir)
+    signals, trials = load_trial_data(
+        input_dir, columns=["signal_row", "adhd_label", "subject_id"]
+    )
+    y = trials["adhd_label"].to_numpy().astype(np.int64)
+    groups = trials["subject_id"].to_numpy().astype(np.int64)
+    X = signals.astype(np.float32)
     if np.isinf(X).any() or np.isnan(X).all(axis=1).any():
         raise ValueError("Cleaned trials must contain observations and no infinities.")
     return X[..., np.newaxis], y, groups
