@@ -847,16 +847,13 @@ def _show_latest_baseline_runs(
         st.warning(f"Skipped unreadable run: {error}")
     for classifier in classifiers:
         model = BASELINE_CLASSIFIERS[classifier]
+        matching = [
+            run for run in runs if run.model == model and run.dataset_id == fingerprint
+        ]
         latest_id = st.session_state.get(f"latest_baseline_{classifier}_run")
         latest = next(
-            (
-                run
-                for run in runs
-                if run.model == model
-                and run.dataset_id == fingerprint
-                and run.run_id == latest_id
-            ),
-            None,
+            (run for run in matching if run.run_id == latest_id),
+            matching[0] if matching else None,
         )
         if latest is not None:
             _show_result(latest, key=f"baseline-{classifier}")
