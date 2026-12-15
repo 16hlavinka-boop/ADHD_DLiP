@@ -208,11 +208,12 @@ def run_support_vector_machine(
     random_state: int = 42,
 ) -> BaselineResult:
     """Fit an RBF support vector machine using hand-engineered features."""
-    return _fit_baseline(
-        feature_data,
-        estimator=_make_pipeline(CalibratedClassifierCV(SVC(), cv=5)),
-        model_name="Support Vector Machine",
-        random_state=random_state,
+    data = _prepare_baseline_data(feature_data, random_state)
+    estimator = _make_selected_pipeline(
+        "support_vector_machine", {}, random_state, data.y_train
+    )
+    return _fit_prepared_baseline(
+        data, estimator, BASELINE_CLASSIFIERS["support_vector_machine"]
     )
 
 
