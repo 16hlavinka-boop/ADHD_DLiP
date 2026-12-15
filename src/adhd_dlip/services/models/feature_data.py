@@ -4,9 +4,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
-import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
+from adhd_dlip.services.models.data import load_trial_data
 from adhd_dlip.services.models.features import extract_basic_features
 from adhd_dlip.services.preprocessing.missing_values_clean import (
     interpolate_short_gaps,
@@ -41,12 +41,8 @@ def extract_feature_dataset(
     """Extract hand-engineered features for all retained trials."""
 
     # Load pupil signals and trial metadata
-    X = np.load(input_dir / "X.npy")
-    trials = pq.read_table(input_dir / "trials.parquet").to_pandas()
-
-    # Align pupil signals with metadata
-    rows = trials["signal_row"].to_numpy(dtype=np.int64)
-    X = X[rows]
+    X, metadata = load_trial_data(input_dir)
+    trials = metadata.to_pandas()
 
     # Preprocess pupil signals
     X_clean, keep = prepare_feature_data(X)
