@@ -21,11 +21,14 @@ from sklearn.svm import SVC
 from adhd_dlip.services.experiments import (
     NestedCVFoldResult,
     NestedCVRunResult,
-    dataset_fingerprint,
     evaluate_predictions,
+    feature_dataset_fingerprint,
     package_versions,
 )
-from adhd_dlip.services.models.feature_data import extract_feature_dataset
+from adhd_dlip.services.models.feature_data import (
+    DEFAULT_FEATURE_DATASET_DIR,
+    load_feature_dataset,
+)
 from adhd_dlip.services.models.nested_cv import split_subjects_cv
 from adhd_dlip.services.models.split import split_subjects
 
@@ -213,14 +216,14 @@ def run_support_vector_machine(
 
 
 def run_baseline_models(
-    input_dir: Path = Path("data/prepared"),
+    input_dir: Path = DEFAULT_FEATURE_DATASET_DIR,
     *,
     classifiers: tuple[str, ...] | None = None,
     random_state: int = 42,
 ) -> dict[str, BaselineResult]:
-    """Extract features once and evaluate the selected baseline classifiers."""
+    """Load prepared features and evaluate the selected baseline classifiers."""
     selected = _validate_classifiers(classifiers)
-    feature_data = extract_feature_dataset(input_dir)
+    feature_data = load_feature_dataset(input_dir)
     data = _prepare_baseline_data(feature_data, random_state)
     results: dict[str, BaselineResult] = {}
     for key in selected:
@@ -235,7 +238,7 @@ def run_baseline_models(
 
 
 def run_nested_baseline_models(
-    input_dir: Path = Path("data/prepared"),
+    input_dir: Path = DEFAULT_FEATURE_DATASET_DIR,
     *,
     classifiers: tuple[str, ...] | None = None,
     outer_folds: int = 5,
@@ -246,8 +249,8 @@ def run_nested_baseline_models(
     if outer_folds < 2 or inner_folds < 2:
         raise ValueError("Nested CV requires at least two inner and outer folds.")
     selected = _validate_classifiers(classifiers)
-    dataset_id = dataset_fingerprint(input_dir)
-    feature_data = extract_feature_dataset(input_dir)
+    dataset_id = feature_dataset_fingerprint(input_dir)
+    feature_data = load_feature_dataset(input_dir)
     X, y, groups = _aggregate_feature_data(feature_data)
     outer_partitions = split_subjects_cv(
         y, groups, outer_folds, random_state=random_state
@@ -338,7 +341,7 @@ def run_nested_baseline_models(
                 )
             )
 
-        if dataset_fingerprint(input_dir) != dataset_id:
+        if feature_dataset_fingerprint(input_dir) != dataset_id:
             raise ValueError("Dataset files changed during nested CV; run again.")
         results[classifier] = NestedCVRunResult(
             model=model_name,

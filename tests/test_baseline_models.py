@@ -2,8 +2,6 @@ import warnings
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
-import pyarrow as pa
-import pyarrow.parquet as pq
 import pytest
 
 from adhd_dlip.services.experiments import load_nested_cv_runs, save_nested_cv_run
@@ -64,16 +62,16 @@ def test_constant_trial_trend_features_do_not_warn_on_nan_rvalues() -> None:
     assert np.isnan(features["agg_linear_trend_rvalue_5_var"])
 
 
-def test_run_baseline_models_extracts_features_once_and_runs_all_classifiers(
+def test_run_baseline_models_loads_saved_features_and_runs_all_classifiers(
     monkeypatch,
 ):
     calls = []
 
-    def extract(input_dir):
+    def load(input_dir):
         calls.append(input_dir)
         return _feature_data()
 
-    monkeypatch.setattr(baseline_models, "extract_feature_dataset", extract)
+    monkeypatch.setattr(baseline_models, "load_feature_dataset", load)
 
     results = baseline_models.run_baseline_models()
 
@@ -89,10 +87,9 @@ def test_run_baseline_models_extracts_features_once_and_runs_all_classifiers(
 def test_nested_baseline_search_round_trips_with_inner_and_outer_folds(
     tmp_path, monkeypatch
 ):
-    np.save(tmp_path / "X.npy", np.ones((2, 4), dtype=np.float32))
-    pq.write_table(pa.table({"signal_row": [0, 1]}), tmp_path / "trials.parquet")
+    (tmp_path / "features.parquet").write_bytes(b"features")
     monkeypatch.setattr(
-        baseline_models, "extract_feature_dataset", lambda _: _feature_data()
+        baseline_models, "load_feature_dataset", lambda _: _feature_data()
     )
 
     results = run_nested_baseline_models(

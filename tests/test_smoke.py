@@ -27,6 +27,7 @@ def test_cli_lists_data_command():
 
     assert result.exit_code == 0
     assert "data" in result.stdout
+    assert "features" in result.stdout
     assert "train" in result.stdout
     assert "tune" in result.stdout
     assert "compare" in result.stdout

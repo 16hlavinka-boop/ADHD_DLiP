@@ -13,6 +13,7 @@ from adhd_dlip.services.experiments import (
     RunResult,
     TuningResult,
     dataset_fingerprint,
+    feature_dataset_fingerprint,
     load_nested_cv_runs,
     load_runs,
     load_tunings,
@@ -35,6 +36,10 @@ from adhd_dlip.services.models.baseline_models import (
 )
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig, TrialPooling
 from adhd_dlip.services.models.data import validate_cleaned_data
+from adhd_dlip.services.models.feature_data import (
+    DEFAULT_FEATURE_DATASET_DIR,
+    FEATURE_DATA_FILENAME,
+)
 from adhd_dlip.services.parsing import prepare_dataset
 from adhd_dlip.services.preprocessing import (
     InspectionReport,
@@ -778,23 +783,23 @@ def _lstm_experiment(input_dir: Path) -> None:
 
 
 def _baseline_dataset() -> tuple[Path, str]:
-    st.subheader("Prepared dataset")
+    st.subheader("Hand-engineered feature dataset")
     input_dir = Path(
         st.text_input(
-            "Dataset for hand-engineered features",
-            "data/prepared",
+            "Feature dataset directory",
+            str(DEFAULT_FEATURE_DATASET_DIR),
             key="baseline_dataset",
         )
     ).expanduser()
-    if not all((input_dir / name).is_file() for name in ("X.npy", "trials.parquet")):
-        st.info("Select a prepared dataset containing X.npy and trials.parquet.")
+    if not (input_dir / FEATURE_DATA_FILENAME).is_file():
+        st.info(
+            "Prepare this dataset first with `uv run adhd-dlip features`. "
+            f"The directory must contain {FEATURE_DATA_FILENAME}."
+        )
         return input_dir, ""
     try:
-        fingerprint = dataset_fingerprint(input_dir)
-        st.caption(
-            "Trials are converted to hand-engineered features, then averaged "
-            "per participant for classification."
-        )
+        fingerprint = feature_dataset_fingerprint(input_dir)
+        st.caption("Classifiers load the saved feature table, not CNN signal inputs.")
         return input_dir, fingerprint
     except OSError as error:
         st.error(f"Cannot read this dataset: {error}")
@@ -901,13 +906,13 @@ def _baseline_experiment() -> None:
         )
     if submitted:
         try:
-            with st.spinner("Extracting features and fitting selected classifiers…"):
+            with st.spinner("Loading saved features and fitting selected classifiers…"):
                 results = run_baseline_models(
                     input_dir,
                     classifiers=selected,
                     random_state=int(random_state),
                 )
-                if dataset_fingerprint(input_dir) != fingerprint:
+                if feature_dataset_fingerprint(input_dir) != fingerprint:
                     raise ValueError(
                         "Dataset files changed during training; run again."
                     )
@@ -961,7 +966,7 @@ def _nested_baseline_experiment(
         )
     if submitted:
         try:
-            with st.spinner("Tuning inner folds and evaluating outer folds…"):
+            with st.spinner("Tuning on saved features and evaluating outer folds…"):
                 results = run_nested_baseline_models(
                     input_dir,
                     classifiers=classifiers,

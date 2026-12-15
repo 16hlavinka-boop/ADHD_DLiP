@@ -4,6 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
+import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
 from adhd_dlip.services.models.data import load_trial_data
@@ -12,6 +13,9 @@ from adhd_dlip.services.preprocessing.missing_values_clean import (
     interpolate_short_gaps,
     subsample_trials,
 )
+
+FEATURE_DATA_FILENAME = "features.parquet"
+DEFAULT_FEATURE_DATASET_DIR = Path("data/feature_engineered")
 
 
 def prepare_feature_data(
@@ -86,3 +90,31 @@ def extract_feature_dataset(
         feature_records.append(features)
 
     return pd.DataFrame(feature_records)
+
+
+def prepare_feature_dataset(
+    input_dir: Path = Path("data/prepared"),
+    output_dir: Path = DEFAULT_FEATURE_DATASET_DIR,
+) -> Path:
+    """Extract and save hand-engineered features separately from pupil signals."""
+    if input_dir.resolve() == output_dir.resolve():
+        raise ValueError("Feature output must be separate from the pupil-signal data.")
+
+    feature_data = extract_feature_dataset(input_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_path = output_dir / FEATURE_DATA_FILENAME
+    feature_data.to_parquet(output_path, index=False)
+    return output_path
+
+
+def load_feature_dataset(
+    input_dir: Path = DEFAULT_FEATURE_DATASET_DIR,
+) -> pd.DataFrame:
+    """Load a previously prepared hand-engineered feature dataset."""
+    feature_path = input_dir / FEATURE_DATA_FILENAME
+    if not feature_path.is_file():
+        raise FileNotFoundError(
+            f"Hand-engineered features not found at {feature_path}. "
+            "Run `uv run adhd-dlip features` to prepare them."
+        )
+    return pq.read_table(feature_path).to_pandas()
