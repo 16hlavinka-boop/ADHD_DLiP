@@ -30,4 +30,4 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ::: adhd_dlip.services.training.sequence.run_sequence_model
 
-::: adhd_dlip.services.training.baseline.run_baseline_models
+::: adhd_dlip.services.training.tabular.fit.run_baseline_models

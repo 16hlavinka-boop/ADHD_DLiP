@@ -9,7 +9,6 @@ from adhd_dlip.adapters.dashboard.results import (
     _show_latest_baseline_runs,
     _show_latest_nested_cv_run,
 )
-from adhd_dlip.models.baseline import BASELINE_CLASSIFIERS
 from adhd_dlip.models.config import DEFAULT_RANDOM_STATE
 from adhd_dlip.services.data.provenance import (
     feature_dataset_fingerprint,
@@ -25,6 +24,7 @@ from adhd_dlip.services.features import (
     FEATURE_DATA_FILENAME,
 )
 from adhd_dlip.services.training.config import DEFAULT_INNER_FOLDS, DEFAULT_OUTER_FOLDS
+from adhd_dlip.services.training.tabular.config import BASELINE_CLASSIFIERS
 
 
 def _baseline_dataset() -> tuple[Path, str]:
