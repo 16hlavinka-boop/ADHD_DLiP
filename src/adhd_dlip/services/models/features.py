@@ -333,14 +333,15 @@ def extract_change_quantile_features(trial: NDArray[np.float64]) -> dict[str, fl
         (True, 1.0, 0.8),
     )
     features: dict[str, float] = {}
+    differences = np.diff(values)
     for is_absolute, high, low in specifications:
-        selected_values = np.abs(values) if is_absolute else values
-        lower, upper = np.quantile(selected_values, (low, high))
-        selected = (selected_values[:-1] >= lower) & (selected_values[:-1] <= upper)
-        selected &= (selected_values[1:] >= lower) & (selected_values[1:] <= upper)
-        changes = np.diff(selected_values)[selected]
+        lower, upper = np.quantile(values, (low, high))
+        inside = (values >= lower) & (values <= upper)
+        changes = differences[inside[:-1] & inside[1:]]
+        if is_absolute:
+            changes = np.abs(changes)
         key = f"change_quantiles_var_abs_{is_absolute}_qh_{high}_ql_{low}"
-        features[key] = float(np.var(changes)) if changes.size else float("nan")
+        features[key] = float(np.var(changes)) if changes.size else 0.0
     return features
 
 
