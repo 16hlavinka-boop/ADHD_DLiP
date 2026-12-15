@@ -3,6 +3,16 @@
 import hashlib
 from pathlib import Path
 
+import pyarrow.parquet as pq
+
+SOURCE_ID_KEY = b"adhd_dlip.source_id"
+
+
+def read_source_id(metadata_path: Path) -> str | None:
+    """Read the prepared-data fingerprint carried by a derived dataset."""
+    value = (pq.read_schema(metadata_path).metadata or {}).get(SOURCE_ID_KEY)
+    return value.decode() if value else None
+
 
 def dataset_fingerprint(input_dir: Path) -> str:
     """Hash the actual signal and metadata files, independently of their location."""

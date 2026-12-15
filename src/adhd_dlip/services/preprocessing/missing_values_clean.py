@@ -9,6 +9,12 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from scipy.interpolate import CubicSpline  # type: ignore[import-untyped]
 
+from adhd_dlip.services.provenance import (
+    SOURCE_ID_KEY,
+    dataset_fingerprint,
+    read_source_id,
+)
+
 
 def remove_fully_missing_trials(
     X: np.ndarray, y: np.ndarray
@@ -107,6 +113,8 @@ def clean_dataset(
     """
     if output_dir.exists():
         raise FileExistsError(f"Choose a new output directory; {output_dir} exists.")
+    input_id = dataset_fingerprint(input_dir)
+    source_id = read_source_id(input_dir / "trials.parquet") or input_id
     signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
     trials = pq.read_table(input_dir / "trials.parquet")
     if signals.ndim != 2 or not signals.shape[1] or not trials.num_rows:
@@ -156,9 +164,12 @@ def clean_dataset(
     trials = trials.replace_schema_metadata(
         {
             **(trials.schema.metadata or {}),
+            SOURCE_ID_KEY: source_id.encode(),
             b"adhd_dlip.preprocessing": json.dumps(settings).encode(),
         }
     )
+    if dataset_fingerprint(input_dir) != input_id:
+        raise ValueError("Source dataset files changed during cleaning; run again.")
     output_dir.mkdir(parents=True)
     np.save(output_dir / "X.npy", cleaned, allow_pickle=False)
     pq.write_table(trials, output_dir / "trials.parquet", compression="zstd")

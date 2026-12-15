@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
+import pyarrow as pa
 import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
@@ -13,6 +14,11 @@ from adhd_dlip.services.models.features import extract_basic_features
 from adhd_dlip.services.preprocessing.missing_values_clean import (
     interpolate_short_gaps,
     subsample_trials,
+)
+from adhd_dlip.services.provenance import (
+    SOURCE_ID_KEY,
+    dataset_fingerprint,
+    read_source_id,
 )
 
 FEATURE_DATA_FILENAME = "features.parquet"
@@ -48,6 +54,8 @@ def extract_feature_dataset(
     """Extract hand-engineered features for all retained trials."""
 
     # Load pupil signals and trial metadata
+    input_id = dataset_fingerprint(input_dir)
+    source_id = read_source_id(input_dir / "trials.parquet") or input_id
     X, metadata = load_trial_data(input_dir)
     trials = metadata.to_pandas()
 
@@ -97,7 +105,11 @@ def extract_feature_dataset(
         ):
             progress_callback(completed, len(X_clean))
 
-    return pd.DataFrame(feature_records)
+    if dataset_fingerprint(input_dir) != input_id:
+        raise ValueError("Source dataset files changed during extraction; run again.")
+    result = pd.DataFrame(feature_records)
+    result.attrs["source_id"] = source_id
+    return result
 
 
 def prepare_feature_dataset(
@@ -116,7 +128,13 @@ def prepare_feature_dataset(
         progress_callback=progress_callback,
     )
     output_path = output_dir / FEATURE_DATA_FILENAME
-    feature_data.to_parquet(output_path, index=False)
+    table = pa.Table.from_pandas(feature_data, preserve_index=False)
+    source_id = feature_data.attrs.get("source_id")
+    if source_id is not None:
+        table = table.replace_schema_metadata(
+            {**(table.schema.metadata or {}), SOURCE_ID_KEY: source_id.encode()}
+        )
+    pq.write_table(table, output_path)
     return output_path
 
 
@@ -130,4 +148,8 @@ def load_feature_dataset(
             f"Hand-engineered features not found at {feature_path}. "
             "Run `uv run adhd-dlip features` to prepare them."
         )
-    return pq.read_table(feature_path).to_pandas()
+    result = pq.read_table(feature_path).to_pandas()
+    source_id = read_source_id(feature_path)
+    if source_id is not None:
+        result.attrs["source_id"] = source_id
+    return result
