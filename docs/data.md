@@ -37,6 +37,13 @@ features from the CNN signal dataset when fitting classifiers. Use
 | --- | --- |
 | `data/feature_engineered/features.parquet` | Per-trial hand-engineered features for baseline classifiers, stored separately from CNN signals. |
 
+Feature calculations retain sample positions: gaps do not join neighbours or
+shift chunks and trend coordinates. FFT and autoregressive features use the
+span between the first and last observed samples, whose duration can vary by
+trial; these features are missing if internal gaps remain after cleaning.
+Participant averages omit missing trial features, and remaining missing feature
+values are imputed using training participants only.
+
 ## Load in Python
 
 ```python

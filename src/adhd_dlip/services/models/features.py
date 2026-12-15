@@ -124,9 +124,15 @@ def extract_peak_features(trial: NDArray[np.float64]) -> dict[str, float]:
     return features
 
 
+def _observed_span(trial: NDArray[np.float64]) -> NDArray[np.float64]:
+    """Trim missing edges, preserving internal gaps and the sampling interval."""
+    valid = np.flatnonzero(np.isfinite(trial))
+    return trial[valid[0] : valid[-1] + 1] if valid.size else trial[:0]
+
+
 def extract_spectral_features(trial: NDArray[np.float64]) -> dict[str, float]:
     """Calculate table FFT coefficients, FFT summaries, and Welch density features."""
-    values = trial[np.isfinite(trial)]
+    values = _observed_span(trial)
     if not values.size:
         return {}
 
@@ -173,7 +179,12 @@ def extract_spectral_features(trial: NDArray[np.float64]) -> dict[str, float]:
         "imag": (1, 3, 4, 11, 18, 19, 20, 31, 55, 68),
         "real": (1, 2, 4, 15, 20, 21, 23, 51, 52, 70, 72, 78, 79, 95),
     }
-    fft = np.fft.rfft(values)
+    complete = np.isfinite(values).all()
+    fft = (
+        np.fft.rfft(values)
+        if complete
+        else np.full(len(values) // 2 + 1, complex(np.nan, np.nan))
+    )
     features: dict[str, float] = {}
     for attribute, indices in coefficient_indices.items():
         for coefficient in indices:
@@ -217,7 +228,7 @@ def extract_spectral_features(trial: NDArray[np.float64]) -> dict[str, float]:
         else float("nan")
     )
 
-    if len(values) > 1:
+    if complete and len(values) > 1:
         _, density = welch(values, nperseg=min(256, len(values)))
     else:
         density = np.array([], dtype=np.float64)
@@ -250,21 +261,22 @@ def extract_chunk_energy_features(trial: NDArray[np.float64]) -> dict[str, float
 
 def extract_autoregressive_features(trial: NDArray[np.float64]) -> dict[str, float]:
     """Calculate table third-order correlation and autoregressive coefficients."""
-    values = trial[np.isfinite(trial)]
+    values = _observed_span(trial)
     if not values.size:
         return {}
 
+    complete = np.isfinite(values).all()
     features: dict[str, float] = {}
     for lag in (1, 2, 3):
         features[f"c3_{lag}"] = (
             float(np.mean(values[: -2 * lag] * values[lag:-lag] * values[2 * lag :]))
-            if len(values) > 2 * lag
+            if complete and len(values) > 2 * lag
             else float("nan")
         )
 
     order = 10
     coefficients = (1, 4, 7, 8, 10)
-    if len(values) > order:
+    if complete and len(values) > order:
         targets = values[order:]
         lagged = np.column_stack(
             [values[order - lag : len(values) - lag] for lag in range(1, order + 1)]
