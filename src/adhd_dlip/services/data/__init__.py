@@ -1,15 +1,15 @@
 """Download, prepare, inspect, clean, and load pupil datasets."""
 
-from adhd_dlip.services.data.cleaning import clean_dataset, clean_trials
-from adhd_dlip.services.data.download import DatasetSource, download_dataset
+from adhd_dlip.services.data.ingestion.download import DatasetSource, download_dataset
+from adhd_dlip.services.data.ingestion.matlab import convert_dataset
+from adhd_dlip.services.data.ingestion.prepare import prepare_dataset
 from adhd_dlip.services.data.inspection import (
     InspectionReport,
     inspect_dataset,
     plot_inspection,
 )
 from adhd_dlip.services.data.loading import load_trial_data
-from adhd_dlip.services.data.matlab import convert_dataset
-from adhd_dlip.services.data.prepare import prepare_dataset
+from adhd_dlip.services.data.preprocessing.cleaning import clean_dataset, clean_trials
 
 __all__ = [
     "DatasetSource",

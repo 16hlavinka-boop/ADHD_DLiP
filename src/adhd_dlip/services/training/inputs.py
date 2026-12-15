@@ -8,7 +8,7 @@ import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
 from adhd_dlip.services.data.loading import load_trial_data
-from adhd_dlip.services.data.transforms import (
+from adhd_dlip.services.data.preprocessing.transforms import (
     standardize_trials,
     subsample_trials,
 )

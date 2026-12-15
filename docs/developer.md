@@ -32,9 +32,10 @@ Data responsibilities are separated by stage:
 
 | Module | Responsibility |
 | --- | --- |
+| `services.data.ingestion` | Download source data, convert MATLAB, and export prepared arrays. |
 | `services.data.loading` | Load signals aligned with trial metadata. |
-| `services.data.cleaning` | Remove empty trials, interpolate gaps, and save cleaned datasets. |
-| `services.data.transforms` | Average or standardize arrays without reading or writing files. |
+| `services.data.preprocessing.cleaning` | Remove empty trials, interpolate gaps, and save cleaned datasets. |
+| `services.data.preprocessing.transforms` | Average or standardize arrays without reading or writing files. |
 | `services.training.inputs` | Prepare neural inputs and pad participant trial bags. |
 | `services.training.split` | Participant holdout and cross-validation partitions. |
 | `services.features` | Prepare feature-specific trials, extract features, and store feature tables. |

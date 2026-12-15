@@ -58,14 +58,14 @@ def tuning_conditions(
         f"models/{model_file}",
         "models/mil.py",
         "services/data/loading.py",
-        "services/data/transforms.py",
+        "services/data/preprocessing/transforms.py",
         "services/training/inputs.py",
         "models/config.py",
         "services/training/sequence.py",
         "services/training/split.py",
         "services/training/tuning.py",
         "services/experiments/compatibility.py",
-        "services/data/cleaning.py",
+        "services/data/preprocessing/cleaning.py",
     ):
         digest.update(name.encode())
         digest.update((Path(__file__).parents[2] / name).read_bytes())
