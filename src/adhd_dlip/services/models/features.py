@@ -289,7 +289,7 @@ def extract_trend_features(trial: NDArray[np.float64]) -> dict[str, float]:
                 continue
             trend = linregress(np.arange(len(chunk)), chunk)
             value = getattr(trend, attribute)
-            if value is not None:
+            if value is not None and np.isfinite(value):
                 trend_values.append(float(value))
 
         if not trend_values:

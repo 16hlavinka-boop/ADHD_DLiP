@@ -1,3 +1,5 @@
+import warnings
+
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import pyarrow as pa
@@ -12,6 +14,7 @@ from adhd_dlip.services.models.baseline_models import (
     run_nested_baseline_models,
     run_support_vector_machine,
 )
+from adhd_dlip.services.models.features import extract_trend_features
 
 
 def _feature_data() -> pd.DataFrame:
@@ -47,6 +50,18 @@ def test_baseline_classifier_uses_participant_split_and_imputation(run_model):
     assert set(result.split["validation"]).isdisjoint(result.split["test"])
     assert set(result.metrics) == {"Accuracy", "Balanced accuracy", "ROC-AUC"}
     assert np.isfinite(result.y_prob).all()
+
+
+def test_constant_trial_trend_features_do_not_warn_on_nan_rvalues() -> None:
+    with warnings.catch_warnings():
+        warnings.filterwarnings(
+            "error",
+            message="invalid value encountered in subtract",
+            category=RuntimeWarning,
+        )
+        features = extract_trend_features(np.ones(500, dtype=np.float64))
+
+    assert np.isnan(features["agg_linear_trend_rvalue_5_var"])
 
 
 def test_run_baseline_models_extracts_features_once_and_runs_all_classifiers(
