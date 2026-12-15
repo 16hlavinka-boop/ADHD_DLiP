@@ -23,6 +23,12 @@ from sklearn.metrics import (
 )
 
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig, TrialPooling
+from adhd_dlip.services.provenance import (
+    dataset_fingerprint as dataset_fingerprint,
+)
+from adhd_dlip.services.provenance import (
+    feature_dataset_fingerprint as feature_dataset_fingerprint,
+)
 
 _training_lock = Lock()
 
@@ -42,6 +48,7 @@ class RunResult:
     y_true: list[int]
     y_prob: list[float]
     versions: dict[str, str]
+    source_id: str | None = None
     tuning_id: str | None = None
     evaluation_unit: str = "trial"
     aggregation_method: str | None = None
@@ -58,10 +65,13 @@ class RunResult:
         """Group only identical data, participant partitions, and evaluation rules."""
         split = {name: sorted(ids) for name, ids in self.split.items()}
         protocol = [
-            self.dataset_id,
+            self.source_id or self.dataset_id,
             split,
             self.evaluation_unit,
             self.threshold,
+            sorted(zip(self.evaluation_ids, self.y_true, strict=True))
+            if self.evaluation_ids is not None
+            else None,
         ]
         return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
 
@@ -93,6 +103,7 @@ class NestedCVRunResult:
     parameters: dict[str, Any]
     folds: list[NestedCVFoldResult]
     versions: dict[str, str]
+    source_id: str | None = None
     evaluation_unit: str = "participant"
     threshold: float = 0.5
     schema_version: int = 1
@@ -105,10 +116,19 @@ class NestedCVRunResult:
     def comparison_key(self) -> str:
         """Group runs only when their dataset and outer participant folds match."""
         folds = [
-            {"fold": fold.outer_fold, "test": sorted(fold.test_subjects)}
+            {
+                "fold": fold.outer_fold,
+                "test": sorted(fold.test_subjects),
+                "labels": sorted(zip(fold.test_subjects, fold.y_true, strict=True)),
+            }
             for fold in sorted(self.folds, key=lambda value: value.outer_fold)
         ]
-        protocol = [self.dataset_id, folds, self.evaluation_unit, self.threshold]
+        protocol = [
+            self.source_id or self.dataset_id,
+            folds,
+            self.evaluation_unit,
+            self.threshold,
+        ]
         return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
 
     @property
@@ -122,17 +142,6 @@ class NestedCVRunResult:
             )
             for name in names
         }
-
-
-def dataset_fingerprint(input_dir: Path) -> str:
-    """Hash the actual signal and metadata files, independently of their location."""
-    digest = hashlib.sha256()
-    for name in ("X.npy", "trials.parquet"):
-        digest.update(name.encode())
-        with (input_dir / name).open("rb") as stream:
-            for block in iter(lambda: stream.read(1024 * 1024), b""):
-                digest.update(block)
-    return digest.hexdigest()
 
 
 def evaluate_predictions(
@@ -257,6 +266,7 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
         raise ValueError("Unsupported nested-CV result format.")
     if result.threshold != 0.5:
         raise ValueError("Unsupported nested-CV prediction threshold.")
+    is_baseline = result.parameters.get("model_family") == "baseline"
     outer_folds = result.parameters.get("outer_folds")
     inner_folds = result.parameters.get("inner_folds")
     max_epochs = result.parameters.get("epochs")
@@ -267,10 +277,18 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
         or len(result.folds) != outer_folds
         or not isinstance(inner_folds, int)
         or inner_folds < 2
-        or not isinstance(max_epochs, int)
-        or max_epochs < 1
         or type(n_trials) is not int
         or n_trials < 1
+        or (
+            is_baseline
+            and result.parameters.get("classifier")
+            not in {
+                "naive_bayes",
+                "logistic_regression",
+                "support_vector_machine",
+            }
+        )
+        or (not is_baseline and (not isinstance(max_epochs, int) or max_epochs < 1))
     ):
         raise ValueError("Invalid nested-CV parameters.")
 
@@ -292,16 +310,27 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             or held_out_subjects & test_subjects
             or len(test_subjects) != len(fold.test_subjects)
             or len(fold.y_true) != len(fold.test_subjects)
-            or len(fold.inner_best_epochs) != inner_folds
-            or type(fold.selected_epochs) is not int
-            or not 1 <= fold.selected_epochs <= max_epochs
-            or any(
-                type(epoch) is not int or not 1 <= epoch <= max_epochs
-                for epoch in fold.inner_best_epochs
+            or (is_baseline and (fold.inner_best_epochs or fold.selected_epochs != 0))
+            or (
+                not is_baseline
+                and (
+                    not isinstance(max_epochs, int)
+                    or max_epochs < 1
+                    or len(fold.inner_best_epochs) != inner_folds
+                    or type(fold.selected_epochs) is not int
+                    or not 1 <= fold.selected_epochs <= max_epochs
+                    or any(
+                        type(epoch) is not int or not 1 <= epoch <= max_epochs
+                        for epoch in fold.inner_best_epochs
+                    )
+                )
             )
         ):
             raise ValueError("Invalid or overlapping participant folds.")
-        _validate_nested_tuning(result, fold)
+        if is_baseline:
+            _validate_nested_baseline_search(result, fold)
+        else:
+            _validate_nested_tuning(result, fold)
         held_out_subjects.update(test_subjects)
         metrics, matrix = evaluate_predictions(
             np.asarray(fold.y_true),
@@ -314,6 +343,41 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             raise ValueError("Fold metrics do not match saved predictions.")
     if held_out_subjects != all_subjects:
         raise ValueError("Outer test folds must cover every participant exactly once.")
+
+
+def _validate_nested_baseline_search(
+    result: NestedCVRunResult, fold: NestedCVFoldResult
+) -> None:
+    if not isinstance(fold.study, dict) or not isinstance(fold.parameters, dict):
+        raise ValueError("Invalid baseline nested search metadata.")
+    study = fold.study
+    trials = study.get("trials")
+    if (
+        study.get("method") != "grid_search"
+        or study.get("direction") != "maximize"
+        or study.get("objective") != "mean_inner_roc_auc"
+        or study.get("n_trials") != result.parameters["n_trials"]
+        or not isinstance(trials, list)
+        or len(trials) != result.parameters["n_trials"]
+        or not all(isinstance(trial, dict) for trial in trials)
+        or [trial.get("trial") for trial in trials] != list(range(len(trials)))
+        or not all(
+            isinstance(trial, dict)
+            and isinstance(trial.get("parameters"), dict)
+            and isinstance(trial.get("validation_score"), (int, float))
+            and math.isfinite(trial["validation_score"])
+            and 0 <= trial["validation_score"] <= 1
+            for trial in trials
+        )
+    ):
+        raise ValueError("Incomplete or invalid baseline nested search.")
+    best = max(trials, key=lambda trial: trial["validation_score"])
+    if (
+        study.get("best_trial") != best["trial"]
+        or study.get("best_validation_score") != best["validation_score"]
+        or fold.parameters != best["parameters"]
+    ):
+        raise ValueError("Baseline parameters do not match the inner-CV winner.")
 
 
 def _validate_nested_tuning(

@@ -25,6 +25,7 @@ from adhd_dlip.services.models.data import (
     prepare_sequence_inputs,
 )
 from adhd_dlip.services.models.split import split_subjects
+from adhd_dlip.services.provenance import read_source_id
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,7 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
 ) -> tuple[keras.Model, RunResult]:
     """Train on participant bags and evaluate once per held-out participant."""
     dataset_id = dataset_fingerprint(input_dir)
+    source_id = read_source_id(input_dir / "trials.parquet")
     X, y, groups = load_sequence_data(input_dir)
     config = replace(
         config,
@@ -138,6 +140,7 @@ def run_sequence_model[Config: CNNConfig | LSTMConfig](
     result = RunResult(
         model=model_name,
         dataset_id=dataset_id,
+        source_id=source_id,
         dataset_path=str(input_dir.resolve()),
         parameters=asdict(config),
         split=split,

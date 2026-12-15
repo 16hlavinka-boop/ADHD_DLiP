@@ -20,6 +20,30 @@ and licensed CC BY 4.0.
 The original MATLAB file stays in `data/raw/`; intermediate Parquet files stay
 in `data/processed/`.
 
+## Prepare baseline features
+
+After preparing the pupil signals, extract and save the hand-engineered features:
+
+```bash
+uv run adhd-dlip features
+```
+
+This reads `data/prepared/` and writes `data/feature_engineered/features.parquet`.
+The Baseline experiment tab reads this saved feature table; it does not extract
+features from the CNN signal dataset when fitting classifiers. Use
+`uv run adhd-dlip features --help` to select another input or output directory.
+
+| File | Contents |
+| --- | --- |
+| `data/feature_engineered/features.parquet` | Per-trial hand-engineered features for baseline classifiers, stored separately from CNN signals. |
+
+Feature calculations retain sample positions: gaps do not join neighbours or
+shift chunks and trend coordinates. FFT and autoregressive features use the
+span between the first and last observed samples, whose duration can vary by
+trial; these features are missing if internal gaps remain after cleaning.
+Participant averages omit missing trial features, and remaining missing feature
+values are imputed using training participants only.
+
 ## Load in Python
 
 ```python

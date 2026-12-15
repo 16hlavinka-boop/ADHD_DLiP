@@ -22,6 +22,7 @@ from adhd_dlip.services.models.data import (
     make_subject_bags,
     prepare_sequence_inputs,
 )
+from adhd_dlip.services.provenance import read_source_id
 
 if TYPE_CHECKING:
     import keras
@@ -80,6 +81,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial per outer fold.")
     dataset_id = dataset_fingerprint(input_dir)
+    source_id = read_source_id(input_dir / "trials.parquet")
     X, y, groups = load_sequence_data(input_dir)
     config = replace(config, input_length=X.shape[1])
     outer_partitions = split_subjects_cv(
@@ -245,6 +247,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     return NestedCVRunResult(
         model=model_name,
         dataset_id=dataset_id,
+        source_id=source_id,
         dataset_path=str(input_dir.resolve()),
         parameters=parameters,
         folds=results,
