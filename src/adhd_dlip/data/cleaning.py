@@ -9,7 +9,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from scipy.interpolate import CubicSpline  # type: ignore[import-untyped]
 
-from adhd_dlip.services.provenance import (
+from adhd_dlip.data.provenance import (
     SOURCE_ID_KEY,
     dataset_fingerprint,
     read_source_id,

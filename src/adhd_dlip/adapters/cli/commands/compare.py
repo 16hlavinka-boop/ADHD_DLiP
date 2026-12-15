@@ -24,8 +24,8 @@ def command(
     """List saved runs, or compare explicit run IDs with matching data and splits."""
     import pandas as pd  # type: ignore[import-untyped]
 
-    from adhd_dlip.services.comparison import compare_runs, load_comparison_runs
-    from adhd_dlip.services.experiments import NestedCVRunResult
+    from adhd_dlip.experiments.comparison import compare_runs, load_comparison_runs
+    from adhd_dlip.experiments.records import NestedCVRunResult
 
     runs, errors = load_comparison_runs(runs_dir)
     for error in errors:

@@ -5,7 +5,7 @@ from typing import Annotated
 
 import typer
 
-from adhd_dlip.services.preprocessing import clean_dataset
+from adhd_dlip.data import clean_dataset
 
 
 def command(

@@ -5,7 +5,7 @@ from typing import Annotated
 
 import typer
 
-from adhd_dlip.services.models.feature_data import (
+from adhd_dlip.features.dataset import (
     DEFAULT_FEATURE_DATASET_DIR,
     FEATURE_DATA_FILENAME,
     prepare_feature_dataset,

@@ -5,7 +5,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from adhd_dlip.services.experiments import (
+from adhd_dlip.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
     evaluate_predictions,
@@ -13,8 +13,8 @@ from adhd_dlip.services.experiments import (
     load_runs,
     save_nested_cv_run,
 )
-from adhd_dlip.services.models.config import CNNConfig
-from adhd_dlip.services.models.nested_cv import (
+from adhd_dlip.models.config import CNNConfig
+from adhd_dlip.training.validation import (
     run_nested_sequence_cv,
     split_subjects_cv,
 )
@@ -114,7 +114,7 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
 def test_nested_cnn_run_saves_fold_records_separately_from_single_split(tmp_path):
     pytest.importorskip("tensorflow")
 
-    from adhd_dlip.services.models.cnn import build_cnn
+    from adhd_dlip.models.cnn import build_cnn
 
     signals = np.arange(8 * 8, dtype=np.float32).reshape(8, 8)
     labels = np.array([0, 0, 0, 0, 1, 1, 1, 1], dtype=np.int64)

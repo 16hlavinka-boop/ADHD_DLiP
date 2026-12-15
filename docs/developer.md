@@ -38,7 +38,7 @@ Descriptions below come from package docstrings.
       heading_level: 3
       show_source: false
 
-::: adhd_dlip.services.parsing
+::: adhd_dlip.data
     options:
       members: false
       show_root_heading: true

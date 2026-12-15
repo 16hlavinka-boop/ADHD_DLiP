@@ -8,7 +8,7 @@ from typing import Annotated
 
 import typer
 
-from adhd_dlip.adapters import dashboard as dashboard_package
+from adhd_dlip import dashboard as dashboard_package
 
 
 def command(

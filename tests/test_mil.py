@@ -3,10 +3,10 @@ import pytest
 
 pytest.importorskip("tensorflow")
 
-from adhd_dlip.services.models.cnn import build_cnn
-from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
-from adhd_dlip.services.models.lstm import build_lstm
-from adhd_dlip.services.models.mil import AttentionPooling
+from adhd_dlip.models.cnn import build_cnn
+from adhd_dlip.models.config import CNNConfig, LSTMConfig
+from adhd_dlip.models.lstm import build_lstm
+from adhd_dlip.models.mil import AttentionPooling
 
 
 def test_attention_pooling_ignores_padded_trial_embeddings():
@@ -65,7 +65,7 @@ def test_tuned_training_scores_one_prediction_for_each_held_out_person(
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from adhd_dlip.services.experiments import (
+    from adhd_dlip.experiments.records import (
         load_tuning,
         run_cnn_experiment,
         run_cnn_tuning,

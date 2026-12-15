@@ -4,15 +4,15 @@ import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import pytest
 
-from adhd_dlip.services.experiments import load_nested_cv_runs, save_nested_cv_run
-from adhd_dlip.services.models import baseline_models
-from adhd_dlip.services.models.baseline_models import (
+from adhd_dlip.experiments.records import load_nested_cv_runs, save_nested_cv_run
+from adhd_dlip.features.extraction import extract_trend_features
+from adhd_dlip.training import baseline as baseline_models
+from adhd_dlip.training.baseline import (
     run_logistic_regression,
     run_naive_bayes,
     run_nested_baseline_models,
     run_support_vector_machine,
 )
-from adhd_dlip.services.models.features import extract_trend_features
 
 
 def _feature_data() -> pd.DataFrame:

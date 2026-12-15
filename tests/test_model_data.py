@@ -7,7 +7,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from adhd_dlip.services.models import (
+from adhd_dlip.data import (
     load_sequence_data,
     make_subject_bags,
     prepare_sequence_inputs,
@@ -75,7 +75,7 @@ def test_make_subject_bags_pads_trials_and_preserves_participant_order():
 def test_cnn_builder_can_be_imported_without_a_local_dataset(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
-    cnn = importlib.import_module("adhd_dlip.services.models.cnn")
+    cnn = importlib.import_module("adhd_dlip.models.cnn")
     importlib.reload(cnn)
 
     assert callable(cnn.build_cnn)

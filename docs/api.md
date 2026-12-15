@@ -10,12 +10,12 @@ For terminal commands and their options, see the [CLI reference](cli.md).
 
 ## Data parsing
 
-::: adhd_dlip.services.parsing
+::: adhd_dlip.data
 
 ## Preprocessing
 
-::: adhd_dlip.services.preprocessing
+::: adhd_dlip.data
 
 ## Model inputs
 
-::: adhd_dlip.services.models
+::: adhd_dlip.models

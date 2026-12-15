@@ -6,7 +6,7 @@ import pandas as pd  # type: ignore[import-untyped]
 import plotly.graph_objects as go
 from sklearn.metrics import roc_curve
 
-from adhd_dlip.services.experiments import (
+from adhd_dlip.experiments.records import (
     NestedCVRunResult,
     RunResult,
     load_nested_cv_runs,

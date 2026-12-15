@@ -5,8 +5,8 @@ from typing import Annotated
 
 import typer
 
-from adhd_dlip.services.parsing import prepare_dataset
-from adhd_dlip.services.parsing.download import DEFAULT_SOURCE, DatasetSource
+from adhd_dlip.data import prepare_dataset
+from adhd_dlip.data.download import DEFAULT_SOURCE, DatasetSource
 
 
 def command(

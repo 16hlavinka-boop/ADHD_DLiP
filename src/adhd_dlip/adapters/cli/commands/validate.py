@@ -6,7 +6,7 @@ from typing import Annotated
 import typer
 
 from adhd_dlip.adapters.cli.commands._models import Model
-from adhd_dlip.services.models.config import TrialPooling
+from adhd_dlip.models.config import TrialPooling
 
 
 def command(
@@ -45,7 +45,7 @@ def command(
     ] = 42,
 ) -> None:
     """Tune in inner folds, refit, and evaluate CNN or LSTM on outer folds."""
-    from adhd_dlip.services.experiments import (
+    from adhd_dlip.experiments.records import (
         run_nested_cnn_experiment,
         run_nested_lstm_experiment,
         save_nested_cv_run,

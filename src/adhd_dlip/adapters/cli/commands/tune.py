@@ -6,7 +6,7 @@ from typing import Annotated
 import typer
 
 from adhd_dlip.adapters.cli.commands._models import Model
-from adhd_dlip.services.models.config import TrialPooling
+from adhd_dlip.models.config import TrialPooling
 
 
 def command(
@@ -38,7 +38,7 @@ def command(
     """Tune on validation participants and save parameters without test evaluation."""
     import json
 
-    from adhd_dlip.services.experiments import (
+    from adhd_dlip.experiments.records import (
         run_cnn_tuning,
         run_lstm_tuning,
         save_tuning,

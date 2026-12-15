@@ -9,17 +9,17 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
-from adhd_dlip.services.models.data import load_trial_data
-from adhd_dlip.services.models.features import extract_basic_features
-from adhd_dlip.services.preprocessing.missing_values_clean import (
+from adhd_dlip.data.cleaning import (
     interpolate_short_gaps,
     subsample_trials,
 )
-from adhd_dlip.services.provenance import (
+from adhd_dlip.data.inputs import load_trial_data
+from adhd_dlip.data.provenance import (
     SOURCE_ID_KEY,
     dataset_fingerprint,
     read_source_id,
 )
+from adhd_dlip.features.extraction import extract_basic_features
 
 FEATURE_DATA_FILENAME = "features.parquet"
 DEFAULT_FEATURE_DATASET_DIR = Path("data/feature_engineered")

@@ -8,7 +8,7 @@ from typing import Annotated
 import typer
 from plotly.io import write_images
 
-from adhd_dlip.services.preprocessing.missing_values_inspection import (
+from adhd_dlip.data.inspection import (
     inspect_dataset,
     plot_inspection,
 )

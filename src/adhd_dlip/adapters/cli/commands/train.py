@@ -6,7 +6,7 @@ from typing import Annotated
 import typer
 
 from adhd_dlip.adapters.cli.commands._models import Model
-from adhd_dlip.services.models.config import TrialPooling
+from adhd_dlip.models.config import TrialPooling
 
 
 def command(
@@ -61,7 +61,7 @@ def command(
     ] = None,
 ) -> None:
     """Train CNN or LSTM, evaluate on held-out participants, and save the run."""
-    from adhd_dlip.services.experiments import (
+    from adhd_dlip.experiments.records import (
         load_tuning,
         run_cnn_experiment,
         run_lstm_experiment,

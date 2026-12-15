@@ -5,10 +5,10 @@ from pathlib import Path
 import keras
 from keras import layers
 
-from adhd_dlip.services.experiments import RunResult, TuningResult
-from adhd_dlip.services.models.config import CNNConfig
-from adhd_dlip.services.models.mil import build_mil_classifier
-from adhd_dlip.services.models.training import run_sequence_model
+from adhd_dlip.experiments.records import RunResult, TuningResult
+from adhd_dlip.models.config import CNNConfig
+from adhd_dlip.models.mil import build_mil_classifier
+from adhd_dlip.training.sequence import run_sequence_model
 
 
 def build_cnn(config: CNNConfig) -> keras.Model:

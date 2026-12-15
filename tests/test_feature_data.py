@@ -4,8 +4,8 @@ from pathlib import Path
 import pandas as pd  # type: ignore[import-untyped]
 import pytest
 
-from adhd_dlip.services.models import feature_data
-from adhd_dlip.services.models.feature_data import (
+from adhd_dlip.features import dataset as feature_data
+from adhd_dlip.features.dataset import (
     FEATURE_DATA_FILENAME,
     load_feature_dataset,
     prepare_feature_dataset,

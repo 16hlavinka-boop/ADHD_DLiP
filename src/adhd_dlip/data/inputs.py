@@ -9,7 +9,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
-from adhd_dlip.services.preprocessing.missing_values_clean import (
+from adhd_dlip.data.cleaning import (
     standardize_trials,
     subsample_trials,
 )

@@ -7,8 +7,15 @@ from typing import Any
 import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
 
-from adhd_dlip.services.comparison import compare_runs, load_comparison_runs
-from adhd_dlip.services.experiments import (
+from adhd_dlip.data import (
+    InspectionReport,
+    clean_dataset,
+    inspect_dataset,
+    prepare_dataset,
+)
+from adhd_dlip.data.inputs import validate_cleaned_data
+from adhd_dlip.experiments.comparison import compare_runs, load_comparison_runs
+from adhd_dlip.experiments.records import (
     NestedCVRunResult,
     RunResult,
     TuningResult,
@@ -28,23 +35,16 @@ from adhd_dlip.services.experiments import (
     save_run,
     save_tuning,
 )
-from adhd_dlip.services.models.baseline_models import (
+from adhd_dlip.features.dataset import (
+    DEFAULT_FEATURE_DATASET_DIR,
+    FEATURE_DATA_FILENAME,
+)
+from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
+from adhd_dlip.training.baseline import (
     BASELINE_CLASSIFIERS,
     BaselineResult,
     run_baseline_models,
     run_nested_baseline_models,
-)
-from adhd_dlip.services.models.config import CNNConfig, LSTMConfig, TrialPooling
-from adhd_dlip.services.models.data import validate_cleaned_data
-from adhd_dlip.services.models.feature_data import (
-    DEFAULT_FEATURE_DATASET_DIR,
-    FEATURE_DATA_FILENAME,
-)
-from adhd_dlip.services.parsing import prepare_dataset
-from adhd_dlip.services.preprocessing import (
-    InspectionReport,
-    clean_dataset,
-    inspect_dataset,
 )
 
 

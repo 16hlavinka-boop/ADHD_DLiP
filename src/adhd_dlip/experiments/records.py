@@ -22,13 +22,13 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from adhd_dlip.services.models.config import CNNConfig, LSTMConfig, TrialPooling
-from adhd_dlip.services.provenance import (
+from adhd_dlip.data.provenance import (
     dataset_fingerprint as dataset_fingerprint,
 )
-from adhd_dlip.services.provenance import (
+from adhd_dlip.data.provenance import (
     feature_dataset_fingerprint as feature_dataset_fingerprint,
 )
+from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
 
 _training_lock = Lock()
 
@@ -501,21 +501,17 @@ def tuning_conditions(
     model_file = {"1D CNN": "cnn.py", "LSTM": "lstm.py"}[model]
     digest = hashlib.sha256()
     for name in (
-        model_file,
-        "mil.py",
-        "data.py",
-        "config.py",
-        "training.py",
-        "split.py",
-        "tuning.py",
+        f"models/{model_file}",
+        "models/mil.py",
+        "data/inputs.py",
+        "models/config.py",
+        "training/sequence.py",
+        "training/split.py",
+        "training/tuning.py",
+        "data/cleaning.py",
     ):
         digest.update(name.encode())
-        digest.update((Path(__file__).parent / "models" / name).read_bytes())
-    digest.update(
-        (
-            Path(__file__).parent / "preprocessing" / "missing_values_clean.py"
-        ).read_bytes()
-    )
+        digest.update((Path(__file__).parents[1] / name).read_bytes())
     return {
         "input_samples": config.input_length,
         "fixed_parameters": _fixed_parameters(asdict(config), model),
@@ -661,8 +657,8 @@ def run_cnn_experiment(
     input_dir: Path, parameters: dict[str, Any], *, tuning: TuningResult | None = None
 ) -> RunResult:
     """Run the CNN baseline while serializing shared Keras state."""
-    from adhd_dlip.services.models.cnn import run_cnn
-    from adhd_dlip.services.models.config import CNNConfig
+    from adhd_dlip.models.cnn import run_cnn
+    from adhd_dlip.models.config import CNNConfig
 
     # Keras seeds and session state are shared across dashboard sessions.
     with _training_lock:
@@ -674,9 +670,9 @@ def run_nested_cnn_experiment(
     input_dir: Path, parameters: dict[str, Any], *, n_trials: int = 10
 ) -> NestedCVRunResult:
     """Run nested participant-level CV for the CNN under the shared Keras lock."""
-    from adhd_dlip.services.models.cnn import build_cnn
-    from adhd_dlip.services.models.config import CNNConfig
-    from adhd_dlip.services.models.nested_cv import run_nested_sequence_cv
+    from adhd_dlip.models.cnn import build_cnn
+    from adhd_dlip.models.config import CNNConfig
+    from adhd_dlip.training.validation import run_nested_sequence_cv
 
     config = CNNConfig(
         **{
@@ -701,9 +697,9 @@ def run_nested_lstm_experiment(
     input_dir: Path, parameters: dict[str, Any], *, n_trials: int = 10
 ) -> NestedCVRunResult:
     """Run nested participant-level CV for the LSTM under the shared Keras lock."""
-    from adhd_dlip.services.models.config import LSTMConfig
-    from adhd_dlip.services.models.lstm import build_lstm
-    from adhd_dlip.services.models.nested_cv import run_nested_sequence_cv
+    from adhd_dlip.models.config import LSTMConfig
+    from adhd_dlip.models.lstm import build_lstm
+    from adhd_dlip.training.validation import run_nested_sequence_cv
 
     config = LSTMConfig(
         **{
@@ -728,8 +724,8 @@ def run_lstm_experiment(
     input_dir: Path, parameters: dict[str, Any], *, tuning: TuningResult | None = None
 ) -> RunResult:
     """Run the LSTM baseline under the same Keras lock as the CNN."""
-    from adhd_dlip.services.models.config import LSTMConfig
-    from adhd_dlip.services.models.lstm import run_lstm
+    from adhd_dlip.models.config import LSTMConfig
+    from adhd_dlip.models.lstm import run_lstm
 
     with _training_lock:
         _, result = run_lstm(input_dir, config=LSTMConfig(**parameters), tuning=tuning)
@@ -739,8 +735,8 @@ def run_lstm_experiment(
 def run_cnn_tuning(
     input_dir: Path, parameters: dict[str, Any], *, n_trials: int
 ) -> TuningResult:
-    from adhd_dlip.services.models.cnn import build_cnn
-    from adhd_dlip.services.models.tuning import tune_sequence_model
+    from adhd_dlip.models.cnn import build_cnn
+    from adhd_dlip.training.tuning import tune_sequence_model
 
     with _training_lock:
         return tune_sequence_model(
@@ -755,8 +751,8 @@ def run_cnn_tuning(
 def run_lstm_tuning(
     input_dir: Path, parameters: dict[str, Any], *, n_trials: int
 ) -> TuningResult:
-    from adhd_dlip.services.models.lstm import build_lstm
-    from adhd_dlip.services.models.tuning import tune_sequence_model
+    from adhd_dlip.models.lstm import build_lstm
+    from adhd_dlip.training.tuning import tune_sequence_model
 
     with _training_lock:
         return tune_sequence_model(

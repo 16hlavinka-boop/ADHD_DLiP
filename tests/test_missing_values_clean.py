@@ -7,8 +7,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from adhd_dlip.services.models import load_sequence_data
-from adhd_dlip.services.preprocessing.missing_values_clean import (
+from adhd_dlip.data import load_sequence_data
+from adhd_dlip.data.cleaning import (
     clean_dataset,
     clean_trials,
     interpolate_short_gaps,
