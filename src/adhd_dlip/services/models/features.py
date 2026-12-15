@@ -104,11 +104,11 @@ def extract_peak_features(trial: NDArray[np.float64]) -> dict[str, float]:
         features[f"number_peaks_{window}"] = float(peaks)
 
     features["range_count_-1_1"] = float(
-        np.count_nonzero((values >= -1) & (values <= 1))
+        np.count_nonzero((values >= -1) & (values < 1))
     )
     for threshold in (-1, 1):
         features[f"number_crossing_{threshold}"] = float(
-            np.count_nonzero(np.diff(values < threshold) & valid[:-1] & valid[1:])
+            np.count_nonzero(np.diff(values > threshold) & valid[:-1] & valid[1:])
         )
 
     max_indices = np.flatnonzero(values == np.max(values[valid]))
