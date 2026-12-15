@@ -4,6 +4,7 @@ from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING
 
+from adhd_dlip.models.baseline import BaselineGrid
 from adhd_dlip.models.config import DEFAULT_RANDOM_STATE, CNNConfig, LSTMConfig
 from adhd_dlip.services.experiments.records import (
     NestedCVRunResult,
@@ -152,6 +153,7 @@ def run_nested_baseline_experiment(
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     random_state: int = DEFAULT_RANDOM_STATE,
+    parameter_grids: dict[str, BaselineGrid] | None = None,
 ) -> dict[str, NestedCVRunResult]:
     """Tune and evaluate classical models on nested participant folds."""
     from adhd_dlip.services.training.baseline import run_nested_baseline_models
@@ -162,4 +164,5 @@ def run_nested_baseline_experiment(
         outer_folds=outer_folds,
         inner_folds=inner_folds,
         random_state=random_state,
+        parameter_grids=parameter_grids,
     )

@@ -13,6 +13,7 @@ from sklearn.pipeline import Pipeline
 
 from adhd_dlip.models.baseline import (
     BASELINE_CLASSIFIERS,
+    BaselineGrid,
     baseline_search_space,
     build_baseline,
 )
@@ -173,11 +174,16 @@ def run_nested_baseline_models(
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     random_state: int = DEFAULT_RANDOM_STATE,
+    parameter_grids: dict[str, BaselineGrid] | None = None,
 ) -> dict[str, NestedCVRunResult]:
     """Tune selected baselines on inner folds and evaluate outer participant folds."""
     if outer_folds < 2 or inner_folds < 2:
         raise ValueError("Nested CV requires at least two inner and outer folds.")
     selected = _validate_classifiers(classifiers)
+    if parameter_grids and not set(parameter_grids) <= BASELINE_CLASSIFIERS.keys():
+        raise ValueError(
+            "Parameter grids must use supported baseline classifier names."
+        )
     dataset_id = feature_dataset_fingerprint(input_dir)
     feature_data = load_feature_dataset(input_dir)
     X, y, groups = _aggregate_feature_data(feature_data)
@@ -188,7 +194,9 @@ def run_nested_baseline_models(
 
     for classifier in selected:
         model_name = BASELINE_CLASSIFIERS[classifier]
-        candidate_parameters = baseline_search_space(classifier)
+        candidate_parameters = baseline_search_space(
+            classifier, grid=(parameter_grids or {}).get(classifier)
+        )
         folds = []
         for outer_index, (outer_train_ids, outer_test_ids) in enumerate(
             outer_partitions

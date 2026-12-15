@@ -8,6 +8,7 @@ from sklearn.base import BaseEstimator
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
+from sklearn.model_selection import ParameterGrid
 from sklearn.naive_bayes import GaussianNB
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
@@ -17,6 +18,14 @@ BASELINE_CLASSIFIERS = {
     "naive_bayes": "Gaussian Naive Bayes",
     "logistic_regression": "Logistic Regression",
     "support_vector_machine": "Support Vector Machine",
+}
+
+type BaselineGrid = dict[str, tuple[Any, ...] | list[Any]]
+
+DEFAULT_BASELINE_GRIDS: dict[str, BaselineGrid] = {
+    "naive_bayes": {"var_smoothing": (1e-11, 1e-9, 1e-7, 1e-5)},
+    "logistic_regression": {"C": (0.01, 0.1, 1.0, 10.0, 100.0)},
+    "support_vector_machine": {"C": (0.1, 1.0, 10.0), "gamma": ("scale", "auto")},
 }
 
 
@@ -29,16 +38,15 @@ def _make_pipeline(classifier: BaseEstimator) -> Pipeline:
     )
 
 
-def baseline_search_space(classifier: str) -> list[dict[str, Any]]:
-    if classifier == "naive_bayes":
-        return [{"var_smoothing": value} for value in (1e-11, 1e-9, 1e-7, 1e-5)]
-    if classifier == "logistic_regression":
-        return [{"C": value} for value in (0.01, 0.1, 1.0, 10.0, 100.0)]
-    return [
-        {"C": c_value, "gamma": gamma}
-        for c_value in (0.1, 1.0, 10.0)
-        for gamma in ("scale", "auto")
-    ]
+def baseline_search_space(
+    classifier: str, *, grid: BaselineGrid | None = None
+) -> list[dict[str, Any]]:
+    """Expand a classifier's default grid or an explicit library override."""
+    if classifier not in DEFAULT_BASELINE_GRIDS:
+        raise ValueError(f"Unknown baseline classifier: {classifier}")
+    return list(
+        ParameterGrid(DEFAULT_BASELINE_GRIDS[classifier] if grid is None else grid)
+    )
 
 
 def build_baseline(
@@ -48,20 +56,13 @@ def build_baseline(
     labels: NDArray[np.int64],
 ) -> Pipeline | CalibratedClassifierCV:
     if classifier == "naive_bayes":
-        model: BaseEstimator = GaussianNB(
-            var_smoothing=float(parameters.get("var_smoothing", 1e-9))
-        )
+        model: BaseEstimator = GaussianNB(**parameters)
     elif classifier == "logistic_regression":
         model = LogisticRegression(
-            C=float(parameters.get("C", 1.0)),
-            max_iter=1000,
-            random_state=random_state,
+            **{"max_iter": 1000, "random_state": random_state, **parameters}
         )
     elif classifier == "support_vector_machine":
-        svm = SVC(
-            C=float(parameters.get("C", 1.0)),
-            gamma=parameters.get("gamma", "scale"),
-        )
+        svm = SVC(**parameters)
         class_counts = np.bincount(labels, minlength=2)
         calibration_folds = min(5, int(np.min(class_counts)))
         if calibration_folds < 2:
