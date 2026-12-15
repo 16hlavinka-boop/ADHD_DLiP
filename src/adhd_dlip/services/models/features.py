@@ -231,14 +231,18 @@ def extract_chunk_energy_features(trial: NDArray[np.float64]) -> dict[str, float
     if not values.size:
         return {}
 
-    chunks = np.array_split(values, 10)
+    chunks = np.array_split(trial, 10)
     energy = float(np.sum(values**2))
-    return {
-        f"energy_ratio_by_chunks_10_{segment}": (
-            float(np.sum(chunks[segment] ** 2) / energy) if energy > 0 else float("nan")
+    features: dict[str, float] = {}
+    for segment in (3, 5, 7):
+        chunk = chunks[segment]
+        observed = chunk[np.isfinite(chunk)]
+        features[f"energy_ratio_by_chunks_10_{segment}"] = (
+            float(np.sum(observed**2) / energy)
+            if observed.size and energy > 0
+            else float("nan")
         )
-        for segment in (3, 5, 7)
-    }
+    return features
 
 
 def extract_autoregressive_features(trial: NDArray[np.float64]) -> dict[str, float]:
@@ -274,7 +278,8 @@ def extract_autoregressive_features(trial: NDArray[np.float64]) -> dict[str, flo
 
 def extract_trend_features(trial: NDArray[np.float64]) -> dict[str, float]:
     """Calculate table linear-trend and aggregated chunk-trend features."""
-    values = trial[np.isfinite(trial)]
+    positions = np.flatnonzero(np.isfinite(trial))
+    values = trial[positions]
     if not values.size:
         return {}
 
@@ -295,19 +300,25 @@ def extract_trend_features(trial: NDArray[np.float64]) -> dict[str, float]:
         ("rvalue", 5, "var"),
     )
     for attribute, chunk_len, aggregation in specifications:
-        if chunk_len >= len(values):
+        if chunk_len >= len(trial):
             result = float("nan")
         else:
             aggregate = getattr(np, aggregation)
-            chunks = [
-                aggregate(values[start : start + chunk_len])
-                for start in range(0, len(values), chunk_len)
-            ]
-            trend = linregress(np.arange(len(chunks)), chunks)
-            result = float(getattr(trend, attribute))
+            chunks = []
+            for start in range(0, len(trial), chunk_len):
+                chunk = trial[start : start + chunk_len]
+                observed = chunk[np.isfinite(chunk)]
+                chunks.append(aggregate(observed) if observed.size else float("nan"))
+            chunk_values = np.asarray(chunks)
+            available = np.isfinite(chunk_values)
+            if available.sum() >= 2:
+                trend = linregress(np.flatnonzero(available), chunk_values[available])
+                result = float(getattr(trend, attribute))
+            else:
+                result = float("nan")
         features[f"agg_linear_trend_{attribute}_{chunk_len}_{aggregation}"] = result
 
-    trend = linregress(np.arange(len(values)), values) if len(values) > 1 else None
+    trend = linregress(positions, values) if len(values) > 1 else None
     features["linear_trend_stderr"] = (
         float(trend.stderr)
         if trend is not None and trend.stderr is not None
