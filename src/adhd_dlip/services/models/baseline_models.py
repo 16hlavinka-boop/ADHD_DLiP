@@ -51,6 +51,7 @@ class BaselineResult:
     y_true: list[int]
     y_prob: list[float]
     evaluation_ids: list[int]
+    source_id: str | None = None
 
 
 @dataclass
@@ -61,6 +62,7 @@ class _BaselineData:
     y_test: NDArray[np.int64]
     split: dict[str, list[int]]
     evaluation_ids: list[int]
+    source_id: str | None = None
 
 
 def _aggregate_feature_data(
@@ -124,6 +126,7 @@ def _prepare_baseline_data(
         y_test=y[test_mask],
         split=split,
         evaluation_ids=groups[test_mask].tolist(),
+        source_id=feature_data.attrs.get("source_id"),
     )
 
 
@@ -159,6 +162,7 @@ def _fit_prepared_baseline(
         y_true=data.y_test.tolist(),
         y_prob=y_prob.tolist(),
         evaluation_ids=data.evaluation_ids,
+        source_id=data.source_id,
     )
 
 
@@ -346,6 +350,7 @@ def run_nested_baseline_models(
         results[classifier] = NestedCVRunResult(
             model=model_name,
             dataset_id=dataset_id,
+            source_id=feature_data.attrs.get("source_id"),
             dataset_path=str(input_dir.resolve()),
             parameters={
                 "model_family": "baseline",

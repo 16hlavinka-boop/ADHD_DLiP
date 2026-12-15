@@ -818,6 +818,7 @@ def _baseline_run_record(
         model=result.model,
         dataset_id=fingerprint,
         dataset_path=str(input_dir.resolve()),
+        source_id=result.source_id,
         parameters={
             "classifier": classifier,
             "random_state": random_state,

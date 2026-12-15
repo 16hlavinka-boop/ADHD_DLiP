@@ -48,6 +48,7 @@ class RunResult:
     y_true: list[int]
     y_prob: list[float]
     versions: dict[str, str]
+    source_id: str | None = None
     tuning_id: str | None = None
     evaluation_unit: str = "trial"
     aggregation_method: str | None = None
@@ -64,7 +65,7 @@ class RunResult:
         """Group only identical data, participant partitions, and evaluation rules."""
         split = {name: sorted(ids) for name, ids in self.split.items()}
         protocol = [
-            self.dataset_id,
+            self.source_id or self.dataset_id,
             split,
             self.evaluation_unit,
             self.threshold,
@@ -99,6 +100,7 @@ class NestedCVRunResult:
     parameters: dict[str, Any]
     folds: list[NestedCVFoldResult]
     versions: dict[str, str]
+    source_id: str | None = None
     evaluation_unit: str = "participant"
     threshold: float = 0.5
     schema_version: int = 1
@@ -114,7 +116,12 @@ class NestedCVRunResult:
             {"fold": fold.outer_fold, "test": sorted(fold.test_subjects)}
             for fold in sorted(self.folds, key=lambda value: value.outer_fold)
         ]
-        protocol = [self.dataset_id, folds, self.evaluation_unit, self.threshold]
+        protocol = [
+            self.source_id or self.dataset_id,
+            folds,
+            self.evaluation_unit,
+            self.threshold,
+        ]
         return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
 
     @property
