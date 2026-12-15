@@ -125,28 +125,28 @@ def extract_basic_features(
     acceleration_window = acceleration[after_probe]
 
     return {
-        # From Article, Pg 5, Table
-        # Features 1Ã¢â‚¬â€œ4: time-window statistics
-        # 1. Local maxima during P500-700
-        # 2. Local maxima during P1-500
-        # 3. Local minima during P6500-8000
-        # 4. Mean pupil size during P5500-700
+        # Custom features from Das and Khanna (2021), Table 1.
+        # Features 1-4: time-window statistics
+        # 1. Maximum pupil size from 5000 to 7000 ms
+        # 2. Maximum pupil size before 5000 ms
+        # 3. Minimum pupil size from 6500 to 8000 ms
+        # 4. Mean pupil size from 5500 to 7000 ms
         "max_5000_7000": float(safe_max(trial[after_probe])),
         "max_0_5000": float(safe_max(trial[before_probe])),
         "min_6500_8000": float(safe_min(trial[late_trial])),
         "mean_5500_7000": float(safe_mean(trial[dilation_window])),
-        # Features 5Ã¢â‚¬â€œ9: overall statistical properties
+        # Features 5-9: overall statistical properties
         # 5. Pupil size SD
         # 6. Pupil size kurtosis
         # 7. Pupil size skew
         # 8. Median pupil size
-        # 9. Median pupil size
+        # 9. Mean pupil size
         "std": float(np.nanstd(trial)),
         "kurtosis": float(kurtosis(trial, nan_policy="omit")),
         "skewness": float(skew(trial, nan_policy="omit")),
         "median": float(np.nanmedian(trial)),
         "mean": float(safe_mean(trial)),
-        # Features 10Ã¢â‚¬â€œ13: pupil dilation velocity
+        # Features 10-13: pupil dilation velocity
         # 10. Mean pupil size dilation velocity before PS
         # 11. Mean pupil size dilation velocity after PS
         # 12. Max pupil size dilation velocity (MaxPSDV) before PS
@@ -155,19 +155,19 @@ def extract_basic_features(
         "mean_velocity_after": float(safe_mean(velocity_after)),
         "max_velocity_before": float(safe_max(velocity_before)),
         "max_velocity_after": float(safe_max(velocity_after)),
-        # Features 14Ã¢â‚¬â€œ16: accumulated pupil dilation velocity
+        # Features 14-16: accumulated pupil dilation velocity
         # 14. Max accumulated pupil size dilation velocity (MaxAPSDV) before PS
         # 15. MaxAPSDV after PS
-        # 16. MaxAPSDV after PS Ã¢Ë†â€™ MaxAPSDV before PS
+        # 16. MaxAPSDV after PS - MaxAPSDV before PS
         "max_accumulated_velocity_before": max_accumulated_before,
         "max_accumulated_velocity_after": max_accumulated_after,
         "max_accumulated_velocity_difference": (
             max_accumulated_after - max_accumulated_before
         ),
-        # Features 17Ã¢â‚¬â€œ19: velocity contrasts
-        # 17. MaxPSDV after PS Ã¢Ë†â€™ MaxAPSDV before PS
-        # 18. Mean pupil size dilation PS Ã¢Ë†â€™ MaxAPSDV before PS
-        # 19. MaxPSDV after PS Ã¢Ë†â€™ MaxASPDV before PS
+        # Features 17-19: velocity contrasts
+        # 17. MaxPSDV after PS - MaxAPSDV before PS
+        # 18. Mean velocity after PS - MaxAPSDV before PS
+        # 19. MaxPSDV after PS - MaxPSDV before PS
         "max_velocity_accumulated_difference": (
             float(safe_max(velocity_after)) - max_accumulated_before
         ),
@@ -177,10 +177,10 @@ def extract_basic_features(
         "max_velocity_difference": (
             float(safe_max(velocity_after)) - float(safe_max(velocity_before))
         ),
-        # Features 20Ã¢â‚¬â€œ22: pupil dilation acceleration
-        # 20. Max pupil size acceleration during P5000Ã¢Ë†â€™7000
-        # 21. Min pupil size acceleration during P5000Ã¢Ë†â€™7000
-        # 22. Mean pupil size acceleration during P5000Ã¢Ë†â€™7000
+        # Features 20-22: pupil dilation acceleration
+        # 20. Maximum pupil size acceleration from 5000 to 7000 ms
+        # 21. Minimum pupil size acceleration from 5000 to 7000 ms
+        # 22. Mean pupil size acceleration from 5000 to 7000 ms
         "max_acceleration_5000_7000": float(safe_max(acceleration_window)),
         "min_acceleration_5000_7000": float(safe_min(acceleration_window)),
         "mean_acceleration_5000_7000": float(safe_mean(acceleration_window)),
