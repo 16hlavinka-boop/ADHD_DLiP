@@ -16,6 +16,7 @@ from adhd_dlip.services.experiments import (
     load_nested_cv_runs,
     load_runs,
     load_tunings,
+    package_versions,
     run_cnn_experiment,
     run_cnn_tuning,
     run_lstm_experiment,
@@ -25,6 +26,12 @@ from adhd_dlip.services.experiments import (
     save_nested_cv_run,
     save_run,
     save_tuning,
+)
+from adhd_dlip.services.models.baseline_models import (
+    BASELINE_CLASSIFIERS,
+    BaselineResult,
+    run_baseline_models,
+    run_nested_baseline_models,
 )
 from adhd_dlip.services.models.config import CNNConfig, LSTMConfig, TrialPooling
 from adhd_dlip.services.models.data import validate_cleaned_data
@@ -122,22 +129,29 @@ def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
             else (f"{average:.1%} ± {spread:.1%}")
         )
         column.metric(name, value)
-    st.dataframe(
-        pd.DataFrame(
-            [
-                {
-                    "Outer fold": fold.outer_fold,
-                    "Test participants": len(fold.test_subjects),
-                    "Selected epochs": fold.selected_epochs,
-                    "Inner best epochs": fold.inner_best_epochs,
-                    "Inner validation loss": fold.study["best_validation_loss"],
-                    **fold.metrics,
-                }
-                for fold in run.folds
-            ]
-        ),
-        hide_index=True,
-    )
+    if run.parameters.get("model_family") == "baseline":
+        rows = [
+            {
+                "Outer fold": fold.outer_fold,
+                "Test participants": len(fold.test_subjects),
+                "Best inner ROC-AUC": fold.study["best_validation_score"],
+                **fold.metrics,
+            }
+            for fold in run.folds
+        ]
+    else:
+        rows = [
+            {
+                "Outer fold": fold.outer_fold,
+                "Test participants": len(fold.test_subjects),
+                "Selected epochs": fold.selected_epochs,
+                "Inner best epochs": fold.inner_best_epochs,
+                "Inner validation loss": fold.study["best_validation_loss"],
+                **fold.metrics,
+            }
+            for fold in run.folds
+        ]
+    st.dataframe(pd.DataFrame(rows), hide_index=True)
     st.caption(
         "Mean ± sample standard deviation across outer folds. "
         "Metrics are participant-level; each participant is held out once."
@@ -482,24 +496,40 @@ def _parameter_tuning(
     return selected_result
 
 
-def _show_latest_nested_cv_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
+def _show_latest_nested_cv_run(
+    output_dir: Path,
+    fingerprint: str,
+    *,
+    key: str,
+    models: tuple[str, ...] | None = None,
+) -> None:
     runs, errors = load_nested_cv_runs(output_dir)
     for error in errors:
         st.warning(f"Skipped unreadable nested-CV run: {error}")
-    model = "1D CNN" if key == "cnn" else "LSTM"
-    matching = [
-        run for run in runs if run.model == model and run.dataset_id == fingerprint
-    ]
-    latest = next(
-        (
-            run
-            for run in matching
-            if run.run_id == st.session_state.get(f"latest_{key}_nested_run")
-        ),
-        matching[0] if matching else None,
-    )
-    if latest is not None:
-        _show_nested_cv_result(latest, key=f"{key}-nested-latest")
+    if models is None:
+        models = ("1D CNN",) if key == "cnn" else ("LSTM",)
+    baseline_keys = {
+        name: classifier for classifier, name in BASELINE_CLASSIFIERS.items()
+    }
+    for model in models:
+        matching = [
+            run for run in runs if run.model == model and run.dataset_id == fingerprint
+        ]
+        session_key = (
+            f"latest_baseline_{baseline_keys[model]}_nested_run"
+            if key == "baseline"
+            else f"latest_{key}_nested_run"
+        )
+        latest = next(
+            (
+                run
+                for run in matching
+                if run.run_id == st.session_state.get(session_key)
+            ),
+            matching[0] if matching else None,
+        )
+        if latest is not None:
+            _show_nested_cv_result(latest, key=f"{key}-nested-{model}")
 
 
 def _cnn_experiment(input_dir: Path) -> None:
@@ -747,6 +777,215 @@ def _lstm_experiment(input_dir: Path) -> None:
     _show_latest_run(output_dir, fingerprint, key="lstm")
 
 
+def _baseline_dataset() -> tuple[Path, str]:
+    st.subheader("Prepared dataset")
+    input_dir = Path(
+        st.text_input(
+            "Dataset for hand-engineered features",
+            "data/prepared",
+            key="baseline_dataset",
+        )
+    ).expanduser()
+    if not all((input_dir / name).is_file() for name in ("X.npy", "trials.parquet")):
+        st.info("Select a prepared dataset containing X.npy and trials.parquet.")
+        return input_dir, ""
+    try:
+        fingerprint = dataset_fingerprint(input_dir)
+        st.caption(
+            "Trials are converted to hand-engineered features, then averaged "
+            "per participant for classification."
+        )
+        return input_dir, fingerprint
+    except OSError as error:
+        st.error(f"Cannot read this dataset: {error}")
+        return input_dir, ""
+
+
+def _baseline_run_record(
+    result: BaselineResult,
+    *,
+    classifier: str,
+    input_dir: Path,
+    fingerprint: str,
+    random_state: int,
+) -> RunResult:
+    return RunResult(
+        model=result.model,
+        dataset_id=fingerprint,
+        dataset_path=str(input_dir.resolve()),
+        parameters={
+            "classifier": classifier,
+            "random_state": random_state,
+            "feature_aggregation": "mean_of_trial_features",
+        },
+        split=result.split,
+        metrics=result.metrics,
+        confusion=result.confusion,
+        history={},
+        y_true=result.y_true,
+        y_prob=result.y_prob,
+        versions=package_versions(),
+        evaluation_unit="participant",
+        aggregation_method="mean_pooling",
+        evaluation_ids=result.evaluation_ids,
+    )
+
+
+def _show_latest_baseline_runs(
+    output_dir: Path,
+    fingerprint: str,
+    classifiers: tuple[str, ...],
+) -> None:
+    runs, errors = load_runs(output_dir)
+    for error in errors:
+        st.warning(f"Skipped unreadable run: {error}")
+    for classifier in classifiers:
+        model = BASELINE_CLASSIFIERS[classifier]
+        latest_id = st.session_state.get(f"latest_baseline_{classifier}_run")
+        latest = next(
+            (
+                run
+                for run in runs
+                if run.model == model
+                and run.dataset_id == fingerprint
+                and run.run_id == latest_id
+            ),
+            None,
+        )
+        if latest is not None:
+            _show_result(latest, key=f"baseline-{classifier}")
+
+
+def _baseline_experiment() -> None:
+    """Render single-split and nested-CV controls for hand-engineered baselines."""
+    input_dir, fingerprint = _baseline_dataset()
+    selected = tuple(
+        st.multiselect(
+            "Classifiers",
+            options=list(BASELINE_CLASSIFIERS),
+            default=list(BASELINE_CLASSIFIERS),
+            format_func=lambda classifier: BASELINE_CLASSIFIERS[classifier],
+            key="baseline_classifiers",
+        )
+    )
+    validation = st.radio(
+        "Validation",
+        ["Single split", "Nested CV"],
+        horizontal=True,
+        key="baseline_validation",
+    )
+    if not selected:
+        st.warning("Select at least one classifier.")
+        return
+    if validation == "Nested CV":
+        _nested_baseline_experiment(input_dir, fingerprint, selected)
+        return
+
+    st.caption(
+        "The 60/20/20 participant split is stratified by diagnosis. "
+        "Train and validation participants are combined for fitting."
+    )
+    output_dir = _run_storage(key="baseline")
+    with st.form("baseline_training"):
+        random_state = st.number_input(
+            "Split seed",
+            min_value=0,
+            max_value=2**32 - 1,
+            value=42,
+            key="baseline_seed",
+        )
+        submitted = st.form_submit_button(
+            "Fit selected classifiers",
+            disabled=not fingerprint,
+            key="run_baseline",
+        )
+    if submitted:
+        try:
+            with st.spinner("Extracting features and fitting selected classifiers…"):
+                results = run_baseline_models(
+                    input_dir,
+                    classifiers=selected,
+                    random_state=int(random_state),
+                )
+                if dataset_fingerprint(input_dir) != fingerprint:
+                    raise ValueError(
+                        "Dataset files changed during training; run again."
+                    )
+                for classifier, result in results.items():
+                    run = _baseline_run_record(
+                        result,
+                        classifier=classifier,
+                        input_dir=input_dir,
+                        fingerprint=fingerprint,
+                        random_state=int(random_state),
+                    )
+                    save_run(run, output_dir)
+                    st.session_state[f"latest_baseline_{classifier}_run"] = run.run_id
+            st.success("Baseline experiment completed and saved.")
+        except (OSError, ValueError, KeyError) as error:
+            st.error(f"Baseline experiment failed: {error}")
+
+    _show_latest_baseline_runs(output_dir, fingerprint, selected)
+
+
+def _nested_baseline_experiment(
+    input_dir: Path,
+    fingerprint: str,
+    classifiers: tuple[str, ...],
+) -> None:
+    st.subheader("Nested cross-validation")
+    st.caption(
+        "Inner folds select classifier hyperparameters by ROC-AUC; outer "
+        "participant folds estimate performance."
+    )
+    output_dir = _run_storage(key="baseline_nested")
+    with st.form("baseline_nested_training"):
+        fold_controls = st.columns(2)
+        outer_folds = fold_controls[0].number_input(
+            "Outer folds", min_value=2, value=5, key="baseline_nested_outer"
+        )
+        inner_folds = fold_controls[1].number_input(
+            "Inner folds", min_value=2, value=3, key="baseline_nested_inner"
+        )
+        random_state = st.number_input(
+            "Split seed",
+            min_value=0,
+            max_value=2**32 - 1,
+            value=42,
+            key="baseline_nested_seed",
+        )
+        submitted = st.form_submit_button(
+            "Run nested-CV experiment",
+            disabled=not fingerprint,
+            key="run_baseline_nested",
+        )
+    if submitted:
+        try:
+            with st.spinner("Tuning inner folds and evaluating outer folds…"):
+                results = run_nested_baseline_models(
+                    input_dir,
+                    classifiers=classifiers,
+                    outer_folds=int(outer_folds),
+                    inner_folds=int(inner_folds),
+                    random_state=int(random_state),
+                )
+                for classifier, run in results.items():
+                    save_nested_cv_run(run, output_dir)
+                    st.session_state[f"latest_baseline_{classifier}_nested_run"] = (
+                        run.run_id
+                    )
+            st.success("Nested-CV experiment completed and saved.")
+        except (OSError, ValueError, KeyError) as error:
+            st.error(f"Nested-CV experiment failed: {error}")
+
+    _show_latest_nested_cv_run(
+        output_dir,
+        fingerprint,
+        key="baseline",
+        models=tuple(BASELINE_CLASSIFIERS[key] for key in classifiers),
+    )
+
+
 def _compare() -> None:
     output_dir = Path(
         st.text_input("Run records directory", "results", key="compare_output")
@@ -755,7 +994,7 @@ def _compare() -> None:
     for error in errors:
         st.warning(f"Skipped unreadable run: {error}")
     if not runs:
-        st.info("Save CNN and LSTM experiments to compare them here.")
+        st.info("Save model experiments to compare them here.")
         return
     groups = {run.comparison_key: run for run in runs}
     group = st.selectbox(
@@ -814,12 +1053,16 @@ def main() -> None:
     st.set_page_config(page_title="ADHD_DLiP · Model lab", layout="wide")
     st.title("Model lab")
     st.caption("ADHD_DLiP · Pupil-response classification experiments")
-    data, cnn, lstm, compare = st.tabs(["Data", "Exp: CNN", "Exp: LSTM", "Compare"])
+    data, cnn, lstm, baseline, compare = st.tabs(
+        ["Data", "Exp: CNN", "Exp: LSTM", "Exp: Baseline", "Compare"]
+    )
     with data:
         input_dir = _data()
     with cnn:
         _cnn_experiment(input_dir)
     with lstm:
         _lstm_experiment(input_dir)
+    with baseline:
+        _baseline_experiment()
     with compare:
         _compare()

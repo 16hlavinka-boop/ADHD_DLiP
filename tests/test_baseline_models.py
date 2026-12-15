@@ -1,11 +1,15 @@
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 
+from adhd_dlip.services.experiments import load_nested_cv_runs, save_nested_cv_run
 from adhd_dlip.services.models import baseline_models
 from adhd_dlip.services.models.baseline_models import (
     run_logistic_regression,
     run_naive_bayes,
+    run_nested_baseline_models,
     run_support_vector_machine,
 )
 
@@ -65,3 +69,42 @@ def test_run_baseline_models_extracts_features_once_and_runs_all_classifiers(
         "support_vector_machine",
     }
     assert len({tuple(result.evaluation_ids) for result in results.values()}) == 1
+
+
+def test_nested_baseline_search_round_trips_with_inner_and_outer_folds(
+    tmp_path, monkeypatch
+):
+    np.save(tmp_path / "X.npy", np.ones((2, 4), dtype=np.float32))
+    pq.write_table(pa.table({"signal_row": [0, 1]}), tmp_path / "trials.parquet")
+    monkeypatch.setattr(
+        baseline_models, "extract_feature_dataset", lambda _: _feature_data()
+    )
+
+    results = run_nested_baseline_models(
+        tmp_path,
+        classifiers=(
+            "naive_bayes",
+            "logistic_regression",
+            "support_vector_machine",
+        ),
+        outer_folds=3,
+        inner_folds=2,
+        random_state=4,
+    )
+
+    assert set(results) == {
+        "naive_bayes",
+        "logistic_regression",
+        "support_vector_machine",
+    }
+    output_dir = tmp_path / "results"
+    for result in results.values():
+        assert len(result.folds) == 3
+        assert all(fold.study["method"] == "grid_search" for fold in result.folds)
+        assert all(fold.selected_epochs == 0 for fold in result.folds)
+        save_nested_cv_run(result, output_dir)
+    loaded, errors = load_nested_cv_runs(output_dir)
+
+    assert not errors
+    assert len(loaded) == 3
+    assert all(run.parameters["model_family"] == "baseline" for run in loaded)
