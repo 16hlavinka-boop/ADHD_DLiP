@@ -1,5 +1,6 @@
 """Prepare data for hand-engineered feature extraction."""
 
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -41,6 +42,8 @@ def prepare_feature_data(
 
 def extract_feature_dataset(
     input_dir: Path = Path("data/prepared"),
+    *,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> pd.DataFrame:
     """Extract hand-engineered features for all retained trials."""
 
@@ -88,6 +91,11 @@ def extract_feature_dataset(
         features["signal_row"] = int(metadata["signal_row"])
 
         feature_records.append(features)
+        completed = i + 1
+        if progress_callback is not None and (
+            completed % 25 == 0 or completed == len(X_clean)
+        ):
+            progress_callback(completed, len(X_clean))
 
     return pd.DataFrame(feature_records)
 
@@ -95,13 +103,18 @@ def extract_feature_dataset(
 def prepare_feature_dataset(
     input_dir: Path = Path("data/prepared"),
     output_dir: Path = DEFAULT_FEATURE_DATASET_DIR,
+    *,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> Path:
     """Extract and save hand-engineered features separately from pupil signals."""
     if input_dir.resolve() == output_dir.resolve():
         raise ValueError("Feature output must be separate from the pupil-signal data.")
 
-    feature_data = extract_feature_dataset(input_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    feature_data = extract_feature_dataset(
+        input_dir,
+        progress_callback=progress_callback,
+    )
     output_path = output_dir / FEATURE_DATA_FILENAME
     feature_data.to_parquet(output_path, index=False)
     return output_path

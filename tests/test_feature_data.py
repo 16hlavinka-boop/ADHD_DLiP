@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 
 import pandas as pd  # type: ignore[import-untyped]
@@ -25,17 +26,29 @@ def test_prepare_feature_dataset_saves_and_loads_separate_parquet(
         }
     )
     extracted_from: list[Path] = []
+    progress: list[tuple[int, int]] = []
 
-    def extract(input_dir: Path) -> pd.DataFrame:
+    def extract(
+        input_dir: Path,
+        *,
+        progress_callback: Callable[[int, int], None] | None = None,
+    ) -> pd.DataFrame:
         extracted_from.append(input_dir)
+        if progress_callback is not None:
+            progress_callback(1, 1)
         return expected
 
     monkeypatch.setattr(feature_data, "extract_feature_dataset", extract)
 
-    output_path = prepare_feature_dataset(signal_dir, output_dir)
+    output_path = prepare_feature_dataset(
+        signal_dir,
+        output_dir,
+        progress_callback=lambda completed, total: progress.append((completed, total)),
+    )
 
     assert output_path == output_dir / FEATURE_DATA_FILENAME
     assert extracted_from == [signal_dir]
+    assert progress == [(1, 1)]
     pd.testing.assert_frame_equal(load_feature_dataset(output_dir), expected)
     assert not (signal_dir / FEATURE_DATA_FILENAME).exists()
 
