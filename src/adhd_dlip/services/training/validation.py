@@ -7,7 +7,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from numpy.typing import NDArray
-from sklearn.model_selection import StratifiedKFold
 
 from adhd_dlip.models.config import CNNConfig, LSTMConfig
 from adhd_dlip.services.data.inputs import (
@@ -22,45 +21,10 @@ from adhd_dlip.services.experiments.records import (
     NestedCVRunResult,
     evaluate_predictions,
 )
+from adhd_dlip.services.training.split import split_subjects_cv
 
 if TYPE_CHECKING:
     import keras
-
-
-def split_subjects_cv(
-    y: NDArray[np.int64],
-    groups: NDArray[np.int64],
-    n_splits: int,
-    random_state: int = 42,
-) -> list[tuple[NDArray[np.int64], NDArray[np.int64]]]:
-    """Split participant IDs into stratified folds without separating their trials."""
-    if n_splits < 2:
-        raise ValueError("Cross-validation requires at least two folds.")
-    if y.ndim != 1 or groups.ndim != 1 or y.shape != groups.shape or not len(y):
-        raise ValueError("Labels and participant IDs must be non-empty 1D arrays.")
-
-    subjects, first_indices = np.unique(groups, return_index=True)
-    subject_labels = y[first_indices]
-    if not np.array_equal(np.unique(subject_labels), [0, 1]):
-        raise ValueError("Training requires both control and ADHD participants.")
-    for subject in subjects:
-        if np.unique(y[groups == subject]).size != 1:
-            raise ValueError(f"Subject {subject} has conflicting ADHD labels.")
-
-    counts = np.bincount(subject_labels, minlength=2)
-    if np.any(counts < n_splits):
-        raise ValueError(
-            "Each diagnosis class must have at least as many participants "
-            "as the number of folds."
-        )
-
-    splitter = StratifiedKFold(
-        n_splits=n_splits, shuffle=True, random_state=random_state
-    )
-    return [
-        (subjects[train_indices], subjects[test_indices])
-        for train_indices, test_indices in splitter.split(subjects, subject_labels)
-    ]
 
 
 def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](

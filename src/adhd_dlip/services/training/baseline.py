@@ -27,8 +27,7 @@ from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     load_feature_dataset,
 )
-from adhd_dlip.services.training.split import split_subjects
-from adhd_dlip.services.training.validation import split_subjects_cv
+from adhd_dlip.services.training.split import split_subjects, split_subjects_cv
 
 
 @dataclass

@@ -1,6 +1,8 @@
+"""Participant partitions shared by sequence models and classical baselines."""
+
 import numpy as np
 from numpy.typing import NDArray
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import StratifiedKFold, train_test_split
 
 
 def split_subjects(
@@ -24,32 +26,37 @@ def split_subjects(
     return train_ids, val_ids, test_ids
 
 
-def split_data(
-    X: NDArray[np.float32],
+def split_subjects_cv(
     y: NDArray[np.int64],
     groups: NDArray[np.int64],
+    n_splits: int,
     random_state: int = 42,
-) -> tuple[
-    NDArray[np.float32],
-    NDArray[np.int64],
-    NDArray[np.float32],
-    NDArray[np.int64],
-    NDArray[np.float32],
-    NDArray[np.int64],
-]:
-    """Return training, validation, and test inputs/labels split by participant."""
-    train_ids, val_ids, test_ids = split_subjects(y, groups, random_state)
+) -> list[tuple[NDArray[np.int64], NDArray[np.int64]]]:
+    """Split participant IDs into stratified folds without separating their trials."""
+    if n_splits < 2:
+        raise ValueError("Cross-validation requires at least two folds.")
+    if y.ndim != 1 or groups.ndim != 1 or y.shape != groups.shape or not len(y):
+        raise ValueError("Labels and participant IDs must be non-empty 1D arrays.")
 
-    # Select trials belonging to each participant group
-    train_mask = np.isin(groups, train_ids)
-    val_mask = np.isin(groups, val_ids)
-    test_mask = np.isin(groups, test_ids)
+    subjects, first_indices = np.unique(groups, return_index=True)
+    subject_labels = y[first_indices]
+    if not np.array_equal(np.unique(subject_labels), [0, 1]):
+        raise ValueError("Training requires both control and ADHD participants.")
+    for subject in subjects:
+        if np.unique(y[groups == subject]).size != 1:
+            raise ValueError(f"Subject {subject} has conflicting ADHD labels.")
 
-    return (
-        X[train_mask],
-        y[train_mask],
-        X[val_mask],
-        y[val_mask],
-        X[test_mask],
-        y[test_mask],
+    counts = np.bincount(subject_labels, minlength=2)
+    if np.any(counts < n_splits):
+        raise ValueError(
+            "Each diagnosis class must have at least as many participants "
+            "as the number of folds."
+        )
+
+    splitter = StratifiedKFold(
+        n_splits=n_splits, shuffle=True, random_state=random_state
     )
+    return [
+        (subjects[train_indices], subjects[test_indices])
+        for train_indices, test_indices in splitter.split(subjects, subject_labels)
+    ]

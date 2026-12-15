@@ -14,9 +14,9 @@ from adhd_dlip.services.experiments.records import (
     load_runs,
     save_nested_cv_run,
 )
+from adhd_dlip.services.training.split import split_subjects_cv
 from adhd_dlip.services.training.validation import (
     run_nested_sequence_cv,
-    split_subjects_cv,
 )
 
 
