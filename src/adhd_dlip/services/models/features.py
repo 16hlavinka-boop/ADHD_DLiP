@@ -282,26 +282,16 @@ def extract_trend_features(trial: NDArray[np.float64]) -> dict[str, float]:
         ("rvalue", 5, "var"),
     )
     for attribute, chunk_len, aggregation in specifications:
-        trend_values = []
-        for start in range(0, len(values), chunk_len):
-            chunk = values[start : start + chunk_len]
-            if len(chunk) < 2:
-                continue
-            trend = linregress(np.arange(len(chunk)), chunk)
-            value = getattr(trend, attribute)
-            if value is not None and np.isfinite(value):
-                trend_values.append(float(value))
-
-        if not trend_values:
+        if chunk_len >= len(values):
             result = float("nan")
-        elif aggregation == "max":
-            result = float(np.max(trend_values))
-        elif aggregation == "min":
-            result = float(np.min(trend_values))
-        elif aggregation == "mean":
-            result = float(np.mean(trend_values))
         else:
-            result = float(np.var(trend_values))
+            aggregate = getattr(np, aggregation)
+            chunks = [
+                aggregate(values[start : start + chunk_len])
+                for start in range(0, len(values), chunk_len)
+            ]
+            trend = linregress(np.arange(len(chunks)), chunks)
+            result = float(getattr(trend, attribute))
         features[f"agg_linear_trend_{attribute}_{chunk_len}_{aggregation}"] = result
 
     trend = linregress(np.arange(len(values)), values) if len(values) > 1 else None
