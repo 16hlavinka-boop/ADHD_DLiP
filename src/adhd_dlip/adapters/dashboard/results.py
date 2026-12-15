@@ -164,14 +164,11 @@ def _show_latest_run(output_dir: Path, fingerprint: str, *, key: str) -> None:
     runs, errors = load_runs(output_dir)
     for error in errors:
         st.warning(f"Skipped unreadable run: {error}")
-    latest = next(
-        (
-            run
-            for run in runs
-            if run.run_id == st.session_state.get(f"latest_{key}_run")
-            and run.dataset_id == fingerprint
-        ),
-        None,
+    latest = _latest_matching_run(
+        runs,
+        fingerprint,
+        model="1D CNN" if key == "cnn" else "LSTM",
+        session_key=f"latest_{key}_run",
     )
     if latest is not None:
         _show_result(latest, key=f"{key}-latest")
@@ -193,21 +190,13 @@ def _show_latest_nested_cv_run(
         name: classifier for classifier, name in BASELINE_CLASSIFIERS.items()
     }
     for model in models:
-        matching = [
-            run for run in runs if run.model == model and run.dataset_id == fingerprint
-        ]
         session_key = (
             f"latest_baseline_{baseline_keys[model]}_nested_run"
             if key == "baseline"
             else f"latest_{key}_nested_run"
         )
-        latest = next(
-            (
-                run
-                for run in matching
-                if run.run_id == st.session_state.get(session_key)
-            ),
-            matching[0] if matching else None,
+        latest = _latest_matching_run(
+            runs, fingerprint, model=model, session_key=session_key
         )
         if latest is not None:
             _show_nested_cv_result(latest, key=f"{key}-nested-{model}")
@@ -223,13 +212,29 @@ def _show_latest_baseline_runs(
         st.warning(f"Skipped unreadable run: {error}")
     for classifier in classifiers:
         model = BASELINE_CLASSIFIERS[classifier]
-        matching = [
-            run for run in runs if run.model == model and run.dataset_id == fingerprint
-        ]
-        latest_id = st.session_state.get(f"latest_baseline_{classifier}_run")
-        latest = next(
-            (run for run in matching if run.run_id == latest_id),
-            matching[0] if matching else None,
+        latest = _latest_matching_run(
+            runs,
+            fingerprint,
+            model=model,
+            session_key=f"latest_baseline_{classifier}_run",
         )
         if latest is not None:
             _show_result(latest, key=f"baseline-{classifier}")
+
+
+def _latest_matching_run[Run: RunResult | NestedCVRunResult](
+    runs: list[Run],
+    fingerprint: str,
+    *,
+    model: str,
+    session_key: str,
+) -> Run | None:
+    """Restore the session selection or the newest run for this model and data."""
+    matching = [
+        run for run in runs if run.model == model and run.dataset_id == fingerprint
+    ]
+    selected_id = st.session_state.get(session_key)
+    return next(
+        (run for run in matching if run.run_id == selected_id),
+        matching[0] if matching else None,
+    )
