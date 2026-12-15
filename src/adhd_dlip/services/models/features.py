@@ -114,10 +114,11 @@ def extract_peak_features(trial: NDArray[np.float64]) -> dict[str, float]:
     max_indices = np.flatnonzero(values == np.max(values[valid]))
     features["first_location_of_maximum"] = float(max_indices[0] / len(values))
     features["last_location_of_maximum"] = float((max_indices[-1] + 1) / len(values))
-    cumulative = np.cumsum(values)
-    total = float(cumulative[-1])
+    mass = np.abs(values)
+    total = float(np.sum(mass))
+    cumulative = np.cumsum(mass)
     features["index_mass_quantile_0.4"] = (
-        float(np.searchsorted(cumulative, 0.4 * total) / len(values))
+        float((np.searchsorted(cumulative / total, 0.4) + 1) / len(values))
         if valid.all() and total > 0
         else float("nan")
     )
