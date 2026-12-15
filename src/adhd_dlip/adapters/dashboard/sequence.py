@@ -6,7 +6,6 @@ from typing import Any
 import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
 
-from adhd_dlip.adapters.dashboard.data import _inspect
 from adhd_dlip.adapters.dashboard.results import (
     _record_json,
     _run_storage,
@@ -44,11 +43,10 @@ def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
         try:
             fingerprint = dataset_fingerprint(input_dir)
             validate_cleaned_data(input_dir)
-            _inspect(str(input_dir.resolve()), fingerprint)
             st.caption("Inputs are averaged, standardized per trial, then zero-filled.")
             return input_dir, fingerprint
         except (OSError, ValueError, KeyError) as error:
-            st.error(f"Cannot inspect this dataset: {error}")
+            st.error(f"Cannot use this dataset: {error}")
     return input_dir, ""
 
 
