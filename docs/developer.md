@@ -23,15 +23,17 @@ services and handles controls and presentation.
 | `adhd_dlip.services.data` | Downloading, conversion, aligned loading, inspection, cleaning, and source identity. |
 | `adhd_dlip.features` | Feature formulas for individual pupil traces. |
 | `adhd_dlip.services.features` | Feature-dataset preparation and storage. |
-| `adhd_dlip.models` | CNN/LSTM definitions, participant pooling, and configurations. |
+| `adhd_dlip.models` | Neural and classical model definitions, participant pooling, and configurations. |
 | `adhd_dlip.services.training` | Shared fitting, participant splits, nested validation, and Optuna objectives. |
 | `adhd_dlip.services.experiments` | Experiment entry points, validated records, persistence, tuning reuse, and comparisons. |
 | `adhd_dlip.adapters.dashboard` | Data preparation and experiment controls, results, and comparison views. |
 
-Library modules do not import the dashboard. Data and feature preparation can be
-used without Streamlit or importing neural models. CNN and LSTM share sequence
-training and validation; baseline estimators use sklearn pipelines. Preprocessing
-is fitted within training folds, including SVM calibration folds.
+Domain modules do not import services or adapters. Services do not import
+adapters; adapters do not fit models or construct experiment metadata. Data and
+feature preparation can be used without Streamlit or importing neural models.
+CNN and LSTM share sequence training and validation; baseline estimators use
+sklearn pipelines. Baseline imputation and scaling are fitted within training
+folds, including SVM calibration folds.
 
 Evaluated records in `results/` and reusable tuning artifacts in `tuning/` are
 separate. Saved tuning requires matching data, participant splits, fixed settings,

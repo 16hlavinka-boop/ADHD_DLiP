@@ -44,6 +44,8 @@ run = run_nested_experiment(
 save_nested_cv_run(run, Path("results"))
 ```
 
+Use `LSTMConfig` with the same experiment functions to run the LSTM.
+
 Nested CV selects parameters on inner participant folds and evaluates on outer
 folds. The trial budget applies per outer fold. Pooling and missingness settings
 stay fixed. Results include selected parameters, studies, predictions, and fold
@@ -61,3 +63,27 @@ out-of-fold ROC curves. Single-split and nested results are grouped separately.
 
 See the [Python API reference](api.md) for configurations and functions, and the
 [data guide](data.md) for preprocessing details.
+
+## Report tables and figures
+
+```python
+from adhd_dlip.services.experiments import (
+    compare_runs,
+    run_nested_baseline_experiment,
+)
+
+baselines = run_nested_baseline_experiment(
+    features.parent,
+    classifiers=("logistic_regression",),
+    outer_folds=5,
+    inner_folds=3,
+)
+table, roc = compare_runs([run, baselines["logistic_regression"]])
+table.to_csv("comparison.csv", index=False)
+roc.write_html("roc.html", include_plotlyjs=True)
+```
+
+Comparisons require the same source, participant partitions, labels, and scoring
+rules. Outputs remain regular DataFrames, Plotly figures, and validated records;
+report code does not need to import the dashboard. For fitted estimators or
+neural models, use the lower-level functions in `services.training`.
