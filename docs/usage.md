@@ -43,8 +43,14 @@ uv run adhd-dlip compare <cnn-run-id> <lstm-run-id> \
 infers the model and settings from `--tuning` when supplied, and saves evaluated
 runs to `results/`. Saved parameters receive the same compatibility checks as
 the dashboard; explicit overrides must remain compatible. `compare` lists runs
-when no IDs are supplied and compares only matching datasets and participant
-splits. ROC exports are self-contained HTML. Use `--help` for paths and budgets.
+when no IDs are supplied. Baseline, CNN, and LSTM runs can be compared when they
+share a source dataset, participant partitions, and validation protocol. Prepare
+cleaned signals and baseline features from the same prepared data to retain that
+source identity; each run also records its own input-artifact fingerprint.
+Nested-CV comparisons report fold means and sample standard deviations, with
+pooled out-of-fold ROC curves. Single-split and nested-CV results are grouped
+separately. The CLI and dashboard use the same comparison rules.
+ROC exports are self-contained HTML. Use `--help` for paths and budgets.
 
 `validate` runs nested cross-validation with an independent Optuna search per
 outer fold. It saves participant-level results, selected parameters, and studies

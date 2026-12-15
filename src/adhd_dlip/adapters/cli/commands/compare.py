@@ -24,10 +24,10 @@ def command(
     """List saved runs, or compare explicit run IDs with matching data and splits."""
     import pandas as pd  # type: ignore[import-untyped]
 
-    from adhd_dlip.services.comparison import compare_runs
-    from adhd_dlip.services.experiments import load_runs
+    from adhd_dlip.services.comparison import compare_runs, load_comparison_runs
+    from adhd_dlip.services.experiments import NestedCVRunResult
 
-    runs, errors = load_runs(runs_dir)
+    runs, errors = load_comparison_runs(runs_dir)
     for error in errors:
         typer.echo(f"Skipped unreadable run: {error}", err=True)
     if not run_ids:
@@ -41,6 +41,9 @@ def command(
                 {
                     "Run": run.run_id,
                     "Model": run.model,
+                    "Validation": "Nested CV"
+                    if isinstance(run, NestedCVRunResult)
+                    else "Single split",
                     "Comparison": run.comparison_key[:8],
                     "Created": run.created_at,
                 }
@@ -48,7 +51,9 @@ def command(
             ]
         )
         typer.echo(listing.to_string(index=False))
-        typer.echo("Matching Comparison values identify the same data and splits.")
+        typer.echo(
+            "Matching Comparison values identify the same source, splits, and protocol."
+        )
         return
     by_id = {run.run_id: run for run in runs}
     missing = [run_id for run_id in run_ids if run_id not in by_id]
@@ -57,20 +62,30 @@ def command(
     table, figure = compare_runs([by_id[run_id] for run_id in run_ids])
     evaluation_run = by_id[run_ids[0]]
     display = table.copy()
-    for column in ("Accuracy", "Balanced accuracy"):
-        display[column] = display[column].map("{:.1%}".format)
+    for column in (
+        "Accuracy",
+        "Balanced accuracy",
+        "Accuracy SD",
+        "Balanced accuracy SD",
+    ):
+        if column in display:
+            display[column] = display[column].map("{:.1%}".format)
     typer.echo(
         display.to_string(
             index=False, float_format=lambda value: f"{value:.3f}", na_rep="—"
         )
     )
-    if evaluation_run.evaluation_unit == "participant":
+    if isinstance(evaluation_run, NestedCVRunResult):
         typer.echo(
-            "Single-split participant-level scores; aggregation is shown per run. "
-            "Use validation loss for tuning."
+            "Means and sample standard deviations across outer folds; "
+            "ROC curves pool out-of-fold participant predictions."
+        )
+    elif evaluation_run.evaluation_unit == "participant":
+        typer.echo(
+            "Single-split participant-level scores; aggregation is shown per run."
         )
     else:
-        typer.echo("Single-split trial-level scores; use validation loss for tuning.")
+        typer.echo("Single-split trial-level scores.")
     if (
         output is not None
         and roc_output is not None
