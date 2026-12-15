@@ -25,7 +25,7 @@ FEATURE_DATA_FILENAME = "features.parquet"
 DEFAULT_FEATURE_DATASET_DIR = Path("data/feature_engineered")
 
 
-def prepare_feature_data(
+def _prepare_feature_trials(
     X: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], NDArray[np.bool_]]:
     """Prepare pupil trials for feature extraction."""
@@ -40,7 +40,7 @@ def prepare_feature_data(
     # Interpolate short missing gaps
     X = interpolate_short_gaps(X, max_gap=500)
 
-    # Downsample from 8000 to 500 timestamps
+    # Average groups of 16 samples
     X = subsample_trials(X, factor=16)
 
     return X, keep
@@ -60,7 +60,7 @@ def extract_feature_dataset(
     trials = metadata.to_pandas()
 
     # Preprocess pupil signals
-    X_clean, keep = prepare_feature_data(X)
+    X_clean, keep = _prepare_feature_trials(X)
 
     # Retain metadata for the same trials
     trials = trials.loc[keep].reset_index(drop=True)
