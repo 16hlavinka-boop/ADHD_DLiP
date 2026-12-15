@@ -7,16 +7,15 @@ from typing import Any
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 from numpy.typing import NDArray
-from sklearn.base import BaseEstimator
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.impute import SimpleImputer
-from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
-from sklearn.naive_bayes import GaussianNB
-from sklearn.pipeline import Pipeline, make_pipeline
-from sklearn.preprocessing import StandardScaler
-from sklearn.svm import SVC
+from sklearn.pipeline import Pipeline
 
+from adhd_dlip.models.baseline import (
+    BASELINE_CLASSIFIERS,
+    baseline_search_space,
+    build_baseline,
+)
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
@@ -30,12 +29,6 @@ from adhd_dlip.services.features import (
 )
 from adhd_dlip.services.training.split import split_subjects
 from adhd_dlip.services.training.validation import split_subjects_cv
-
-BASELINE_CLASSIFIERS = {
-    "naive_bayes": "Gaussian Naive Bayes",
-    "logistic_regression": "Logistic Regression",
-    "support_vector_machine": "Support Vector Machine",
-}
 
 
 @dataclass
@@ -127,18 +120,6 @@ def _prepare_baseline_data(
     )
 
 
-def _fit_baseline(
-    feature_data: pd.DataFrame,
-    *,
-    estimator: Pipeline | CalibratedClassifierCV,
-    model_name: str,
-    random_state: int,
-) -> BaselineResult:
-    """Fit one classifier and score its held-out participants."""
-    data = _prepare_baseline_data(feature_data, random_state)
-    return _fit_prepared_baseline(data, estimator, model_name)
-
-
 def _fit_prepared_baseline(
     data: _BaselineData,
     estimator: Pipeline | CalibratedClassifierCV,
@@ -146,8 +127,7 @@ def _fit_prepared_baseline(
 ) -> BaselineResult:
     """Fit one classifier against an already prepared shared participant split."""
     estimator.fit(data.X_train, data.y_train)
-    positive_class = int(np.flatnonzero(estimator.classes_ == 1)[0])
-    y_prob = estimator.predict_proba(data.X_test)[:, positive_class]
+    y_prob = _positive_class_probabilities(estimator, data.X_test)
     metrics, confusion = evaluate_predictions(data.y_test, y_prob)
 
     return BaselineResult(
@@ -160,60 +140,6 @@ def _fit_prepared_baseline(
         y_prob=y_prob.tolist(),
         evaluation_ids=data.evaluation_ids,
         source_id=data.source_id,
-    )
-
-
-def _make_pipeline(classifier: BaseEstimator) -> Pipeline:
-    """Impute missing engineered features and scale them before classification."""
-    return make_pipeline(
-        SimpleImputer(strategy="median", keep_empty_features=True),
-        StandardScaler(),
-        classifier,
-    )
-
-
-def run_naive_bayes(
-    feature_data: pd.DataFrame,
-    *,
-    random_state: int = 42,
-) -> BaselineResult:
-    """Fit Gaussian Naive Bayes using hand-engineered features."""
-    return _fit_baseline(
-        feature_data,
-        estimator=_make_pipeline(GaussianNB()),
-        model_name="Gaussian Naive Bayes",
-        random_state=random_state,
-    )
-
-
-def run_logistic_regression(
-    feature_data: pd.DataFrame,
-    *,
-    random_state: int = 42,
-) -> BaselineResult:
-    """Fit logistic regression using hand-engineered features."""
-    return _fit_baseline(
-        feature_data,
-        estimator=_make_pipeline(
-            LogisticRegression(max_iter=1000, random_state=random_state)
-        ),
-        model_name="Logistic Regression",
-        random_state=random_state,
-    )
-
-
-def run_support_vector_machine(
-    feature_data: pd.DataFrame,
-    *,
-    random_state: int = 42,
-) -> BaselineResult:
-    """Fit an RBF support vector machine using hand-engineered features."""
-    data = _prepare_baseline_data(feature_data, random_state)
-    estimator = _make_selected_pipeline(
-        "support_vector_machine", {}, random_state, data.y_train
-    )
-    return _fit_prepared_baseline(
-        data, estimator, BASELINE_CLASSIFIERS["support_vector_machine"]
     )
 
 
@@ -230,7 +156,7 @@ def run_baseline_models(
     results: dict[str, BaselineResult] = {}
     for key in selected:
         model_name = BASELINE_CLASSIFIERS[key]
-        estimator = _make_selected_pipeline(key, {}, random_state, data.y_train)
+        estimator = build_baseline(key, {}, random_state, data.y_train)
         results[key] = _fit_prepared_baseline(
             data,
             estimator,
@@ -261,7 +187,7 @@ def run_nested_baseline_models(
 
     for classifier in selected:
         model_name = BASELINE_CLASSIFIERS[classifier]
-        candidate_parameters = _baseline_search_space(classifier)
+        candidate_parameters = baseline_search_space(classifier)
         folds = []
         for outer_index, (outer_train_ids, outer_test_ids) in enumerate(
             outer_partitions
@@ -284,7 +210,7 @@ def run_nested_baseline_models(
                 for inner_train_ids, inner_validation_ids in inner_partitions:
                     inner_train_mask = np.isin(groups_outer, inner_train_ids)
                     inner_validation_mask = np.isin(groups_outer, inner_validation_ids)
-                    estimator = _make_selected_pipeline(
+                    estimator = build_baseline(
                         classifier,
                         parameters,
                         random_state,
@@ -312,7 +238,7 @@ def run_nested_baseline_models(
 
             best_trial = max(trials, key=lambda trial: trial["validation_score"])
             selected_parameters = best_trial["parameters"]
-            outer_estimator = _make_selected_pipeline(
+            outer_estimator = build_baseline(
                 classifier, selected_parameters, random_state, y_outer
             )
             outer_estimator.fit(X_outer, y_outer)
@@ -374,51 +300,6 @@ def _validate_classifiers(classifiers: tuple[str, ...] | None) -> tuple[str, ...
     ):
         raise ValueError("Select one or more supported baseline classifiers.")
     return selected
-
-
-def _baseline_search_space(classifier: str) -> list[dict[str, Any]]:
-    if classifier == "naive_bayes":
-        return [{"var_smoothing": value} for value in (1e-11, 1e-9, 1e-7, 1e-5)]
-    if classifier == "logistic_regression":
-        return [{"C": value} for value in (0.01, 0.1, 1.0, 10.0, 100.0)]
-    return [
-        {"C": c_value, "gamma": gamma}
-        for c_value in (0.1, 1.0, 10.0)
-        for gamma in ("scale", "auto")
-    ]
-
-
-def _make_selected_pipeline(
-    classifier: str,
-    parameters: dict[str, Any],
-    random_state: int,
-    labels: NDArray[np.int64],
-) -> Pipeline | CalibratedClassifierCV:
-    if classifier == "naive_bayes":
-        model: BaseEstimator = GaussianNB(
-            var_smoothing=float(parameters.get("var_smoothing", 1e-9))
-        )
-    elif classifier == "logistic_regression":
-        model = LogisticRegression(
-            C=float(parameters.get("C", 1.0)),
-            max_iter=1000,
-            random_state=random_state,
-        )
-    elif classifier == "support_vector_machine":
-        svm = SVC(
-            C=float(parameters.get("C", 1.0)),
-            gamma=parameters.get("gamma", "scale"),
-        )
-        class_counts = np.bincount(labels, minlength=2)
-        calibration_folds = min(5, int(np.min(class_counts)))
-        if calibration_folds < 2:
-            raise ValueError(
-                "SVM calibration requires at least two training participants per class."
-            )
-        return CalibratedClassifierCV(_make_pipeline(svm), cv=calibration_folds)
-    else:
-        raise ValueError(f"Unknown baseline classifier: {classifier}")
-    return _make_pipeline(model)
 
 
 def _positive_class_probabilities(

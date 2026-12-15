@@ -11,10 +11,7 @@ from adhd_dlip.services.experiments.records import (
 )
 from adhd_dlip.services.training import baseline as baseline_models
 from adhd_dlip.services.training.baseline import (
-    run_logistic_regression,
-    run_naive_bayes,
     run_nested_baseline_models,
-    run_support_vector_machine,
 )
 
 
@@ -37,11 +34,16 @@ def _feature_data() -> pd.DataFrame:
 
 
 @pytest.mark.parametrize(
-    "run_model",
-    [run_naive_bayes, run_logistic_regression, run_support_vector_machine],
+    "classifier",
+    ["naive_bayes", "logistic_regression", "support_vector_machine"],
 )
-def test_baseline_classifier_uses_participant_split_and_imputation(run_model):
-    result = run_model(_feature_data())
+def test_baseline_classifier_uses_participant_split_and_imputation(
+    classifier, monkeypatch
+):
+    monkeypatch.setattr(
+        baseline_models, "load_feature_dataset", lambda _: _feature_data()
+    )
+    result = baseline_models.run_baseline_models(classifiers=(classifier,))[classifier]
 
     assert len(result.y_true) == len(result.evaluation_ids) == 6
     assert result.split["train"]

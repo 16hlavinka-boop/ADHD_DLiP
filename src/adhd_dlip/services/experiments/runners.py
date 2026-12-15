@@ -88,3 +88,67 @@ def tune_experiment(
             model_name="1D CNN" if isinstance(config, CNNConfig) else "LSTM",
             n_trials=n_trials,
         )
+
+
+def run_baseline_experiment(
+    input_dir: Path,
+    *,
+    classifiers: tuple[str, ...] | None = None,
+    random_state: int = 42,
+) -> dict[str, RunResult]:
+    """Fit selected classical models and return records ready to save or compare."""
+    from adhd_dlip.services.data.provenance import feature_dataset_fingerprint
+    from adhd_dlip.services.experiments.records import package_versions
+    from adhd_dlip.services.training.baseline import run_baseline_models
+
+    fingerprint = feature_dataset_fingerprint(input_dir)
+    results = run_baseline_models(
+        input_dir, classifiers=classifiers, random_state=random_state
+    )
+    if feature_dataset_fingerprint(input_dir) != fingerprint:
+        raise ValueError("Dataset files changed during training; run again.")
+    versions = package_versions()
+    return {
+        classifier: RunResult(
+            model=result.model,
+            dataset_id=fingerprint,
+            dataset_path=str(input_dir.resolve()),
+            source_id=result.source_id,
+            parameters={
+                "classifier": classifier,
+                "random_state": random_state,
+                "feature_aggregation": "mean_of_trial_features",
+            },
+            split=result.split,
+            metrics=result.metrics,
+            confusion=result.confusion,
+            history={},
+            y_true=result.y_true,
+            y_prob=result.y_prob,
+            versions=versions,
+            evaluation_unit="participant",
+            aggregation_method="mean_pooling",
+            evaluation_ids=result.evaluation_ids,
+        )
+        for classifier, result in results.items()
+    }
+
+
+def run_nested_baseline_experiment(
+    input_dir: Path,
+    *,
+    classifiers: tuple[str, ...] | None = None,
+    outer_folds: int = 5,
+    inner_folds: int = 3,
+    random_state: int = 42,
+) -> dict[str, NestedCVRunResult]:
+    """Tune and evaluate classical models on nested participant folds."""
+    from adhd_dlip.services.training.baseline import run_nested_baseline_models
+
+    return run_nested_baseline_models(
+        input_dir,
+        classifiers=classifiers,
+        outer_folds=outer_folds,
+        inner_folds=inner_folds,
+        random_state=random_state,
+    )

@@ -7,6 +7,7 @@ from typing import Any
 import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
 
+from adhd_dlip.models.baseline import BASELINE_CLASSIFIERS
 from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
 from adhd_dlip.services.data import (
     InspectionReport,
@@ -26,7 +27,9 @@ from adhd_dlip.services.experiments import (
     load_nested_cv_runs,
     load_runs,
     load_tunings,
+    run_baseline_experiment,
     run_experiment,
+    run_nested_baseline_experiment,
     run_nested_experiment,
     save_nested_cv_run,
     save_run,
@@ -34,17 +37,10 @@ from adhd_dlip.services.experiments import (
     tune_experiment,
 )
 from adhd_dlip.services.experiments.comparison import compare_runs, load_comparison_runs
-from adhd_dlip.services.experiments.records import package_versions
 from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     FEATURE_DATA_FILENAME,
     prepare_feature_dataset,
-)
-from adhd_dlip.services.training.baseline import (
-    BASELINE_CLASSIFIERS,
-    BaselineResult,
-    run_baseline_models,
-    run_nested_baseline_models,
 )
 
 
@@ -845,37 +841,6 @@ def _baseline_dataset() -> tuple[Path, str]:
         return input_dir, ""
 
 
-def _baseline_run_record(
-    result: BaselineResult,
-    *,
-    classifier: str,
-    input_dir: Path,
-    fingerprint: str,
-    random_state: int,
-) -> RunResult:
-    return RunResult(
-        model=result.model,
-        dataset_id=fingerprint,
-        dataset_path=str(input_dir.resolve()),
-        source_id=result.source_id,
-        parameters={
-            "classifier": classifier,
-            "random_state": random_state,
-            "feature_aggregation": "mean_of_trial_features",
-        },
-        split=result.split,
-        metrics=result.metrics,
-        confusion=result.confusion,
-        history={},
-        y_true=result.y_true,
-        y_prob=result.y_prob,
-        versions=package_versions(),
-        evaluation_unit="participant",
-        aggregation_method="mean_pooling",
-        evaluation_ids=result.evaluation_ids,
-    )
-
-
 def _show_latest_baseline_runs(
     output_dir: Path,
     fingerprint: str,
@@ -944,23 +909,12 @@ def _baseline_experiment() -> None:
     if submitted:
         try:
             with st.spinner("Loading saved features and fitting selected classifiers…"):
-                results = run_baseline_models(
+                results = run_baseline_experiment(
                     input_dir,
                     classifiers=selected,
                     random_state=int(random_state),
                 )
-                if feature_dataset_fingerprint(input_dir) != fingerprint:
-                    raise ValueError(
-                        "Dataset files changed during training; run again."
-                    )
-                for classifier, result in results.items():
-                    run = _baseline_run_record(
-                        result,
-                        classifier=classifier,
-                        input_dir=input_dir,
-                        fingerprint=fingerprint,
-                        random_state=int(random_state),
-                    )
+                for classifier, run in results.items():
                     save_run(run, output_dir)
                     st.session_state[f"latest_baseline_{classifier}_run"] = run.run_id
             st.success("Baseline experiment completed and saved.")
@@ -1004,7 +958,7 @@ def _nested_baseline_experiment(
     if submitted:
         try:
             with st.spinner("Tuning on saved features and evaluating outer folds…"):
-                results = run_nested_baseline_models(
+                results = run_nested_baseline_experiment(
                     input_dir,
                     classifiers=classifiers,
                     outer_folds=int(outer_folds),

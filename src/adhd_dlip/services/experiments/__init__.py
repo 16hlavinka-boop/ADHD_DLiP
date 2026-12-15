@@ -15,7 +15,9 @@ from adhd_dlip.services.experiments.records import (
     save_tuning,
 )
 from adhd_dlip.services.experiments.runners import (
+    run_baseline_experiment,
     run_experiment,
+    run_nested_baseline_experiment,
     run_nested_experiment,
     tune_experiment,
 )
@@ -32,6 +34,8 @@ __all__ = [
     "load_tuning",
     "load_tunings",
     "run_experiment",
+    "run_baseline_experiment",
+    "run_nested_baseline_experiment",
     "run_nested_experiment",
     "save_nested_cv_run",
     "save_run",
