@@ -16,6 +16,12 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ::: adhd_dlip.models
 
+## Search configuration
+
+::: adhd_dlip.services.training.config.CNNSearchSpace
+
+::: adhd_dlip.services.training.config.LSTMSearchSpace
+
 ## Experiments and records
 
 ::: adhd_dlip.services.experiments

@@ -47,6 +47,11 @@ CNN and LSTM share sequence training and validation; baseline estimators use
 sklearn pipelines. Baseline imputation and scaling are fitted within training
 folds, including SVM calibration folds.
 
+Model defaults share `models.config.SequenceConfig`; model-specific settings stay
+in `CNNConfig` and `LSTMConfig`. Search spaces and experiment budgets are declared
+in `services.training.config`. Sampling, artifact validation, and dashboard
+controls reuse these definitions. Custom search spaces are saved with studies.
+
 Evaluated records in `results/` and reusable tuning artifacts in `tuning/` are
 separate. Saved tuning requires matching data, participant splits, fixed settings,
 implementation, and runtime. `services.experiments.compatibility` owns those

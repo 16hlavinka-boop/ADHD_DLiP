@@ -36,10 +36,7 @@ from adhd_dlip.services.experiments import run_nested_experiment, save_nested_cv
 
 run = run_nested_experiment(
     cleaned,
-    config=CNNConfig(epochs=50),
-    outer_folds=5,
-    inner_folds=3,
-    n_trials=10,
+    config=CNNConfig(),
 )
 save_nested_cv_run(run, Path("results"))
 ```
@@ -63,6 +60,44 @@ out-of-fold ROC curves. Single-split and nested results are grouped separately.
 
 See the [Python API reference](api.md) for configurations and functions, and the
 [data guide](data.md) for preprocessing details.
+
+## Parameter defaults and overrides
+
+`CNNConfig` and `LSTMConfig` share input and fitting defaults, including early
+stopping `patience`. The dashboard reads these defaults too. Search ranges and
+trial/fold defaults live in `services.training.config`; model defaults and search
+bounds are separate settings.
+
+Override only the search settings needed for an experiment:
+
+```python
+from adhd_dlip.services.training.config import CNNSearchSpace
+
+space = CNNSearchSpace(
+    learning_rate=(1e-4, 1e-3),
+    n_layers=(1, 3),
+)
+run = run_nested_experiment(cleaned, config=CNNConfig(), search_space=space)
+```
+
+Use `LSTMSearchSpace` for LSTM. `tune_experiment` accepts the same `search_space`
+argument. CNN depth is also limited by input length and pooling. Search settings
+are saved in the study metadata alongside the actual candidate values.
+
+Baseline nested experiments accept a grid override per classifier:
+
+```python
+from adhd_dlip.services.experiments import run_nested_baseline_experiment
+
+baselines = run_nested_baseline_experiment(
+    features.parent,
+    classifiers=("logistic_regression",),
+    parameter_grids={"logistic_regression": {"C": (0.1, 1.0, 10.0)}},
+)
+```
+
+Unspecified classifiers use their declared default grids. Estimator defaults
+come from sklearn; the logistic regression iteration limit remains explicit.
 
 ## Report tables and figures
 
