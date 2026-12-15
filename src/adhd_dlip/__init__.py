@@ -1,9 +1,4 @@
-"""Public Python package for ADHD_DLiP.
-
-The package exports the small public API that other Python code can import.
-Implementation details live in named modules and subpackages such as
-``services``.
-"""
+"""Pupil-data preparation, feature extraction, and model experiments."""
 
 from importlib.metadata import PackageNotFoundError, version
 

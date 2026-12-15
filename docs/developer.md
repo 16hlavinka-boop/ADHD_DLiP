@@ -1,17 +1,10 @@
 # Developer guide
 
-## Setup
+## Setup and checks
 
 ```bash
 uv sync --all-extras
 uv run pre-commit install
-```
-
-Install the hooks once per clone.
-
-## Checks
-
-```bash
 uv run ruff format --check .
 uv run ruff check .
 uv run mypy src
@@ -21,52 +14,29 @@ uv run zensical build --strict
 
 ## Architecture
 
-CLI adapters call reusable services. Services must not import adapters.
-Descriptions below come from package docstrings.
+Model definitions and feature formulas are domain code. Services coordinate
+data preparation, training, and experiment records. The Streamlit adapter calls
+services and handles controls and presentation.
 
-::: adhd_dlip.adapters
-    options:
-      members: false
-      show_root_heading: true
-      heading_level: 3
-      show_source: false
+| Package | Responsibility |
+| --- | --- |
+| `adhd_dlip.services.data` | Downloading, conversion, aligned loading, inspection, cleaning, and source identity. |
+| `adhd_dlip.features` | Feature formulas for individual pupil traces. |
+| `adhd_dlip.services.features` | Feature-dataset preparation and storage. |
+| `adhd_dlip.models` | CNN/LSTM definitions, participant pooling, and configurations. |
+| `adhd_dlip.services.training` | Shared fitting, participant splits, nested validation, and Optuna objectives. |
+| `adhd_dlip.services.experiments` | Experiment entry points, validated records, persistence, tuning reuse, and comparisons. |
+| `adhd_dlip.adapters.dashboard` | Data preparation and experiment controls, results, and comparison views. |
 
-::: adhd_dlip.services
-    options:
-      members: false
-      show_root_heading: true
-      heading_level: 3
-      show_source: false
+Library modules do not import the dashboard. Data and feature preparation can be
+used without Streamlit or importing neural models. CNN and LSTM share sequence
+training and validation; baseline estimators use sklearn pipelines. Preprocessing
+is fitted within training folds, including SVM calibration folds.
 
-::: adhd_dlip.data
-    options:
-      members: false
-      show_root_heading: true
-      heading_level: 3
-      show_source: false
+Evaluated records in `results/` and reusable tuning artifacts in `tuning/` are
+separate. Saved tuning requires matching data, participant splits, fixed settings,
+implementation, and runtime. Source identity connects derived signal and feature
+datasets, while each record also fingerprints its actual input artifact.
 
-Update package docstrings to change these descriptions. CLI help and API details
-are generated in the [CLI](cli.md) and [Python API](api.md) references.
-
-The Streamlit adapter lives in `adapters/dashboard`. Each experiment has its own
-tab and controls. Services return a shared `RunResult` with dataset identity,
-participant splits, participant-level predictions and metrics for saved run
-records. The CNN and LSTM encode each trial and use attention or masked mean pooling
-over the participant's bag of trial features. Older trial-level records remain
-explicitly marked as trial-level.
-Keep model-specific training in `services/models`.
-CNN and LSTM share sequence loading and the training/evaluation protocol in
-`services/models/training.py`. Their dashboard controls remain separate.
-Optuna search in `services/models/tuning.py` accepts a validation scoring callable;
-it does not choose data splits or evaluate test data. The current caller uses a
-participant holdout; nested validation can later supply an inner-fold objective.
-`TuningResult` artifacts in `tuning/` are separate from evaluated `RunResult`
-records. Training checks compatibility before applying saved parameters and
-records only the tuning ID. Tuning never performs test-set evaluation.
-Cleaning preserves sample count and scale. The shared model input transform
-averages samples, standardizes each trial, and zero-fills gaps; both tuning and
-training use the saved subsampling factor and derived model input length.
-
-See [documentation setup](documentation.md) for previewing docs and
-[CONTRIBUTING.md](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md)
-for contribution guidelines.
+See the [Python API](api.md), [documentation setup](documentation.md), and
+[contribution policy](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md).

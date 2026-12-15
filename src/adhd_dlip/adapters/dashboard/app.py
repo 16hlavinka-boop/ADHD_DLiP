@@ -1,4 +1,4 @@
-"""A small research dashboard; training and experiment records live in services."""
+"""Research dashboard backed by the reusable ADHD_DLiP library."""
 
 from dataclasses import asdict
 from pathlib import Path
@@ -7,15 +7,16 @@ from typing import Any
 import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
 
-from adhd_dlip.data import (
+from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
+from adhd_dlip.services.data import (
     InspectionReport,
     clean_dataset,
     inspect_dataset,
     prepare_dataset,
 )
-from adhd_dlip.data.inputs import validate_cleaned_data
-from adhd_dlip.experiments.comparison import compare_runs, load_comparison_runs
-from adhd_dlip.experiments.records import (
+from adhd_dlip.services.data.inputs import validate_cleaned_data
+from adhd_dlip.services.experiments.comparison import compare_runs, load_comparison_runs
+from adhd_dlip.services.experiments.records import (
     NestedCVRunResult,
     RunResult,
     TuningResult,
@@ -35,12 +36,12 @@ from adhd_dlip.experiments.records import (
     save_run,
     save_tuning,
 )
-from adhd_dlip.features.dataset import (
+from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     FEATURE_DATA_FILENAME,
+    prepare_feature_dataset,
 )
-from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
-from adhd_dlip.training.baseline import (
+from adhd_dlip.services.training.baseline import (
     BASELINE_CLASSIFIERS,
     BaselineResult,
     run_baseline_models,
@@ -287,6 +288,46 @@ def _data() -> Path:
             st.warning("Output folder exists. Choose a new folder above.")
         elif not prepared_ready:
             st.caption("Prepare data or select an existing prepared dataset.")
+
+    with st.expander("Prepare baseline features"):
+        feature_input = Path(
+            st.text_input("Pupil dataset", str(clean_input), key="feature_input")
+        ).expanduser()
+        feature_output = Path(
+            st.text_input(
+                "Save features to",
+                str(DEFAULT_FEATURE_DATASET_DIR),
+                key="feature_output",
+            )
+        ).expanduser()
+        feature_ready = (feature_output / FEATURE_DATA_FILENAME).is_file()
+        st.caption("Extracts trial features for the baseline classifiers.")
+        if st.button(
+            "Extract features",
+            key="prepare_features",
+            disabled=feature_ready
+            or not all(
+                (feature_input / name).is_file() for name in ("X.npy", "trials.parquet")
+            ),
+        ):
+            try:
+                progress = st.progress(0.0, text="Extracting trial features…")
+
+                def update_progress(done: int, total: int) -> None:
+                    progress.progress(done / total)
+
+                prepare_feature_dataset(
+                    feature_input,
+                    feature_output,
+                    progress_callback=update_progress,
+                )
+                st.session_state["baseline_dataset"] = str(feature_output)
+                feature_ready = True
+                progress.empty()
+            except (OSError, ValueError, KeyError) as error:
+                st.error(f"Feature extraction failed: {error}")
+        if feature_ready:
+            st.success(f"Features ready: {feature_output / FEATURE_DATA_FILENAME}")
 
     stages = [
         ("Before cleaning", clean_input, prepared_ready),
@@ -793,7 +834,7 @@ def _baseline_dataset() -> tuple[Path, str]:
     ).expanduser()
     if not (input_dir / FEATURE_DATA_FILENAME).is_file():
         st.info(
-            "Prepare this dataset first with `uv run adhd-dlip features`. "
+            "Prepare features in the Data tab first. "
             f"The directory must contain {FEATURE_DATA_FILENAME}."
         )
         return input_dir, ""

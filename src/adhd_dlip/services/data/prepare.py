@@ -7,13 +7,13 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
-from adhd_dlip.data.arrays import export_arrays
-from adhd_dlip.data.download import (
+from adhd_dlip.services.data.arrays import export_arrays
+from adhd_dlip.services.data.download import (
     DEFAULT_SOURCE,
     DatasetSource,
     download_dataset,
 )
-from adhd_dlip.data.matlab import convert_dataset, file_identity
+from adhd_dlip.services.data.matlab import convert_dataset, file_identity
 
 logger = logging.getLogger(__name__)
 

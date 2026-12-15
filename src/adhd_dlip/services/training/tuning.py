@@ -10,19 +10,19 @@ import keras
 import numpy as np
 import optuna
 
-from adhd_dlip.data.inputs import (
+from adhd_dlip.models.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.data.inputs import (
     load_sequence_data,
     make_subject_bags,
     prepare_sequence_inputs,
 )
-from adhd_dlip.experiments.records import (
+from adhd_dlip.services.experiments.records import (
     TuningResult,
     dataset_fingerprint,
     tuning_conditions,
 )
-from adhd_dlip.models.config import CNNConfig, LSTMConfig
-from adhd_dlip.training.sequence import fit_sequence_model
-from adhd_dlip.training.split import split_subjects
+from adhd_dlip.services.training.sequence import fit_sequence_model
+from adhd_dlip.services.training.split import split_subjects
 
 
 def tune_parameters[Config: CNNConfig | LSTMConfig](

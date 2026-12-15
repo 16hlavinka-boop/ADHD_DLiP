@@ -9,7 +9,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
-from adhd_dlip.data.cleaning import (
+from adhd_dlip.services.data.cleaning import (
     standardize_trials,
     subsample_trials,
 )
@@ -24,7 +24,7 @@ def validate_cleaned_data(input_dir: Path) -> None:
     ):
         raise ValueError(
             "Model inputs require full-resolution cleaned data. "
-            "Use the clean command to prepare the dataset."
+            "Prepare the dataset with clean_dataset first."
         )
 
 

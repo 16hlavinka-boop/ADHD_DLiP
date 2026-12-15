@@ -5,7 +5,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from adhd_dlip.data.arrays import export_arrays
+from adhd_dlip.services.data.arrays import export_arrays
 
 
 def test_export_arrays_writes_off_medication_adhd_subset(tmp_path):

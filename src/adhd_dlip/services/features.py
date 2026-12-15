@@ -9,17 +9,17 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 from numpy.typing import NDArray
 
-from adhd_dlip.data.cleaning import (
+from adhd_dlip.features import extract_basic_features
+from adhd_dlip.services.data.cleaning import (
     interpolate_short_gaps,
     subsample_trials,
 )
-from adhd_dlip.data.inputs import load_trial_data
-from adhd_dlip.data.provenance import (
+from adhd_dlip.services.data.inputs import load_trial_data
+from adhd_dlip.services.data.provenance import (
     SOURCE_ID_KEY,
     dataset_fingerprint,
     read_source_id,
 )
-from adhd_dlip.features.extraction import extract_basic_features
 
 FEATURE_DATA_FILENAME = "features.parquet"
 DEFAULT_FEATURE_DATASET_DIR = Path("data/feature_engineered")
@@ -139,7 +139,7 @@ def load_feature_dataset(
     if not feature_path.is_file():
         raise FileNotFoundError(
             f"Hand-engineered features not found at {feature_path}. "
-            "Run `uv run adhd-dlip features` to prepare them."
+            "Prepare them with prepare_feature_dataset first."
         )
     result = pq.read_table(feature_path).to_pandas()
     source_id = read_source_id(feature_path)

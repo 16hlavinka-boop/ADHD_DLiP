@@ -5,7 +5,8 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from adhd_dlip.experiments.records import (
+from adhd_dlip.models.config import CNNConfig
+from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
     evaluate_predictions,
@@ -13,8 +14,7 @@ from adhd_dlip.experiments.records import (
     load_runs,
     save_nested_cv_run,
 )
-from adhd_dlip.models.config import CNNConfig
-from adhd_dlip.training.validation import (
+from adhd_dlip.services.training.validation import (
     run_nested_sequence_cv,
     split_subjects_cv,
 )

@@ -9,20 +9,20 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.model_selection import StratifiedKFold
 
-from adhd_dlip.data.inputs import (
+from adhd_dlip.models.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.data.inputs import (
     load_sequence_data,
     make_subject_bags,
     prepare_sequence_inputs,
 )
-from adhd_dlip.data.provenance import read_source_id
-from adhd_dlip.experiments.records import (
+from adhd_dlip.services.data.provenance import read_source_id
+from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
     dataset_fingerprint,
     evaluate_predictions,
     package_versions,
 )
-from adhd_dlip.models.config import CNNConfig, LSTMConfig
 
 if TYPE_CHECKING:
     import keras
@@ -75,8 +75,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     n_trials: int = 10,
 ) -> NestedCVRunResult:
     """Tune on inner folds, refit their winner, and score held-out participants."""
-    from adhd_dlip.training.sequence import fit_sequence_model
-    from adhd_dlip.training.tuning import tune_parameters
+    from adhd_dlip.services.training.sequence import fit_sequence_model
+    from adhd_dlip.services.training.tuning import tune_parameters
 
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial per outer fold.")

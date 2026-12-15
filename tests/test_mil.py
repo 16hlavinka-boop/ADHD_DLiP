@@ -65,7 +65,7 @@ def test_tuned_training_scores_one_prediction_for_each_held_out_person(
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from adhd_dlip.experiments.records import (
+    from adhd_dlip.services.experiments.records import (
         load_tuning,
         run_cnn_experiment,
         run_cnn_tuning,

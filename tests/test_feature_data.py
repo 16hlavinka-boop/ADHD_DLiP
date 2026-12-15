@@ -4,8 +4,8 @@ from pathlib import Path
 import pandas as pd  # type: ignore[import-untyped]
 import pytest
 
-from adhd_dlip.features import dataset as feature_data
-from adhd_dlip.features.dataset import (
+from adhd_dlip.services import features as feature_data
+from adhd_dlip.services.features import (
     FEATURE_DATA_FILENAME,
     load_feature_dataset,
     prepare_feature_dataset,
@@ -56,5 +56,5 @@ def test_prepare_feature_dataset_saves_and_loads_separate_parquet(
 def test_load_feature_dataset_explains_how_to_prepare_missing_data(
     tmp_path: Path,
 ) -> None:
-    with pytest.raises(FileNotFoundError, match="adhd-dlip features"):
+    with pytest.raises(FileNotFoundError, match="prepare_feature_dataset"):
         load_feature_dataset(tmp_path)

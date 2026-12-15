@@ -17,19 +17,19 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.svm import SVC
 
-from adhd_dlip.experiments.records import (
+from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
     evaluate_predictions,
     feature_dataset_fingerprint,
     package_versions,
 )
-from adhd_dlip.features.dataset import (
+from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     load_feature_dataset,
 )
-from adhd_dlip.training.split import split_subjects
-from adhd_dlip.training.validation import split_subjects_cv
+from adhd_dlip.services.training.split import split_subjects
+from adhd_dlip.services.training.validation import split_subjects_cv
 
 BASELINE_CLASSIFIERS = {
     "naive_bayes": "Gaussian Naive Bayes",

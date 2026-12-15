@@ -31,7 +31,6 @@ dependencies = [
     "scipy>=1.18.1",
     "seaborn>=0.13.2",
     "tensorflow>=2.22.0",
-    "typer",
 ]
 keywords = ["ADHD", "pupillometry", "pupil diameter", "time series", "deep learning", "CNN", "LSTM", "LLM comparison", "medication state", "Machine learning", "Neurobiology", "Statistics and probability"]
 classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent"]
@@ -42,14 +41,10 @@ quality = ["pre-commit", "ruff", "mypy"]
 docs = [
     "zensical",
     "mkdocstrings[python]",
-    "mkdocs-typer2>=0.4.2",
 ]
 dashboard = [
     "streamlit>=1.67.0",
 ]
-
-[project.scripts]
-"adhd-dlip" = "adhd_dlip.adapters.cli.app:main"
 
 [project.urls]
 "Source Code" = "https://github.com/16hlavinka-boop/ADHD_DLiP"
@@ -87,7 +82,6 @@ module = [
   "pyarrow.*",
   "plotly.*",
   "sklearn.*",
-  "typer.*",
 ]
 ignore_missing_imports = true
 

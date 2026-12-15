@@ -1,21 +1,25 @@
 # Python API reference
 
-Generated from the Python package and service docstrings.
+Use these modules from notebooks, reports, and the dashboard.
 
-For terminal commands and their options, see the [CLI reference](cli.md).
+## Data preparation
 
-## Package
+::: adhd_dlip.services.data
 
-::: adhd_dlip
+## Feature extraction
 
-## Data parsing
+::: adhd_dlip.features
 
-::: adhd_dlip.data
+::: adhd_dlip.services.features
 
-## Preprocessing
-
-::: adhd_dlip.data
-
-## Model inputs
+## Model configuration
 
 ::: adhd_dlip.models
+
+## Experiments and records
+
+::: adhd_dlip.services.experiments.records
+
+## Comparison
+
+::: adhd_dlip.services.experiments.comparison
