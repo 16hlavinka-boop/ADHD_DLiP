@@ -399,7 +399,11 @@ def loss_chart(colors: list[str] | None = None) -> dict[str, Any]:
     return {
         "mark": {"type": "line", "point": {"size": 16}},
         "encoding": {
-            "x": {"field": "Epoch", "type": "quantitative"},
+            "x": {
+                "field": "Epoch",
+                "type": "quantitative",
+                "axis": {"tickMinStep": 1, "format": "d"},
+            },
             "y": {
                 "field": "Loss",
                 "type": "quantitative",
@@ -417,7 +421,13 @@ def loss_chart(colors: list[str] | None = None) -> dict[str, Any]:
                 "field": "Curve",
                 "type": "nominal",
                 "title": "Loss",
-                "legend": {"symbolType": "stroke"},
+                "legend": {
+                    "symbolType": "stroke",
+                    "symbolStrokeColor": "#667085",
+                    "symbolSize": 400,
+                    "symbolStrokeWidth": 2,
+                    "symbolFillColor": "transparent",
+                },
                 "scale": {
                     "domain": ["validation", "training"],
                     "range": [[1, 0], [2, 3]],
@@ -467,7 +477,13 @@ def search_chart(unit: str, colors: list[str] | None = None) -> dict[str, Any]:
                 "field": "Series",
                 "type": "nominal",
                 "title": None,
-                "legend": {"symbolType": "stroke"},
+                "legend": {
+                    "symbolType": "stroke",
+                    "symbolStrokeColor": "#667085",
+                    "symbolSize": 400,
+                    "symbolStrokeWidth": 2,
+                    "symbolFillColor": "transparent",
+                },
                 "scale": {
                     "domain": ["candidate", "best so far"],
                     "range": [[1, 0], [4, 3]],
