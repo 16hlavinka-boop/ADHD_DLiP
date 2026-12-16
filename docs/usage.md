@@ -44,6 +44,15 @@ samples per bin; eight matches the API heatmaps. Parameters
 can be fixed or tuned using the shared controls. Nested CV, live progress, saved
 runs, and Compare work the same way as for the other Keras classifiers.
 
+CNN, Image CNN, and LSTM run up to **four outer folds in separate processes** by
+default. Set **Run settings → Outer-fold workers** to change this, or use
+`run_nested_experiment(..., workers=1)` for sequential execution. Workers are
+capped by the fold count and available CPUs. Each worker limits TensorFlow's
+compute threads; trials and inner folds remain sequential within each outer
+fold. Worker/thread counts are recorded as execution settings, outside the
+hyperparameter search. Changing workers alone can still reuse a matching saved
+run; choose an explicit rerun to execute it again.
+
 Exp: Baseline uses the same layout: choose classifiers, set folds under
 **Validation** and the seed under **Run settings**. **Hyperparameter grids**
 lists comma-separated candidate values per classifier, starting from the
@@ -58,9 +67,9 @@ nested CV**, or **Run nested CV** when every parameter is fixed. Reruns are
 explicit and save a fresh record; editing settings never starts training.
 
 During a run, progress bars track outer folds and trials, with elapsed and
-estimated remaining time. The loss chart adds a
-line for every inner-fold fit and the refit of the current outer fold (solid:
-validation, dotted: training; one color per trial). The search chart adds a line
+estimated remaining time. The live loss chart includes inner fits and refits
+across outer folds (solid: validation; dotted: training; one color per outer
+fold). Hover a curve to identify its trial and inner fold. The search chart adds a line
 per outer fold with each candidate's mean inner validation loss and the best so
 far. A summary table lists each scored candidate's searched values and loss,
 marks the selected one, and adds its outer test scores. Saved runs show the same

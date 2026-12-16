@@ -58,6 +58,19 @@ An optional `on_progress` callback reports fold, trial, and epoch updates as
 `modeling.progress.TrainingProgress`. Adapters render these transient
 notifications; they are not part of selected parameters or saved results.
 
+Keras validation shares `_run_outer_fold` between serial execution and a spawned
+process pool (`keras.parallel`). The default is four workers; `workers=1` runs in
+the caller. Workers receive dataset paths, partitions, configuration and an
+importable model builder, then load their own inputs. Each owns a sequential
+Optuna study and Keras state; local custom builders can use `workers=1`.
+TensorFlow intra-op threads are limited by CPUs divided by active worker count,
+with one inter-op thread per worker. Progress travels through a queue; only the
+parent calls the adapter callback, counts completed folds, and sorts results by
+fold number. Failure cancels pending work and signals active fits to stop at
+their next progress callback. The Streamlit entry point is guarded so spawning
+workers never renders the app again. Worker/thread counts are execution metadata,
+not tunable model parameters.
+
 Model and search settings live in each backend's `config.py`. Shared entry points
 are exported from `services.modeling`; backend model construction and fitting can
 also be imported directly for reports. Data and feature preparation do not import
