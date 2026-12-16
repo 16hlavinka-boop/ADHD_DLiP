@@ -247,7 +247,12 @@ def loss_points(
 
 def learning_curves(run: NestedCVRunResult, outer_fold: int) -> pd.DataFrame:
     """Saved per-epoch losses of one outer fold's inner fits and refit."""
-    fold = next(fold for fold in run.folds if fold.outer_fold == outer_fold)
+    folds = {fold.outer_fold: fold for fold in run.folds}
+    if outer_fold not in folds:
+        raise ValueError(
+            f"Outer fold {outer_fold} not in run; choose from {sorted(folds)}."
+        )
+    fold = folds[outer_fold]
     unit = candidate_unit(run)
     rows = [
         row
