@@ -23,6 +23,8 @@ type ProgressPhase = Literal[
 class TrainingProgress:
     """One-based current fold and completed counts; pruned trials count as finished.
 
+    Events from different outer folds may interleave. ``completed_folds`` is
+    global; ``completed_trials`` describes the event's outer fold.
     ``trial`` and ``inner_fold`` identify the fit behind epoch updates; refit
     updates carry the selected trial and no inner fold. ``parameters`` holds a
     scored candidate's searched values, and fold-complete updates carry the

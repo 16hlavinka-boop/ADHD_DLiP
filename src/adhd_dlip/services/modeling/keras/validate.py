@@ -1,5 +1,6 @@
 """Shared nested participant-level validation for Keras classifiers."""
 
+import os
 from collections.abc import Callable
 from dataclasses import asdict, replace
 from functools import partial
@@ -24,6 +25,7 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_INNER_FOLDS,
     DEFAULT_OUTER_FOLDS,
     DEFAULT_TRIALS,
+    DEFAULT_WORKERS,
 )
 from adhd_dlip.services.modeling.keras.config import (
     ImageCNNConfig,
@@ -317,10 +319,13 @@ def run_nested_keras_cv[Config: KerasConfig](
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     n_trials: int = DEFAULT_TRIALS,
+    workers: int = DEFAULT_WORKERS,
     search_space: SearchSpace | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> NestedCVRunResult:
     """Tune on inner folds, refit their winner, and score held-out participants."""
+    if type(workers) is not int or workers < 1:
+        raise ValueError("Workers must be a positive integer.")
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial per outer fold.")
     implementation_id = implementation_fingerprint(model_name)
@@ -344,23 +349,42 @@ def run_nested_keras_cv[Config: KerasConfig](
         inner_folds=inner_folds,
         random_state=config.random_state,
     )
-    results = [
-        _run_outer_fold(
-            X,
-            y,
-            groups,
-            partition=partition,
-            outer_index=index,
+    worker_count = min(workers, outer_folds, os.cpu_count() or 1)
+    threads = max(1, (os.cpu_count() or 1) // worker_count)
+    if worker_count == 1:
+        results = [
+            _run_outer_fold(
+                X,
+                y,
+                groups,
+                partition=partition,
+                outer_index=index,
+                config=config,
+                build_model=build_model,
+                outer_folds=outer_folds,
+                inner_folds=inner_folds,
+                n_trials=n_trials,
+                space=space,
+                on_progress=on_progress,
+            )
+            for index, partition in enumerate(outer_partitions)
+        ]
+    else:
+        from adhd_dlip.services.modeling.keras.parallel import run_parallel_folds
+
+        del X  # Worker processes load their own inputs.
+        results = run_parallel_folds(
+            input_dir,
             config=config,
             build_model=build_model,
-            outer_folds=outer_folds,
+            partitions=outer_partitions,
             inner_folds=inner_folds,
             n_trials=n_trials,
             space=space,
+            workers=worker_count,
+            threads=threads,
             on_progress=on_progress,
         )
-        for index, partition in enumerate(outer_partitions)
-    ]
     finished = TrainingProgress(
         outer_fold=outer_folds,
         outer_folds=outer_folds,
@@ -385,6 +409,8 @@ def run_nested_keras_cv[Config: KerasConfig](
             "n_trials": effective_trials,
             "search_space": space,
             "epoch_selection": "ceil of median best inner-fold epoch",
+            "workers": worker_count,
+            "threads_per_worker": threads if worker_count > 1 else None,
         }
     )
     if isinstance(config, ImageCNNConfig):
