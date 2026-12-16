@@ -66,7 +66,8 @@ the caller. Workers receive dataset paths, partitions, configuration and an
 importable model builder, then load their own inputs. Each owns a sequential
 Optuna study and Keras state; local custom builders can use `workers=1`.
 TensorFlow intra-op threads are limited by CPUs divided by active worker count,
-with one inter-op thread per worker. Progress travels through a queue; only the
+with one inter-op thread per worker. Their operations are deterministic, so a rerun
+with the same worker count gives the same models. Progress travels through a queue; only the
 parent calls the adapter callback, counts completed folds, and sorts results by
 fold number. Failure cancels pending work and kills the pool's workers before
 joining them, including when submission fails or a fit is blocked. The

@@ -32,14 +32,16 @@ _cancelled: Event | None = None
 def _initialize_worker(
     events: Queue[TrainingProgress], cancelled: Event, threads: int
 ) -> None:
+    """Limit threads and fix the operation order, so reruns give the same models."""
+    import tensorflow as tf  # type: ignore[import-untyped]
+
     global _events, _cancelled
     _events, _cancelled = events, cancelled
     # On failure the parent can stop consuming events without blocking worker exit.
     events.cancel_join_thread()
-    import tensorflow as tf  # type: ignore[import-untyped]
-
     tf.config.threading.set_intra_op_parallelism_threads(threads)
     tf.config.threading.set_inter_op_parallelism_threads(1)
+    tf.config.experimental.enable_op_determinism()
 
 
 def _report(event: TrainingProgress) -> None:
