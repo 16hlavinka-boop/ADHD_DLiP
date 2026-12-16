@@ -416,7 +416,8 @@ the three baselines, 1D CNN, image CNN, and LSTM, and shows the dashboard's tabl
 and each model has its own section; click a split to see its folds and parameters.
 
 Open the notebook in Jupyter and choose **Run → Run All Cells** to follow the training
-live below the experiments cell: finished runs and time left. The data cell shows the download and preparation the same way.
+live below the experiments cell: finished runs, time left, loss curves, and the trials
+so far. The data cell shows the download and preparation the same way.
 
 ```bash
 caffeinate -i uv run --with jupyterlab jupyter lab notebooks/experiments.ipynb

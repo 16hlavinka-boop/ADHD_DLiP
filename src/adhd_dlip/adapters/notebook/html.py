@@ -1,6 +1,8 @@
 """The HTML pieces that the report is made of."""
 
+import base64
 import os
+import struct
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -8,6 +10,7 @@ from typing import Any
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import plotly.graph_objects as go
+import vl_convert
 from IPython.display import HTML, display
 from plotly.offline import get_plotlyjs
 
@@ -43,6 +46,18 @@ def plotly(figure: go.Figure) -> str:
         config={"displaylogo": False, "responsive": True},
     )
     return html
+
+
+def image(spec: dict[str, Any], rows: list[dict[str, Any]]) -> str:
+    """Draw a chart as a picture, which can be replaced without flickering."""
+    png = vl_convert.vegalite_to_png(
+        reports.with_data({**spec, "width": 900}, pd.DataFrame(rows)), scale=2
+    )
+    width, height = struct.unpack(">II", png[16:24])
+    return (
+        f'<img width="{width // 2}" height="{height // 2}" decoding="sync" '
+        f'src="data:image/png;base64,{base64.b64encode(png).decode()}">'
+    )
 
 
 def _cell(value: Any) -> str:

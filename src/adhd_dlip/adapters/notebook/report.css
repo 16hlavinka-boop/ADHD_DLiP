@@ -1,5 +1,6 @@
 .adhd { background: #fff; color: #1f2430; font: 14px/1.5 system-ui, sans-serif; }
 .adhd h3 { font-size: 17px; margin: 18px 0 6px; }
+.adhd img { max-width: 100%; }
 .adhd summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
 .adhd .caption { color: #667085; font-size: 12.5px; margin: 4px 0 10px; }
 .adhd .split { border-top: 1px solid #e4e7ec; }

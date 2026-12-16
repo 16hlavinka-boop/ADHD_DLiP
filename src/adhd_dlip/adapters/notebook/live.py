@@ -8,7 +8,14 @@ import pandas as pd  # type: ignore[import-untyped]
 from IPython.display import HTML, display
 
 from adhd_dlip.adapters.notebook import html
-from adhd_dlip.adapters.progress import ProgressTracker, duration
+from adhd_dlip.adapters.progress import (
+    LOSS_CAPTION,
+    SEARCH_CAPTION,
+    TABLE_CAPTION,
+    ProgressTracker,
+    duration,
+)
+from adhd_dlip.services.experiments import reports
 from adhd_dlip.services.modeling.progress import TrainingProgress
 
 
@@ -66,7 +73,7 @@ class LoadingView(_LiveOutput):
 
 
 class LiveView(_LiveOutput):
-    """A table of all runs, and the progress of the one that is training."""
+    """A table of all runs, and the charts of the one that is training."""
 
     def __init__(self, models: Sequence[str], splits: Sequence[int]) -> None:
         super().__init__()
@@ -76,13 +83,15 @@ class LiveView(_LiveOutput):
         self.table.index.name = "Model"
 
     def begin_run(self, model: str, split: int) -> None:
-        """Start following a run."""
+        """Start following a run; the previous run's charts disappear."""
         self.title = f"{model} · {self.columns[split]}"
         self.table.loc[model, self.columns[split]] = "Running…"
         self.tracker: ProgressTracker | None = None
         self.bars: list[tuple[str, float]] = []
-        self.next_status = 0.0
+        self.next_status = self.next_losses = 0.0
         self._show_status()
+        for part in ("losses", "search", "candidates"):
+            self.show(part, "")
 
     def finish_run(self, model: str, split: int, score: float) -> None:
         self.table.loc[model, self.columns[split]] = f"✓ {score:.3f}"
@@ -94,14 +103,39 @@ class LiveView(_LiveOutput):
             return
         try:
             self.tracker.update(event)
-            self.bars = [
-                (self.tracker.fold_text, self.tracker.fold_share),
-                (self.tracker.trial_text, self.tracker.trial_share),
-            ]
-            self._show_status(wait=True)
+            self._draw(event, self.tracker)
         except Exception as error:
             self.tracker = None
             print(f"Live progress stopped, training continues: {error!r}")
+
+    def _draw(self, event: TrainingProgress, tracker: ProgressTracker) -> None:
+        fold_finished = event.phase == "fold" and bool(event.metrics)
+        self.bars = [
+            (tracker.fold_text, tracker.fold_share),
+            (tracker.trial_text, tracker.trial_share),
+        ]
+        self._show_status(wait=not fold_finished)
+        started = time.monotonic()
+        if tracker.loss_rows and (fold_finished or started >= self.next_losses):
+            chart = reports.loss_chart() | {"mark": "line"}
+            self.show(
+                "losses",
+                html.image(chart, tracker.loss_rows) + html.caption(LOSS_CAPTION),
+            )
+            # The chart takes longer to draw as it fills up, so draw it less often.
+            now = time.monotonic()
+            self.next_losses = now + max(5, 20 * (now - started))
+        if event.phase == "trial_result":
+            chart = reports.search_chart(tracker.unit)
+            self.show(
+                "search",
+                html.image(chart, tracker.search_rows) + html.caption(SEARCH_CAPTION),
+            )
+        if fold_finished or event.phase in {"trial_result", "refit"}:
+            newest_first = pd.DataFrame(tracker.table_rows).iloc[::-1]
+            self.show(
+                "candidates", html.table(newest_first) + html.caption(TABLE_CAPTION)
+            )
 
     def _show_status(self, *, wait: bool = False) -> None:
         """``wait`` limits how often the status is drawn again."""
