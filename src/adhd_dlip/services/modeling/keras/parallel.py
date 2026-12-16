@@ -30,15 +30,19 @@ _cancelled: Event | None = None
 
 
 def _initialize_worker(
-    events: Queue[TrainingProgress], cancelled: Event, threads: int
+    events: Queue[TrainingProgress], cancelled: Event, threads: int, quiet: bool
 ) -> None:
     """Limit threads and fix the operation order, so reruns give the same models."""
+    import optuna
     import tensorflow as tf  # type: ignore[import-untyped]
 
     global _events, _cancelled
     _events, _cancelled = events, cancelled
     # On failure the parent can stop consuming events without blocking worker exit.
     events.cancel_join_thread()
+    if quiet:
+        optuna.logging.set_verbosity(optuna.logging.WARNING)
+        tf.get_logger().setLevel("ERROR")
     tf.config.threading.set_intra_op_parallelism_threads(threads)
     tf.config.threading.set_inter_op_parallelism_threads(1)
     tf.config.experimental.enable_op_determinism()
@@ -128,7 +132,8 @@ def run_parallel_folds[Config: KerasConfig](
             max_workers=workers,
             mp_context=context,
             initializer=_initialize_worker,
-            initargs=(events, cancelled, threads),
+            # Progress events already say what the logs would repeat.
+            initargs=(events, cancelled, threads, on_progress is not None),
         ) as executor:
             pending = set()
             try:
