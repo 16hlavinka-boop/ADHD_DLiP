@@ -1,4 +1,4 @@
-"""Streamlit entry point, launched by the dashboard CLI command."""
+"""Streamlit entry point for the research dashboard."""
 
 from adhd_dlip.adapters.dashboard.app import main
 

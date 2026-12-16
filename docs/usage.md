@@ -1,112 +1,122 @@
 # Usage
 
-## Installation
-
-Install from a source checkout:
+## Install and start the dashboard
 
 ```bash
 uv sync --all-extras
+uv run adhd-dlip-dashboard
 ```
 
-## Available commands
+The Data tab prepares and cleans pupil signals and extracts baseline features.
+CNN, LSTM, and baseline experiments have separate tabs. Saved results are
+available in Compare when their source data, participant partitions, and
+validation protocol match.
 
-From the repository root, list the available commands and options:
+## Use the library
 
-```bash
-uv run adhd-dlip --help
+Use the same functions in a notebook or report:
+
+```python
+from pathlib import Path
+
+from adhd_dlip.services.data import clean_dataset, prepare_dataset
+from adhd_dlip.services.features import prepare_feature_dataset
+
+prepared = prepare_dataset(data_dir=Path("data"))
+cleaned = clean_dataset(prepared, Path("data/cleaned"))
+features = prepare_feature_dataset(prepared, Path("data/feature_engineered"))
 ```
 
-See the [generated CLI reference](cli.md) for
-available commands, arguments and defaults, or the [dataset guide](data.md) for
-a worked example.
+Cleaning writes a new directory. Feature tables are saved separately from pupil
+signals. Both carry the prepared dataset's source identity for model comparison.
 
-For help with a specific command, use `uv run adhd-dlip <command> --help`,
-for example `uv run adhd-dlip data --help`.
+```python
+from adhd_dlip.services.modeling import CNNConfig, run_nested_experiment
+from adhd_dlip.services.experiments import save_nested_cv_run
 
-## Model experiments
-
-```bash
-uv run adhd-dlip tune --model cnn --trials 10
-uv run adhd-dlip tune --model lstm --trials 10
-uv run adhd-dlip train --tuning tuning/<tuning-id>.json
-uv run adhd-dlip train --model lstm --epochs 50
-uv run adhd-dlip train --model lstm --subsample-factor 20
-uv run adhd-dlip train --model lstm --pooling mean --no-missingness-mask
-uv run adhd-dlip validate --model cnn --outer-folds 5 --inner-folds 3 --trials 10
-uv run adhd-dlip validate --model lstm --pooling mean --no-missingness-mask
-uv run adhd-dlip compare
-uv run adhd-dlip compare <cnn-run-id> <lstm-run-id> \
-  --output results/comparison.csv --roc-output results/roc.html
+run = run_nested_experiment(
+    cleaned,
+    config=CNNConfig(),
+)
+save_nested_cv_run(run, Path("results"))
 ```
 
-`tune` saves validation-only searches to `tuning/`. `train` defaults to CNN,
-infers the model and settings from `--tuning` when supplied, and saves evaluated
-runs to `results/`. Saved parameters receive the same compatibility checks as
-the dashboard; explicit overrides must remain compatible. `compare` lists runs
-when no IDs are supplied. Baseline, CNN, and LSTM runs can be compared when they
-share a source dataset, participant partitions, and validation protocol. Prepare
-cleaned signals and baseline features from the same prepared data to retain that
-source identity; each run also records its own input-artifact fingerprint.
-Nested-CV comparisons report fold means and sample standard deviations, with
-pooled out-of-fold ROC curves. Single-split and nested-CV results are grouped
-separately. The CLI and dashboard use the same comparison rules.
-ROC exports are self-contained HTML. Use `--help` for paths and budgets.
+Use `LSTMConfig` with the same experiment functions to run the LSTM.
 
-`validate` runs nested cross-validation with an independent Optuna search per
-outer fold. It saves participant-level results, selected parameters, and studies
-under `results/nested-cv/`, and prints mean ± sample standard deviation of outer
-fold metrics. `--epochs` limits each fit; `--trials` applies per outer fold.
+Nested CV selects parameters on inner participant folds and evaluates on outer
+folds. The trial budget applies per outer fold. Pooling and missingness settings
+stay fixed. Results include selected parameters, studies, predictions, and fold
+metrics. The dashboard also supports a single participant split and standalone
+holdout tuning; tuning artifacts are saved separately in `tuning/`.
 
-`train`, `tune`, and `validate` accept `--pooling attention|mean` and
-`--missingness-mask` / `--no-missingness-mask`. Defaults are attention pooling
-and an enabled missingness mask for both models.
+Model inputs are averaged, standardized per trial, and zero-filled. An optional
+missingness channel marks windows with no observations. All trials from one
+participant stay together in validation.
 
-## Dashboard
+For report tables and ROC plots, use `compare_runs` from
+`adhd_dlip.services.experiments.comparison`. It returns a DataFrame and a Plotly figure.
+Nested comparisons report fold means and sample standard deviations, with pooled
+out-of-fold ROC curves. Single-split and nested results are grouped separately.
 
-```bash
-uv run adhd-dlip dashboard
+See the [Python API reference](api.md) for configurations and functions, and the
+[data guide](data.md) for preprocessing details.
+
+## Parameter defaults and overrides
+
+`CNNConfig` and `LSTMConfig` share input and fitting defaults, including early
+stopping `patience`. The dashboard reads these defaults too. Model and search
+settings live in `services.modeling.keras.config`; shared trial/fold defaults
+live in `services.modeling.config`.
+
+Override only the search settings needed for an experiment:
+
+```python
+from adhd_dlip.services.modeling.keras.config import CNNSearchSpace
+
+space = CNNSearchSpace(
+    learning_rate=(1e-4, 1e-3),
+    n_layers=(1, 3),
+)
+run = run_nested_experiment(cleaned, config=CNNConfig(), search_space=space)
 ```
 
-Use the Data tab to prepare, inspect, and clean data, then run experiments in
-Exp: CNN or Exp: LSTM. Choose **Single split** or **Nested CV** under
-**Validation** in either experiment tab. Compare saved single-split runs in
-Compare; only identical datasets and participant splits are grouped.
-Use validation loss for tuning and test
-metrics for final comparison. Run records are stored locally in `results/`;
-each participant's trials are trained jointly as a bag. **Trial pooling** selects
-learned attention or the mean of valid trial features before one participant-level
-prediction. **Include missingness mask** controls the extra input channel. Both
-settings stay fixed during tuning and are saved with the parameters; saved tuning
-choices match the selected pooling and mask settings. All trials from one
-participant remain together in the participant split.
-Use **Tune and save parameters** in either experiment tab to search learning
-rate (0.0001–0.01), dropout (0.1–0.5), participant batch size (1/2/4), and
-model size (CNN base filters: 8/16/32; LSTM units: 16/32/64). Layer count is also
-searched:
-1–10 convolution/pooling blocks for CNN, and 1–5 recurrent layers for LSTM.
-Optuna also selects the subsampling factor from 5/16/20, giving 1600/500/400
-samples for the full-resolution 8000-sample trials. Inputs are averaged while
-ignoring NaNs, standardized per trial, then zero-filled. Training reuses the
-saved factor automatically; manual runs default to 5 (`1` keeps all samples).
-CNN depth is capped when needed to keep at least one sample after pooling.
-Filters double per block up to a cap of 128. Depth ranges are informed by
-[McFly's search defaults](https://mcfly.readthedocs.io/en/latest/technical_doc.html),
-whose architectures differ from ours; validation must establish suitable depths.
-The parameter-search budget defaults to 10 candidate trials for a quick
-exploratory run; a thorough search needs a larger budget. Maximum epochs applies
-to each candidate. Selection uses validation loss only.
-Small JSON artifacts in `tuning/` contain selected parameters, candidate scores, and
-compatibility metadata and can be committed. Select saved parameters under
-**Parameters**, then **Run experiment** separately to train and evaluate on test
-participants. Reuse requires matching data, participant splits, fixed training
-settings, model code, validation strategy, and runtime versions. Evaluated runs
-reference the tuning artifact by ID; they remain in `results/`.
+Use `LSTMSearchSpace` for LSTM. `tune_experiment` accepts the same `search_space`
+argument. CNN depth is also limited by input length and pooling. Search settings
+are saved in the study metadata alongside the actual candidate values.
 
-Nested CV runs a separate Optuna search inside each outer training fold.
-Candidates are ranked by mean minimum inner-fold validation loss; the
-winning candidate's median best epoch sets the refit duration, rounded up.
-The trial budget applies per outer fold. Pooling and missingness settings stay
-fixed. **Selected parameters per fold** shows the winning model configurations.
-Participant-level records in `results/nested-cv/` include each fold's selected
-parameters and study.
-Use `--port` and `--headless` to control the local server.
+Baseline nested experiments accept a grid override per classifier:
+
+```python
+from adhd_dlip.services.modeling import run_nested_baseline_experiment
+
+baselines = run_nested_baseline_experiment(
+    features.parent,
+    classifiers=("logistic_regression",),
+    parameter_grids={"logistic_regression": {"C": (0.1, 1.0, 10.0)}},
+)
+```
+
+Unspecified classifiers use their declared default grids. Estimator defaults
+come from sklearn; the logistic regression iteration limit remains explicit.
+
+## Report tables and figures
+
+```python
+from adhd_dlip.services.experiments import compare_runs
+from adhd_dlip.services.modeling import run_nested_baseline_experiment
+
+baselines = run_nested_baseline_experiment(
+    features.parent,
+    classifiers=("logistic_regression",),
+    outer_folds=5,
+    inner_folds=3,
+)
+table, roc = compare_runs([run, baselines["logistic_regression"]])
+table.to_csv("comparison.csv", index=False)
+roc.write_html("roc.html", include_plotlyjs=True)
+```
+
+Comparisons require the same source, participant partitions, labels, and scoring
+rules. Outputs remain regular DataFrames, Plotly figures, and validated records;
+report code does not need to import the dashboard. For fitted estimators or
+neural models, use the lower-level functions in `services.modeling`.

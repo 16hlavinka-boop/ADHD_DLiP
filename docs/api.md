@@ -1,21 +1,33 @@
 # Python API reference
 
-Generated from the Python package and service docstrings.
+Use these modules from notebooks, reports, and the dashboard.
 
-For terminal commands and their options, see the [CLI reference](cli.md).
+## Data preparation
 
-## Package
+::: adhd_dlip.services.data
 
-::: adhd_dlip
+## Feature extraction
 
-## Data parsing
+::: adhd_dlip.features
 
-::: adhd_dlip.services.parsing
+::: adhd_dlip.services.features
 
-## Preprocessing
+## Modeling API
 
-::: adhd_dlip.services.preprocessing
+::: adhd_dlip.services.modeling
 
-## Model inputs
+## Search configuration
 
-::: adhd_dlip.services.models
+::: adhd_dlip.services.modeling.keras.config.CNNSearchSpace
+
+::: adhd_dlip.services.modeling.keras.config.LSTMSearchSpace
+
+## Experiments and records
+
+::: adhd_dlip.services.experiments
+
+## Fitting models directly
+
+::: adhd_dlip.services.modeling.keras.fit.run_sequence_model
+
+::: adhd_dlip.services.modeling.sklearn.fit.run_baseline_models

@@ -1,17 +1,10 @@
 # Developer guide
 
-## Setup
+## Setup and checks
 
 ```bash
 uv sync --all-extras
 uv run pre-commit install
-```
-
-Install the hooks once per clone.
-
-## Checks
-
-```bash
 uv run ruff format --check .
 uv run ruff check .
 uv run mypy src
@@ -21,52 +14,45 @@ uv run zensical build --strict
 
 ## Architecture
 
-CLI adapters call reusable services. Services must not import adapters.
-Descriptions below come from package docstrings.
+Services own data preparation, modeling, and experiment records. Adapters handle
+controls and presentation. Services do not import adapters.
 
-::: adhd_dlip.adapters
-    options:
-      members: false
-      show_root_heading: true
-      heading_level: 3
-      show_source: false
+| Package | Responsibility |
+| --- | --- |
+| `services.data.ingestion` | Download, convert MATLAB, and export prepared arrays. |
+| `services.data.preprocessing` | Clean datasets and transform signal arrays. |
+| `services.data` | Generic loading, inspection, and source identity. |
+| `adhd_dlip.features` | Per-trial feature formulas. |
+| `services.features` | Feature-dataset preparation and storage. |
+| `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
+| `services.modeling.keras` | CNN/LSTM inputs, fitting, Optuna search, and refitting. |
+| `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
+| `services.experiments` | Record validation, persistence, tuning compatibility, and comparisons. |
+| `adapters.dashboard` | Data controls, experiment controls, and result views. |
 
-::: adhd_dlip.services
-    options:
-      members: false
-      show_root_heading: true
-      heading_level: 3
-      show_source: false
+Each modeling backend has a `models/` subpackage for model construction.
+The remaining module conventions are `config`, `inputs`, `fit`, `tune`, and
+`validate`. These contain backend-specific work; they do not copy shared workflow
+logic. Keras models share participant pooling and fitting across CNN and LSTM.
+Sklearn models share preprocessing and calibration pipelines.
 
-::: adhd_dlip.services.parsing
-    options:
-      members: false
-      show_root_heading: true
-      heading_level: 3
-      show_source: false
+`modeling.config` owns common run defaults. `modeling.split` constructs participant
+partitions, including the complete nested-fold plan used by both backends.
+Metrics, result validation, persistence, and comparisons remain shared in
+`services.experiments`. Backend validation keeps its own parameter-selection and
+refitting rules. Tuning accepts a validation scorer and never evaluates test data.
 
-Update package docstrings to change these descriptions. CLI help and API details
-are generated in the [CLI](cli.md) and [Python API](api.md) references.
+Model and search settings live in each backend's `config.py`. Shared entry points
+are exported from `services.modeling`; backend model construction and fitting can
+also be imported directly for reports. Data and feature preparation do not import
+neural models or Streamlit.
 
-The Streamlit adapter lives in `adapters/dashboard`. Each experiment has its own
-tab and controls. Services return a shared `RunResult` with dataset identity,
-participant splits, participant-level predictions and metrics for saved run
-records. The CNN and LSTM encode each trial and use attention or masked mean pooling
-over the participant's bag of trial features. Older trial-level records remain
-explicitly marked as trial-level.
-Keep model-specific training in `services/models`.
-CNN and LSTM share sequence loading and the training/evaluation protocol in
-`services/models/training.py`. Their dashboard controls remain separate.
-Optuna search in `services/models/tuning.py` accepts a validation scoring callable;
-it does not choose data splits or evaluate test data. The current caller uses a
-participant holdout; nested validation can later supply an inner-fold objective.
-`TuningResult` artifacts in `tuning/` are separate from evaluated `RunResult`
-records. Training checks compatibility before applying saved parameters and
-records only the tuning ID. Tuning never performs test-set evaluation.
-Cleaning preserves sample count and scale. The shared model input transform
-averages samples, standardizes each trial, and zero-fills gaps; both tuning and
-training use the saved subsampling factor and derived model input length.
+Evaluated records in `results/` and reusable tuning artifacts in `tuning/` are
+separate. Saved tuning requires matching data, participant splits, fixed settings,
+implementation, and runtime. `services.experiments.compatibility` owns those
+checks; dashboard selection and training use them. Storage and downloads share
+validated JSON serialization. Source identity connects derived datasets, while
+each record also fingerprints its actual input artifact.
 
-See [documentation setup](documentation.md) for previewing docs and
-[CONTRIBUTING.md](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md)
-for contribution guidelines.
+See the [Python API](api.md), [documentation setup](documentation.md), and
+[contribution policy](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md).

@@ -31,7 +31,8 @@ The reference study classified ADHD using engineered pupillometric features. Thi
 
 ## Interfaces
 
-- Command-line tool (Stable)
+- Python library
+- Streamlit dashboard
 
 ## Platform support
 

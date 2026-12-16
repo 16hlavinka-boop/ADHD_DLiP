@@ -3,7 +3,7 @@
 [![CI](https://github.com/16hlavinka-boop/ADHD_DLiP/actions/workflows/tests.yml/badge.svg)](https://github.com/16hlavinka-boop/ADHD_DLiP/actions/workflows/tests.yml)
 [![Documentation](https://img.shields.io/badge/docs-online-blue?labelColor=gray)](https://16hlavinka-boop.github.io/adhd_dlip)
 [![License](https://img.shields.io/badge/license-view-blue?labelColor=gray)](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/LICENSE)
-![Tool Type](https://img.shields.io/badge/tool%20type-Command--line%20tool-blue?labelColor=gray)
+![Tool Type](https://img.shields.io/badge/tool%20type-Python%20library-blue?labelColor=gray)
 
 A research prototype comparing neural networks and an LLM on ADHD classification from children's pupil responses.
 
@@ -26,21 +26,20 @@ Explore when deep learning is useful on a small biomedical dataset and compare n
 Install from a source checkout:
 
 ```bash
-uv sync
+uv sync --all-extras
 ```
 
 ## Usage
 
-From the repository root, list the available commands and options:
+Start the dashboard from the repository root:
 
 ```bash
-uv run adhd-dlip --help
+uv run adhd-dlip-dashboard
 ```
 
-For help with a specific command, add `--help` after its name, for example
-`uv run adhd-dlip data --help`.
-
-See the [usage guide](docs/usage.md) for data preparation and examples.
+Data preparation, feature extraction, training, and comparison are also available
+as a Python library for notebooks and reports. See the [usage guide](docs/usage.md)
+and [Python API reference](docs/api.md).
 
 ## Functions
 

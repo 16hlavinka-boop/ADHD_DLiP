@@ -3,10 +3,10 @@ import pytest
 
 pytest.importorskip("tensorflow")
 
-from adhd_dlip.services.models.cnn import build_cnn
-from adhd_dlip.services.models.config import CNNConfig, LSTMConfig
-from adhd_dlip.services.models.lstm import build_lstm
-from adhd_dlip.services.models.mil import AttentionPooling
+from adhd_dlip.services.modeling.keras.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.modeling.keras.models.cnn import build_cnn
+from adhd_dlip.services.modeling.keras.models.lstm import build_lstm
+from adhd_dlip.services.modeling.keras.models.pooling import AttentionPooling
 
 
 def test_attention_pooling_ignores_padded_trial_embeddings():
@@ -65,14 +65,8 @@ def test_tuned_training_scores_one_prediction_for_each_held_out_person(
     import pyarrow as pa
     import pyarrow.parquet as pq
 
-    from adhd_dlip.services.experiments import (
-        load_tuning,
-        run_cnn_experiment,
-        run_cnn_tuning,
-        run_lstm_experiment,
-        run_lstm_tuning,
-        save_tuning,
-    )
+    from adhd_dlip.services.experiments import load_tuning, save_tuning
+    from adhd_dlip.services.modeling import run_experiment, tune_experiment
 
     rng = np.random.default_rng(7)
     subjects = np.repeat(np.arange(100, 110, dtype=np.int64), 2)
@@ -94,13 +88,13 @@ def test_tuned_training_scores_one_prediction_for_each_held_out_person(
     parameters = {"dropout": 0, "batch_size": 2, "epochs": 1}
     if model_name == "1D CNN":
         parameters.update(n_layers=1, filters=(2,), kernel_sizes=(3,))
-        tune, run, channels = run_cnn_tuning, run_cnn_experiment, 2
+        config = CNNConfig(**parameters)
     else:
         parameters.update(n_layers=1, units=2)
-        tune, run, channels = run_lstm_tuning, run_lstm_experiment, 2
-    tuning = tune(tmp_path, parameters, n_trials=1)
+        config = LSTMConfig(**parameters)
+    tuning = tune_experiment(tmp_path, config=config, n_trials=1)
     tuning = load_tuning(save_tuning(tuning, tmp_path / "tuning"))
-    result = run(tmp_path, parameters, tuning=tuning)
+    result = run_experiment(tmp_path, config=config, tuning=tuning)
 
     assert result.tuning_id == tuning.tuning_id
     assert (
@@ -109,7 +103,7 @@ def test_tuned_training_scores_one_prediction_for_each_held_out_person(
     assert result.parameters["input_length"] == 2
     assert result.evaluation_unit == "participant"
     assert result.aggregation_method == "attention_pooling"
-    assert result.parameters["input_channels"] == channels
+    assert result.parameters["input_channels"] == 2
     assert result.evaluation_ids == result.split["test"]
     assert len(result.y_true) == len(result.split["test"])
     assert len(result.y_prob) == len(result.split["test"])

@@ -1,114 +1,67 @@
 # Dataset preparation
 
-## Prepare
+Use the dashboard's Data tab or these library functions:
 
-```bash
-uv run adhd-dlip data
+```python
+from pathlib import Path
+
+from adhd_dlip.services.data import clean_dataset, inspect_dataset, prepare_dataset
+from adhd_dlip.services.features import load_feature_dataset, prepare_feature_dataset
+
+prepared = prepare_dataset(data_dir=Path("data"))
+report = inspect_dataset(prepared)
+cleaned = clean_dataset(prepared, Path("data/cleaned"), max_gap=500)
+feature_path = prepare_feature_dataset(prepared, Path("data/feature_engineered"))
+features = load_feature_dataset(feature_path.parent)
 ```
 
-Downloads the [ADHD pupil dataset (v3)](https://doi.org/10.6084/m9.figshare.7218725.v3),
-converts it, and reuses existing files. The source download is about 1.26 GB
-and licensed CC BY 4.0.
-
-## Output
+Preparation downloads the
+[ADHD pupil dataset (v3)](https://doi.org/10.6084/m9.figshare.7218725.v3), converts
+it, and reuses existing files. The source download is about 1.26 GB and licensed
+CC BY 4.0. Original MATLAB files stay in `data/raw/`; intermediate Parquet files
+stay in `data/processed/`.
 
 | File | Contents |
 | --- | --- |
 | `data/prepared/X.npy` | Pupil traces for controls and ADHD participants off medication. |
 | `data/prepared/trials.parquet` | Matching trial details; `signal_row` maps each trial to a row in `X.npy`. |
+| `data/cleaned/` | Cleaned signals and aligned trial metadata. |
+| `data/feature_engineered/features.parquet` | Per-trial features for baseline classifiers. |
 
-The original MATLAB file stays in `data/raw/`; intermediate Parquet files stay
-in `data/processed/`.
+## Cleaning and model inputs
 
-## Prepare baseline features
+Cleaning removes fully missing trials and interpolates internal gaps up to
+`max_gap` input samples. It preserves timestamps, sample count, and source scale;
+long and edge gaps may remain missing. Cleaning settings are stored under
+`adhd_dlip.preprocessing` in the Parquet schema metadata.
 
-After preparing the pupil signals, extract and save the hand-engineered features:
+During sequence-model fitting, inputs are averaged, standardized per trial, and
+zero-filled. The optional missingness channel is `1` for averaging windows with
+no observations and `0` otherwise. Interpolated gaps are not marked.
 
-```bash
-uv run adhd-dlip features
-```
+## Features
 
-This reads `data/prepared/` and writes `data/feature_engineered/features.parquet`.
-The Baseline experiment tab reads this saved feature table; it does not extract
-features from the CNN signal dataset when fitting classifiers. Use
-`uv run adhd-dlip features --help` to select another input or output directory.
+Feature extraction removes trials with more than 80% missing observations,
+interpolates short internal gaps, and averages groups of 16 samples. Timestamps
+are averaged in the same groups. Feature calculations retain sample positions:
+gaps do not join neighbours or shift chunks and trend coordinates.
 
-| File | Contents |
-| --- | --- |
-| `data/feature_engineered/features.parquet` | Per-trial hand-engineered features for baseline classifiers, stored separately from CNN signals. |
+FFT and autoregressive features use the span between the first and last observed
+samples, whose duration can vary by trial. These features are missing if internal
+gaps remain. Participant averages omit missing trial features; remaining missing
+feature values are imputed using training participants only.
 
-Feature calculations retain sample positions: gaps do not join neighbours or
-shift chunks and trend coordinates. FFT and autoregressive features use the
-span between the first and last observed samples, whose duration can vary by
-trial; these features are missing if internal gaps remain after cleaning.
-Participant averages omit missing trial features, and remaining missing feature
-values are imputed using training participants only.
-
-## Load in Python
+## Load aligned trials
 
 ```python
-import numpy as np
-import pyarrow.parquet as pq
+from adhd_dlip.services.data import load_trial_data
 
-X = np.load("data/prepared/X.npy", mmap_mode="r")
-trials = pq.read_table(
-    "data/prepared/trials.parquet",
-    columns=["signal_row", "subject_id", "adhd_label", "on_medication"],
-)
-rows = trials["signal_row"].to_numpy()
-y = trials["adhd_label"].to_numpy()
-trace = X[rows[0]]
+signals, trials = load_trial_data(prepared)
+labels = trials["adhd_label"].to_numpy()
+participants = trials["subject_id"].to_numpy()
 ```
 
-- Labels: `0` = control, `1` = ADHD off medication.
-- `X`/`y` contain controls (`y=0`) and ADHD trials off medication (`y=1`).
-- Split training and test data by `subject_id` to keep each child's trials together.
-- Source processing and NaNs are preserved; model preprocessing is still needed.
-
-## Inspect
-
-```bash
-uv run adhd-dlip inspect
-```
-
-Prints a summary and shows both static Plotly plots on one browser page, styled with
-[plotstyles](https://github.com/thatmariia/plot-styles). Use `--no-show` for text
-only, or `--output-dir data/inspection` to save PNG files.
-Add `--show` to open saved plots too. Inspects `data/cleaned/` when present,
-otherwise `data/prepared/`, and prints the chosen path. Use `--input-dir` to
-select a dataset explicitly. The short-gap threshold follows saved cleaning
-settings; `--max-gap` overrides it in current samples.
-Plot rendering requires Chrome or Chromium.
-
-## Clean
-
-```bash
-uv run adhd-dlip clean
-```
-
-This removes fully missing trials and interpolates internal gaps up to 500 input
-samples. Saves full-resolution `X.npy` and aligned `trials.parquet` in
-`data/cleaned/`, preserving timestamps and the source signal scale; long and edge
-gaps may remain NaN. Model input preparation averages samples, standardizes each
-trial, and zero-fills remaining gaps during tuning/training. Cleaning settings
-are stored under `adhd_dlip.preprocessing` in the Parquet schema metadata.
-Use `uv run adhd-dlip clean --help` for paths and preprocessing options.
-
-For either model, an optional second channel flags missing inputs after averaging
-and before zero-filling: `1` when an entire averaging window is missing, `0` when it contains
-observations. Gaps interpolated during cleaning are not marked. The channel is
-enabled by default; use `--no-missingness-mask` to disable it.
-
-See the [CLI reference](cli.md) for source and path options, or the
-[Python API reference](api.md) for individual preparation functions.
-
-## Train CNN
-
-Train and evaluate the CNN on `data/cleaned/`:
-
-```bash
-uv run adhd-dlip train
-```
-
-Use `uv run adhd-dlip train --help` for input and training options.
-For loading inputs in Python, see the [API reference](api.md#model-inputs).
+The loader follows `signal_row` and preserves missing samples. Labels are `0`
+for controls and `1` for ADHD off medication. Split by participant to keep each
+child's trials together. `inspect_dataset` returns summaries and per-trial and
+participant tables; `plot_inspection` returns quality figures for a report.

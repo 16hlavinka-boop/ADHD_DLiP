@@ -1,1 +1,1 @@
-"""Translate user input into service calls through interfaces such as the CLI."""
+"""User interfaces that call library services and present their results."""

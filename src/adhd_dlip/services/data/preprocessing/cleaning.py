@@ -1,0 +1,143 @@
+"""Clean pupil trials and save aligned full-resolution datasets."""
+
+import json
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
+from scipy.interpolate import CubicSpline  # type: ignore[import-untyped]
+
+from adhd_dlip.services.data.provenance import (
+    SOURCE_ID_KEY,
+    dataset_fingerprint,
+    read_source_id,
+)
+
+
+def remove_fully_missing_trials(
+    X: np.ndarray, y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Drop trials containing only NaNs and their corresponding labels."""
+    X = np.asarray(X)
+    y = np.asarray(y)
+    if X.ndim != 2 or y.ndim != 1 or len(X) != len(y):
+        raise ValueError("X must be 2D and y must contain one label per trial.")
+    keep = ~np.isnan(X).all(axis=1)
+    return X[keep], y[keep]
+
+
+def interpolate_short_gaps(X: np.ndarray, max_gap: int = 500) -> np.ndarray:
+    """Cubic-spline interpolate internal NaN gaps no longer than max_gap."""
+    if not isinstance(max_gap, (int, np.integer)) or max_gap < 0:
+        raise ValueError("max_gap must be a non-negative integer.")
+    X = np.array(X, dtype=float, copy=True)
+    if X.ndim != 2:
+        raise ValueError("X must be a 2D array of trials.")
+
+    for row in X:
+        missing = np.isnan(row)
+        edges = np.diff(np.r_[False, missing, False].astype(np.int8))
+        starts = np.flatnonzero(edges == 1)
+        ends = np.flatnonzero(edges == -1)
+        for start, end in zip(starts, ends, strict=True):
+            if end - start > max_gap or start == 0 or end == len(row):
+                continue
+            left = np.flatnonzero(~missing[:start])[-2:]
+            right = end + np.flatnonzero(~missing[end:])[:2]
+            support = np.concatenate((left, right))
+            if len(support) >= 4:
+                row[start:end] = CubicSpline(support, row[support])(
+                    np.arange(start, end)
+                )
+    return X
+
+
+def clean_trials(
+    X: np.ndarray,
+    y: np.ndarray,
+    max_gap: int = 500,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Remove empty trials and fill short gaps, preserving sampling and scale."""
+    X, y = remove_fully_missing_trials(X, y)
+    X = interpolate_short_gaps(X, max_gap=max_gap)
+    return X, y
+
+
+def clean_dataset(
+    input_dir: Path = Path("data/prepared"),
+    output_dir: Path = Path("data/cleaned"),
+    *,
+    max_gap: int = 500,
+) -> Path:
+    """Save cleaned signals and matching trial metadata in a new directory.
+
+    Follow signal_row when loading trials, drop fully missing trials, and reset
+    signal_row for the cleaned arrays. Preserve timestamps and sample count.
+    Record cleaning settings in Parquet schema metadata;
+    max_gap is measured in input samples. Long and edge gaps can remain NaN.
+    """
+    if output_dir.exists():
+        raise FileExistsError(f"Choose a new output directory; {output_dir} exists.")
+    input_id = dataset_fingerprint(input_dir)
+    source_id = read_source_id(input_dir / "trials.parquet") or input_id
+    signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
+    trials = pq.read_table(input_dir / "trials.parquet")
+    if signals.ndim != 2 or not signals.shape[1] or not trials.num_rows:
+        raise ValueError("Cleaning requires non-empty 2D signals and trial metadata.")
+    if not {"signal_row", "subject_id", "adhd_label"} <= set(trials.column_names):
+        raise ValueError("Trial metadata requires signal_row, subject_id, adhd_label.")
+    rows = trials["signal_row"].to_numpy()
+    if (
+        rows.dtype.kind not in "iu"
+        or rows.min() < 0
+        or rows.max() >= len(signals)
+        or len(np.unique(rows)) != len(rows)
+    ):
+        raise ValueError("signal_row must uniquely identify existing signal rows.")
+
+    # Carry metadata indices through cleaning so all trial details stay aligned.
+    cleaned, kept = clean_trials(
+        signals[rows],
+        np.arange(trials.num_rows),
+        max_gap=max_gap,
+    )
+    if not len(cleaned):
+        raise ValueError("No trials remain after removing fully missing signals.")
+    trials = trials.take(pa.array(kept))
+    trials = trials.set_column(
+        trials.schema.get_field_index("signal_row"),
+        "signal_row",
+        pa.array(np.arange(len(cleaned), dtype=np.int64)),
+    )
+    if "time_ms" in trials.column_names:
+        timestamps = trials["time_ms"].combine_chunks()
+        if timestamps.null_count or not np.all(
+            pc.list_value_length(timestamps).to_numpy() == signals.shape[1]
+        ):
+            raise ValueError("time_ms must contain one timestamp per input sample.")
+    settings = {
+        "input_dir": str(input_dir.resolve()),
+        "input_samples_per_trial": signals.shape[1],
+        "output_samples_per_trial": cleaned.shape[1],
+        "drop_fully_missing_trials": True,
+        "max_gap": max_gap,
+        "max_gap_unit": "input_samples",
+        "interpolation": "cubic_spline",
+        "subsampling": "none",
+        "standardization": "none",
+    }
+    trials = trials.replace_schema_metadata(
+        {
+            **(trials.schema.metadata or {}),
+            SOURCE_ID_KEY: source_id.encode(),
+            b"adhd_dlip.preprocessing": json.dumps(settings).encode(),
+        }
+    )
+    if dataset_fingerprint(input_dir) != input_id:
+        raise ValueError("Source dataset files changed during cleaning; run again.")
+    output_dir.mkdir(parents=True)
+    np.save(output_dir / "X.npy", cleaned, allow_pickle=False)
+    pq.write_table(trials, output_dir / "trials.parquet", compression="zstd")
+    return output_dir

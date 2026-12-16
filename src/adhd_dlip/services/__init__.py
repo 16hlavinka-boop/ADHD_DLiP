@@ -1,1 +1,1 @@
-"""Reusable project logic, independent of the command-line interface."""
+"""Reusable data preparation, training, and experiment workflows."""

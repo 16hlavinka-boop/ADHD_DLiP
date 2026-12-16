@@ -7,15 +7,17 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from adhd_dlip.services.models import load_sequence_data
-from adhd_dlip.services.preprocessing.missing_values_clean import (
+from adhd_dlip.services.data.preprocessing.cleaning import (
     clean_dataset,
     clean_trials,
     interpolate_short_gaps,
     remove_fully_missing_trials,
+)
+from adhd_dlip.services.data.preprocessing.transforms import (
     standardize_trials,
     subsample_trials,
 )
+from adhd_dlip.services.modeling.keras.inputs import load_sequence_data
 
 
 def test_remove_fully_missing_trials_keeps_labels_aligned():

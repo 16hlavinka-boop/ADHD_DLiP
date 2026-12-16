@@ -4,15 +4,16 @@ import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import pytest
 
-from adhd_dlip.services.experiments import load_nested_cv_runs, save_nested_cv_run
-from adhd_dlip.services.models import baseline_models
-from adhd_dlip.services.models.baseline_models import (
-    run_logistic_regression,
-    run_naive_bayes,
-    run_nested_baseline_models,
-    run_support_vector_machine,
+from adhd_dlip.features import extract_trend_features
+from adhd_dlip.services.experiments.records import (
+    load_nested_cv_runs,
+    save_nested_cv_run,
 )
-from adhd_dlip.services.models.features import extract_trend_features
+from adhd_dlip.services.modeling.sklearn import fit as baseline_models
+from adhd_dlip.services.modeling.sklearn import validate as baseline_validation
+from adhd_dlip.services.modeling.sklearn.validate import (
+    run_nested_baseline_models,
+)
 
 
 def _feature_data() -> pd.DataFrame:
@@ -34,11 +35,16 @@ def _feature_data() -> pd.DataFrame:
 
 
 @pytest.mark.parametrize(
-    "run_model",
-    [run_naive_bayes, run_logistic_regression, run_support_vector_machine],
+    "classifier",
+    ["naive_bayes", "logistic_regression", "support_vector_machine"],
 )
-def test_baseline_classifier_uses_participant_split_and_imputation(run_model):
-    result = run_model(_feature_data())
+def test_baseline_classifier_uses_participant_split_and_imputation(
+    classifier, monkeypatch
+):
+    monkeypatch.setattr(
+        baseline_models, "load_feature_dataset", lambda _: _feature_data()
+    )
+    result = baseline_models.run_baseline_models(classifiers=(classifier,))[classifier]
 
     assert len(result.y_true) == len(result.evaluation_ids) == 6
     assert result.split["train"]
@@ -89,7 +95,7 @@ def test_nested_baseline_search_round_trips_with_inner_and_outer_folds(
 ):
     (tmp_path / "features.parquet").write_bytes(b"features")
     monkeypatch.setattr(
-        baseline_models, "load_feature_dataset", lambda _: _feature_data()
+        baseline_validation, "load_feature_dataset", lambda _: _feature_data()
     )
 
     results = run_nested_baseline_models(
