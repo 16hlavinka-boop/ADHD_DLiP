@@ -73,34 +73,43 @@ averaged together, and no new standardization or interpolation is applied. The
 saved saturation fraction counts finite bins outside the display range. The
 prompt explains the encoding; sample bins do not imply aligned elapsed timestamps.
 
-Create an API key in [Google AI Studio](https://aistudio.google.com/apikey)
-using a free-tier project. From the repository root:
+Start your [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy) in a
+separate terminal. For an existing checkout and virtual environment:
 
 ```bash
-cp .env.example .env
+cd /path/to/UvA-AI-proxy
+source .venv/bin/activate
+HOST=127.0.0.1 bash start.sh
 ```
 
-Edit `.env` and set `GEMINI_API_KEY` to your key, then start the dashboard:
+Follow the proxy's browser sign-in if requested. Its `SESSION_TOKEN` stays with
+the proxy; do not copy it into this project. Access uses your UvA account and its
+limits. Leave the proxy running, then launch the dashboard from this repository:
 
 ```bash
 uv run adhd-dlip-dashboard
 ```
 
-The dashboard launcher loads `.env` from the working directory automatically.
-The file is optional, and exported environment variables take precedence.
-`.env` is ignored by Git; `.env.example` contains only an empty setting.
-Library imports do not load `.env`; notebooks can use an exported key or call
-`dotenv.load_dotenv()` explicitly. Previewing images and reading saved responses
-need no key. The default model is
-`gemini-4-hydrogen`; model availability and quotas depend on the project. Keep
-billing disabled to stay on the free tier. The app does not check billing status.
-Requests start only through **Run fold**, **Run fold again**, or **Run all folds**,
-without model fallback. Temporary HTTP 408, 500, 502, 503, and 504 errors and
-connection/read timeouts receive up to three retries with 2, 4, and 8 second base
-waits plus 0–2 seconds of jitter.
-Attempt numbers and retry countdowns appear for both single-fold and batch runs.
-Quota (429), authentication, and other client errors stop immediately. Each
-request uses a 120-second network timeout, also shown in its waiting status.
+In **Exp: LLM**, **Proxy URL** defaults to `http://127.0.0.1:8000` (without `/v1`).
+The default model is `gpt-4o`; use the full ID of an image-capable model exposed by
+the proxy's `/v1/models`. The returned ID must match; there is no model fallback.
+Previewing images and reading saved responses need no running proxy.
+
+Optionally copy `.env.example` to `.env` and set `UVA_PROXY_URL` for another host
+or port. The launcher loads `.env` automatically; exported environment variables
+take precedence. `.env` is ignored by Git. Library imports do not load `.env`;
+notebooks can export the variable, call `dotenv.load_dotenv()`, or pass
+`APIConfig(proxy_url="http://127.0.0.1:8000")`. No API key is needed in this project.
+
+Requests start only through **Run fold**, **Run fold again**, or **Run all folds**.
+Every attempt uploads all PNGs by anonymous filename into a fresh conversation,
+then submits the prompt and filename-to-role mapping. An unconfirmed upload stops
+the request before classification. Upload progress, attempt numbers and retry
+countdowns appear for both single-fold and batch runs. Temporary HTTP 408, 500,
+502, 503, and 504 errors and connection/read timeouts receive up to three retries
+with 2, 4, and 8 second base waits plus 0–2 seconds of jitter. Authentication and
+quota errors stop immediately. Each upload/completion uses a 120-second network
+timeout. The proxy ignores temperature and token-limit settings, so none are sent.
 Each request contains:
 
 - A balanced, seeded sample of labeled **training** participants: three per group
@@ -121,8 +130,8 @@ Select **All folds** under **Run for** to assess the whole dataset.
 Completed matching responses are reused unless **Rerun completed folds** is
 checked. An error that cannot be retried, or exhausting the retry limit, stops
 the batch while keeping saved responses. Run it again to resume through completed
-matches. Cached batches need no key; an uncached fold requires one. Editing
-controls never starts a request.
+matches. Cached batches need no running proxy; an uncached fold requires an
+active proxy session. Editing controls never starts a request.
 
 The default prompt describes the encoding and reference-based task. It requests
 one JSON object with a `predictions` array: exactly one entry per assessment image,
@@ -141,7 +150,7 @@ Held-out accuracy and prediction coverage summarize the displayed folds. Accurac
 uses every held-out participant as its denominator: abstentions and invalid
 outputs count as unanswered failures. The confusion matrix shows counts and
 percentages within each actual group, with an unanswered column when needed.
-True labels are attached locally for scoring and never enter the Gemini request.
+True labels are attached locally for scoring and never enter the UvA proxy request.
 
 Responses and all input PNGs are saved under `results/api/<request-id>/`.
 Matching requires the exact ordered images, reference labels, partitions, fold

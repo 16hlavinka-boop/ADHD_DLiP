@@ -70,7 +70,7 @@ image settings, and PNG hashes. Labels are not embedded in the images or manifes
 Matching images are reused. Preparation regenerates stale or damaged artifacts;
 LLM experiments only load prepared images and reject mismatches. Signal files are
 unchanged. `load_image_dataset(dataset)` returns the same images used by previews
-and Gemini requests.
+and UvA proxy requests.
 
 ## Load aligned trials
 

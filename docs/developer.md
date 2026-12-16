@@ -26,7 +26,7 @@ controls and presentation. Services do not import adapters.
 | `services.features` | Feature-dataset preparation and storage. |
 | `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
 | `services.modeling.keras` | CNN/LSTM inputs, fitting, Optuna search, and refitting. |
-| `services.modeling.api` | Reference/assessment fold images and stateless Gemini requests; provider code lives in `models/`. |
+| `services.modeling.api` | Reference/assessment fold images and isolated UvA proxy requests; provider code lives in `models/`. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
 | `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
@@ -65,7 +65,7 @@ derived datasets, while each record also fingerprints its actual input artifact.
 See the [Python API](api.md), [documentation setup](documentation.md), and
 [contribution policy](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md).
 
-API experiments use the [Gemini Interactions API](https://aistudio.google.com/docs/interactions-overview)
+API experiments use the [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy)
 and reuse generic data loading, provenance, and outer participant splits. The API
 backend loads participant PNGs from `services.data.images`, selects balanced,
 seeded training references, and sends their labeled
@@ -79,13 +79,22 @@ are stored separately from request metadata and are never transmitted.
 models. API evaluations have no artificial fitting or inner-search fields.
 Abstentions count as accuracy failures, with coverage reported and ROC-AUC withheld
 unless all participants have scores. The dashboard previews each exact PNG sent
-by the library. Credentials come from the environment, and matching includes the
-ordered images, reference labels, partitions, split settings, model, prompt, data
-identity, API revision, and output-token limit. The only extra dependency is
+by the library. The proxy owns authentication; the library needs only its root
+URL. Matching includes the ordered images, reference labels, partitions, split
+settings, model, prompt, data identity, proxy URL, and client protocol version. The only extra dependency is
 Matplotlib (`api` extra), used for static PNG rendering without a browser.
 Image preparation saves reusable PNGs and a dataset/settings/hash manifest under
 the input dataset's `images/` folder. Model execution never renders images.
-The Gemini client retries temporary HTTP failures at most three times with
-exponential backoff and jitter; transport status callbacks report attempts and
-countdowns without coupling services to Streamlit. Quota and credential failures
-are not retried. Prepared images and response records share atomic file writes.
+The UvA client uploads named PNGs through `/upload?chat_thread_id=...`, checks
+acknowledgements, then calls `/v1/chat/completions` with the same thread ID and a
+filename-to-role mapping. It avoids inline attachments because the proxy assigns
+them identical filenames and logs upload errors without failing the request.
+Every attempt starts a fresh conversation, keeping folds and retries isolated.
+The client retries temporary HTTP failures at most three times with exponential
+backoff and jitter. Status callbacks report uploads, attempts and countdowns
+without coupling services to Streamlit. Upstream authentication/quota errors
+wrapped in proxy HTTP 502 responses are not retried. No temperature or output
+limit is sent because this proxy ignores those settings. Returned model IDs must
+match the full requested ID. Raw Chat Completions responses and the proxy thread
+ID are saved; only stopped, valid prediction sets qualify for reuse.
+Prepared images and response records share atomic file writes.

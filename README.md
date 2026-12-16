@@ -38,9 +38,10 @@ uv run adhd-dlip-dashboard
 ```
 
 The **Exp: LLM** tab previews unannotated trial heatmaps and sends them with an editable
-prompt to Gemini (default: `gemini-4-hydrogen`). Copy `.env.example` to `.env`,
-fill in `GEMINI_API_KEY` from a free-tier project, and start with
-`uv run adhd-dlip-dashboard`. The launcher loads `.env` automatically.
+prompt through a running [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy)
+(default model: `gpt-4o`). Start the proxy with your UvA session, then launch the
+dashboard. Its **Proxy URL** defaults to `http://127.0.0.1:8000`; an optional
+`.env` can set `UVA_PROXY_URL`. No API key is needed in this project.
 Responses are saved locally;
 see the [usage guide](docs/usage.md).
 
