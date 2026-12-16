@@ -4,7 +4,6 @@ from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.api.inputs import (
     APIFold,
     prepare_api_folds,
-    prepare_participant_image,
 )
 from adhd_dlip.services.modeling.api.run import run_api_batch, run_api_experiment
 from adhd_dlip.services.modeling.keras.config import (
@@ -23,7 +22,6 @@ __all__ = [
     "APIConfig",
     "APIFold",
     "prepare_api_folds",
-    "prepare_participant_image",
     "run_api_experiment",
     "run_api_batch",
     "CNNConfig",

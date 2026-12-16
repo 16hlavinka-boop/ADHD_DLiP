@@ -72,7 +72,7 @@ def run_api_batch(
             if on_status is not None:
                 on_status(f"Fold {number}/{config.outer_folds}: {message}")
 
-        report("Preparing fold images…")
+        report("Loading saved fold images…")
         fold = next(folds)
         yield run_api_experiment(
             fold,

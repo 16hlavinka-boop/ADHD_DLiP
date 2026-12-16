@@ -2,11 +2,12 @@
 
 from dataclasses import dataclass
 
+from adhd_dlip.services.data.images import (
+    HEATMAP_BIN_SIZE,
+    HEATMAP_RANGE,
+    HEATMAP_ROW_HEIGHT,
+)
 from adhd_dlip.services.modeling.config import DEFAULT_OUTER_FOLDS, DEFAULT_RANDOM_STATE
-
-HEATMAP_RANGE = (-4.0, 4.0)
-HEATMAP_BIN_SIZE = 8
-HEATMAP_ROW_HEIGHT = 4
 
 
 @dataclass(frozen=True)
