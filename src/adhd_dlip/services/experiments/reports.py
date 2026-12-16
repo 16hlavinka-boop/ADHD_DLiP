@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
+import plotly.graph_objects as go
 
 from adhd_dlip.services.experiments.records import NestedCVRunResult
 
@@ -18,6 +19,33 @@ _LABELS = {
     "n_layers": "Layers",
     "include_missingness_mask": "Missingness mask",
 }
+
+
+def confusion_figure(matrix: list[list[int]]) -> go.Figure:
+    """Counts and row percentages; optionally include an unanswered column."""
+    labels = ["Non-ADHD (0)", "ADHD (1)", "Unanswered"]
+    text = [
+        [
+            f"{count}<br>{count / sum(row):.1%}" if sum(row) else "0<br>—"
+            for count in row
+        ]
+        for row in matrix
+    ]
+    figure = go.Figure(
+        go.Heatmap(
+            z=matrix,
+            x=labels[: len(matrix[0])],
+            y=labels[:2],
+            text=text,
+            texttemplate="%{text}",
+            colorscale="Blues",
+            showscale=False,
+            hovertemplate="Actual: %{y}<br>Predicted: %{x}<br>%{text}<extra></extra>",
+        )
+    )
+    figure.update_layout(xaxis_title="Predicted group", yaxis_title="Actual group")
+    figure.update_yaxes(autorange="reversed")
+    return figure
 
 
 def parameter_label(name: str) -> str:

@@ -46,6 +46,8 @@ class APIFold:
     train_subjects: list[int]
     references: list[tuple[ParticipantImage, int]]
     assessments: list[ParticipantImage]
+    y_true: list[int]
+    dataset_path: str
 
     def __post_init__(self) -> None:
         reference_ids = [image.subject_id for image, _ in self.references]
@@ -53,6 +55,10 @@ class APIFold:
         if (
             self.outer_fold < 1
             or not self.assessments
+            or len(self.y_true) != len(self.assessments)
+            or any(
+                type(label) is not int or label not in (0, 1) for label in self.y_true
+            )
             or {label for _, label in self.references} != {0, 1}
             or len(set(reference_ids)) != len(reference_ids)
             or len(set(assessment_ids)) != len(assessment_ids)
@@ -130,6 +136,8 @@ def prepare_api_folds(
                 for subject in references
             ],
             assessments=[images[int(subject)] for subject in test],
+            y_true=[int(subject_labels[subject]) for subject in test],
+            dataset_path=str(input_dir.resolve()),
         )
 
 

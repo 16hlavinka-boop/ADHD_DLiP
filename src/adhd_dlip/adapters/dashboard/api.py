@@ -10,8 +10,10 @@ from adhd_dlip.adapters.dashboard.results import _run_storage
 from adhd_dlip.services.experiments.api import (
     APIResponse,
     api_response_rows,
+    evaluate_api_responses,
     find_api_response,
 )
+from adhd_dlip.services.experiments.reports import confusion_figure
 from adhd_dlip.services.modeling import (
     APIConfig,
     prepare_api_folds,
@@ -23,6 +25,17 @@ from adhd_dlip.services.modeling import (
 def _show_results(records: list[APIResponse]) -> None:
     """Show only held-out predictions, retaining raw outputs for inspection."""
     st.subheader("Held-out participant results")
+    metrics, matrix = evaluate_api_responses(records)
+    columns = st.columns(2)
+    columns[0].metric("Held-out accuracy", f"{metrics['Accuracy']:.1%}")
+    columns[1].metric("Prediction coverage", f"{metrics['Coverage']:.1%}")
+    st.caption(
+        "Accuracy includes all participants in the displayed folds; unanswered "
+        "predictions count as failures. Coverage is the fraction with valid scores."
+    )
+    st.subheader("Held-out confusion matrix")
+    st.plotly_chart(confusion_figure(matrix))
+    st.caption("Counts and percentages within each actual research group.")
     st.dataframe(
         api_response_rows(records),
         hide_index=True,
