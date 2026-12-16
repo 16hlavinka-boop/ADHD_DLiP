@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import multiprocessing as mp
+import os
 import pickle
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
@@ -10,6 +11,7 @@ from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from queue import Empty
+from threading import Thread
 from typing import TYPE_CHECKING
 
 from adhd_dlip.services.experiments.records import NestedCVFoldResult
@@ -29,6 +31,14 @@ _events: Queue[TrainingProgress] | None = None
 _cancelled: Event | None = None
 
 
+def _exit_with_parent() -> None:
+    """Stop training if the calling process was killed and could not clean up."""
+    parent = mp.parent_process()
+    if parent is not None:
+        parent.join()
+        os._exit(1)
+
+
 def _initialize_worker(
     events: Queue[TrainingProgress], cancelled: Event, threads: int, quiet: bool
 ) -> None:
@@ -38,6 +48,7 @@ def _initialize_worker(
 
     global _events, _cancelled
     _events, _cancelled = events, cancelled
+    Thread(target=_exit_with_parent, daemon=True).start()
     # On failure the parent can stop consuming events without blocking worker exit.
     events.cancel_join_thread()
     if quiet:
