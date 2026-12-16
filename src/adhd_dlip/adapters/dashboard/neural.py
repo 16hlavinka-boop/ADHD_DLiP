@@ -27,6 +27,7 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_OUTER_FOLDS,
     DEFAULT_TRIALS,
     DEFAULT_WORKERS,
+    effective_workers,
 )
 from adhd_dlip.services.modeling.keras.config import (
     KerasConfig,
@@ -187,7 +188,7 @@ def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
         f"**Run plan:** {f'tunes {tuned}' if space else 'all parameters fixed'} · "
         f"{outer_folds} outer folds × {candidates} × {inner_folds} inner folds, "
         f"plus one refit per outer fold = {fits} model fits · "
-        f"up to {min(workers, outer_folds)} outer folds at once."
+        f"up to {effective_workers(workers, outer_folds)} outer folds at once."
     )
     if st.button(label, key=f"run_{prefix}"):
         monitor = TrainingMonitor(

@@ -26,6 +26,7 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_OUTER_FOLDS,
     DEFAULT_TRIALS,
     DEFAULT_WORKERS,
+    effective_workers,
 )
 from adhd_dlip.services.modeling.keras.config import (
     ImageCNNConfig,
@@ -327,8 +328,7 @@ def run_nested_keras_cv[Config: KerasConfig](
     on_progress: ProgressCallback | None = None,
 ) -> NestedCVRunResult:
     """Tune on inner folds, refit their winner, and score held-out participants."""
-    if type(workers) is not int or workers < 1:
-        raise ValueError("Workers must be a positive integer.")
+    worker_count = effective_workers(workers, outer_folds)
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial per outer fold.")
     implementation_id = implementation_fingerprint(model_name)
@@ -352,7 +352,6 @@ def run_nested_keras_cv[Config: KerasConfig](
         inner_folds=inner_folds,
         random_state=config.random_state,
     )
-    worker_count = min(workers, outer_folds, os.cpu_count() or 1)
     threads = max(1, (os.cpu_count() or 1) // worker_count)
     if worker_count == 1:
         results = [
