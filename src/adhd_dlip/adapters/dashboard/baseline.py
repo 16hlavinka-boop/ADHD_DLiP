@@ -6,7 +6,7 @@ import streamlit as st
 
 from adhd_dlip.adapters.dashboard.results import (
     _run_storage,
-    _show_latest_nested_cv_run,
+    _show_latest_baseline_runs,
 )
 from adhd_dlip.services.data.provenance import (
     feature_dataset_fingerprint,
@@ -123,9 +123,4 @@ def _nested_baseline_experiment(
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Nested-CV experiment failed: {error}")
 
-    _show_latest_nested_cv_run(
-        output_dir,
-        fingerprint,
-        key="baseline",
-        models=tuple(BASELINE_CLASSIFIERS[key] for key in classifiers),
-    )
+    _show_latest_baseline_runs(output_dir, fingerprint, classifiers)

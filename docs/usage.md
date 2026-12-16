@@ -12,6 +12,19 @@ CNN, LSTM, and baseline experiments have separate tabs and use nested
 cross-validation. Saved results are available in Compare when their source data
 and outer participant folds match.
 
+In Exp: CNN and Exp: LSTM, check **Tune** for each parameter to search;
+unchecked parameters use their **Fixed value**. **Edit search** sets ranges,
+spacing, or candidate values; complete filter and kernel profiles use JSON.
+Uncheck all to evaluate one fixed configuration per outer fold. Fold counts are
+under **Validation**; epochs, seed, and trial budget are under **Run settings**.
+
+A saved run is shown when the whole configuration matches, including the
+implementation and runtime versions. Otherwise the tab offers **Tune and run
+nested CV**, or **Run nested CV** when every parameter is fixed. Reruns are
+explicit and save a fresh record; editing settings never starts training. During
+a run, progress bars track outer folds and trials, and live charts show
+per-epoch losses and each candidate's mean inner validation loss.
+
 ## Use the library
 
 Use the same functions in a notebook or report:

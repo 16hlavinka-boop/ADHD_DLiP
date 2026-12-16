@@ -78,32 +78,24 @@ def _run_storage(*, key: str) -> Path:
     return output_dir
 
 
-def _show_latest_nested_cv_run(
+def _show_latest_baseline_runs(
     output_dir: Path,
     fingerprint: str,
-    *,
-    key: str,
-    models: tuple[str, ...] | None = None,
+    classifiers: tuple[str, ...],
 ) -> None:
     runs, errors = load_nested_cv_runs(output_dir)
     for error in errors:
         st.warning(f"Skipped unreadable nested-CV run: {error}")
-    if models is None:
-        models = ("1D CNN",) if key == "cnn" else ("LSTM",)
-    baseline_keys = {
-        name: classifier for classifier, name in BASELINE_CLASSIFIERS.items()
-    }
-    for model in models:
-        session_key = (
-            f"latest_baseline_{baseline_keys[model]}_nested_run"
-            if key == "baseline"
-            else f"latest_{key}_nested_run"
-        )
+    for classifier in classifiers:
+        model = BASELINE_CLASSIFIERS[classifier]
         latest = _latest_matching_run(
-            runs, fingerprint, model=model, session_key=session_key
+            runs,
+            fingerprint,
+            model=model,
+            session_key=f"latest_baseline_{classifier}_nested_run",
         )
         if latest is not None:
-            _show_nested_cv_result(latest, key=f"{key}-nested-{model}")
+            _show_nested_cv_result(latest, key=f"baseline-nested-{model}")
 
 
 def _latest_matching_run(

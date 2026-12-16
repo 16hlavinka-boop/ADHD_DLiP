@@ -27,6 +27,20 @@ def _inspect(directory: str, fingerprint: str) -> InspectionReport:
     return inspect_dataset(Path(directory))
 
 
+@st.cache_data(show_spinner=False)
+def _cached_fingerprint(
+    directory: str, file_state: tuple[tuple[int, int, int], ...]
+) -> str:
+    """Share content hashing across tabs until file sizes or timestamps change."""
+    return dataset_fingerprint(Path(directory))
+
+
+def _fingerprint(directory: Path) -> str:
+    stats = [(directory / name).stat() for name in ("X.npy", "trials.parquet")]
+    state = tuple((stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns) for stat in stats)
+    return _cached_fingerprint(str(directory.resolve()), state)
+
+
 def _dataset_summary(report: InspectionReport) -> dict[str, str]:
     counts = report.subjects["label"].value_counts()
     return {
@@ -169,7 +183,7 @@ def render_data() -> Path:
             continue
         try:
             with st.spinner(f"Inspecting {path}…"):
-                report = _inspect(str(path.resolve()), dataset_fingerprint(path))
+                report = _inspect(str(path.resolve()), _fingerprint(path))
             summaries[label] = _dataset_summary(report)
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Cannot inspect {path}: {error}")
