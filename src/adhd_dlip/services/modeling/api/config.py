@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 
+from adhd_dlip.services.modeling.config import DEFAULT_OUTER_FOLDS, DEFAULT_RANDOM_STATE
+
 HEATMAP_RANGE = (-4.0, 4.0)
 HEATMAP_BIN_SIZE = 8
 HEATMAP_ROW_HEIGHT = 4
@@ -12,6 +14,9 @@ class APIConfig:
     """The selected model and the exact prompt sent with the participant image."""
 
     model: str = "gemini-4-hydrogen"
+    outer_folds: int = DEFAULT_OUTER_FOLDS
+    random_state: int = DEFAULT_RANDOM_STATE
+    references_per_group: int = 3
     prompt: str = (
         "You are assisting with an exploratory research analysis of pupillometry "
         "data. This is not a clinical assessment and must not be used to diagnose "
@@ -58,3 +63,7 @@ class APIConfig:
     def __post_init__(self) -> None:
         if not self.model.strip() or not self.prompt.strip():
             raise ValueError("Model and prompt must not be empty.")
+        if self.outer_folds < 2 or self.references_per_group < 1:
+            raise ValueError("Use at least two folds and one reference per group.")
+        if not 0 <= self.random_state < 2**32:
+            raise ValueError("Random state must be between 0 and 2**32 - 1.")

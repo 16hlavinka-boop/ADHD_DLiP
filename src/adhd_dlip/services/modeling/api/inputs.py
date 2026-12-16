@@ -1,6 +1,7 @@
 """Render participant images without labels or identifiers."""
 
 import hashlib
+from collections.abc import Iterator
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -16,7 +17,9 @@ from adhd_dlip.services.modeling.api.config import (
     HEATMAP_BIN_SIZE,
     HEATMAP_RANGE,
     HEATMAP_ROW_HEIGHT,
+    APIConfig,
 )
+from adhd_dlip.services.modeling.split import split_subjects_cv
 
 
 @dataclass(frozen=True)
@@ -33,6 +36,101 @@ class ParticipantImage:
     @property
     def image_id(self) -> str:
         return hashlib.sha256(self.png).hexdigest()
+
+
+@dataclass(frozen=True)
+class APIFold:
+    """Labeled training references and unlabeled assessments for one outer fold."""
+
+    outer_fold: int
+    train_subjects: list[int]
+    references: list[tuple[ParticipantImage, int]]
+    assessments: list[ParticipantImage]
+
+    def __post_init__(self) -> None:
+        reference_ids = [image.subject_id for image, _ in self.references]
+        assessment_ids = [image.subject_id for image in self.assessments]
+        if (
+            self.outer_fold < 1
+            or not self.assessments
+            or {label for _, label in self.references} != {0, 1}
+            or len(set(reference_ids)) != len(reference_ids)
+            or len(set(assessment_ids)) != len(assessment_ids)
+            or not set(reference_ids).issubset(self.train_subjects)
+            or set(self.train_subjects) & set(assessment_ids)
+        ):
+            raise ValueError(
+                "API folds require training-only references and held-out assessments."
+            )
+        if len({image.dataset_id for _, image, _ in self.named_images}) != 1:
+            raise ValueError("All fold images must come from the same dataset.")
+
+    @property
+    def named_images(self) -> list[tuple[str, ParticipantImage, int | None]]:
+        """Stable request-local names; assessment labels are never included."""
+        return [
+            (f"reference_{index}", image, label)
+            for index, (image, label) in enumerate(self.references, start=1)
+        ] + [
+            (f"assessment_{index}", image, None)
+            for index, image in enumerate(self.assessments, start=1)
+        ]
+
+
+def prepare_api_folds(
+    input_dir: Path, *, config: APIConfig, outer_fold: int | None = None
+) -> Iterator[APIFold]:
+    """Use shared outer splits and seeded, balanced training-only references.
+
+    References per group are capped at the smaller available training class.
+    Rendered images are reused across folds within this iterator. No prompt or
+    reference selection is tuned on held-out participants.
+    """
+    fingerprint = dataset_fingerprint(input_dir)
+    trials = pq.read_table(
+        input_dir / "trials.parquet", columns=["subject_id", "adhd_label"]
+    )
+    groups = trials["subject_id"].to_numpy()
+    labels = trials["adhd_label"].to_numpy()
+    partitions = split_subjects_cv(
+        labels, groups, config.outer_folds, config.random_state
+    )
+    if outer_fold is not None and not 1 <= outer_fold <= len(partitions):
+        raise ValueError("Selected outer fold is outside the configured range.")
+    subjects, first = np.unique(groups, return_index=True)
+    subject_labels = dict(zip(subjects.tolist(), labels[first].tolist(), strict=True))
+    images: dict[int, ParticipantImage] = {}
+    for index, (train, test) in enumerate(partitions, start=1):
+        if outer_fold is not None and index != outer_fold:
+            continue
+        by_group = [
+            [int(subject) for subject in train if subject_labels[subject] == label]
+            for label in (0, 1)
+        ]
+        count = min(config.references_per_group, *(len(group) for group in by_group))
+        rng = np.random.default_rng((config.random_state + index) % 2**32)
+        references = [
+            int(subject)
+            for group in by_group
+            for subject in rng.choice(group, size=count, replace=False)
+        ]
+        rng.shuffle(references)
+        for subject in references + test.tolist():
+            if subject not in images:
+                images[subject] = prepare_participant_image(input_dir, subject)
+                if images[subject].dataset_id != fingerprint:
+                    raise ValueError("Dataset changed while preparing API folds.")
+        if dataset_fingerprint(input_dir) != fingerprint:
+            raise ValueError("Dataset changed while preparing API folds.")
+        yield APIFold(
+            outer_fold=index,
+            train_subjects=train.tolist(),
+            references=[
+                (images[subject], int(subject_labels[subject]))
+                for subject in references
+            ],
+            assessments=[images[int(subject)] for subject in test],
+        )
 
 
 def available_participants(input_dir: Path) -> list[int]:
