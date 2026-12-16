@@ -20,8 +20,7 @@ from adhd_dlip.services.experiments.evaluation import (
     summarize_metrics,
 )
 from adhd_dlip.services.modeling.keras.config import (
-    CNNConfig,
-    LSTMConfig,
+    MODEL_CONFIGS,
     resolve_search_space,
     search_specification,
     validate_selection,
@@ -261,7 +260,7 @@ def _validate_nested_tuning(
 ) -> None:
     if not isinstance(fold.study, dict) or not isinstance(fold.parameters, dict):
         raise ValueError("Invalid nested tuning metadata.")
-    config_type = {"1D CNN": CNNConfig, "LSTM": LSTMConfig}[result.model]
+    config_type = MODEL_CONFIGS[result.model]
     config = config_type(
         **{field.name: result.parameters[field.name] for field in fields(config_type)}
     )
@@ -278,6 +277,7 @@ def _validate_nested_tuning(
         fold.study,
         result.model,
         config.input_length,
+        input_height=getattr(config, "input_height", None),
         overrides={
             "epochs": fold.selected_epochs,
             "random_state": (

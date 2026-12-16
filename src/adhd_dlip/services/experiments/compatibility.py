@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from adhd_dlip.services.modeling.keras.config import (
-    CNNConfig,
-    LSTMConfig,
+    ImageCNNConfig,
+    KerasConfig,
     SearchSpace,
     search_specification,
 )
@@ -40,7 +40,9 @@ def implementation_fingerprint(model: str) -> str:
 
     Code changes then prevent saved runs from being reused automatically.
     """
-    model_file = {"1D CNN": "cnn.py", "LSTM": "lstm.py"}[model]
+    model_file = {"1D CNN": "cnn.py", "LSTM": "lstm.py", "Image CNN": "image_cnn.py"}[
+        model
+    ]
     digest = hashlib.sha256()
     for name in (
         f"services/modeling/keras/models/{model_file}",
@@ -59,6 +61,13 @@ def implementation_fingerprint(model: str) -> str:
     ):
         digest.update(name.encode())
         digest.update((Path(__file__).parents[2] / name).read_bytes())
+    if model == "Image CNN":
+        for name in (
+            "services/modeling/keras/image_inputs.py",
+            "services/data/heatmaps.py",
+        ):
+            digest.update(name.encode())
+            digest.update((Path(__file__).parents[2] / name).read_bytes())
     return digest.hexdigest()
 
 
@@ -69,7 +78,7 @@ def _canonical(value: Any) -> str:
 def find_nested_run(
     records: list["NestedCVRunResult"],
     *,
-    config: CNNConfig | LSTMConfig,
+    config: KerasConfig,
     search_space: SearchSpace,
     model: str,
     dataset_id: str,
@@ -92,7 +101,11 @@ def find_nested_run(
             or record.parameters["outer_folds"] != outer_folds
             or record.parameters["inner_folds"] != inner_folds
             or record.parameters["n_trials"] != (n_trials if search_space else 1)
-            or record.parameters["input_length"] != config.input_length
+            or (record.parameters["input_length"] != config.input_length)
+            or (
+                isinstance(config, ImageCNNConfig)
+                and record.parameters.get("input_height") != config.input_height
+            )
         ):
             continue
         saved = type(config)(

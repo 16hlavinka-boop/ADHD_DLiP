@@ -14,8 +14,10 @@ from adhd_dlip.services.modeling.config import (
 )
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
-    LSTMConfig,
+    ImageCNNConfig,
+    KerasConfig,
     SearchSpace,
+    model_name,
 )
 from adhd_dlip.services.modeling.progress import ProgressCallback
 from adhd_dlip.services.modeling.sklearn.config import BaselineGrid
@@ -29,7 +31,11 @@ if TYPE_CHECKING:
 _training_lock = Lock()
 
 
-def _build_model(config: CNNConfig | LSTMConfig) -> keras.Model:
+def _build_model(config: KerasConfig) -> keras.Model:
+    if isinstance(config, ImageCNNConfig):
+        from adhd_dlip.services.modeling.keras.models.image_cnn import build_image_cnn
+
+        return build_image_cnn(config)
     if isinstance(config, CNNConfig):
         from adhd_dlip.services.modeling.keras.models.cnn import build_cnn
 
@@ -42,28 +48,28 @@ def _build_model(config: CNNConfig | LSTMConfig) -> keras.Model:
 def run_nested_experiment(
     input_dir: Path,
     *,
-    config: CNNConfig | LSTMConfig,
+    config: KerasConfig,
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     n_trials: int = DEFAULT_TRIALS,
     search_space: SearchSpace | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> NestedCVRunResult:
-    """Tune and evaluate a sequence model with nested participant folds.
+    """Tune and evaluate a Keras model with nested participant folds.
 
     Parameters in ``search_space`` are tuned on inner folds; the others keep
     their ``config`` values. ``None`` uses the default search and ``{}``
     evaluates the fixed configuration once per outer fold. ``on_progress``
     receives transient fold, trial, and epoch updates.
     """
-    from adhd_dlip.services.modeling.keras.validate import run_nested_sequence_cv
+    from adhd_dlip.services.modeling.keras.validate import run_nested_keras_cv
 
     with _training_lock:
-        return run_nested_sequence_cv(
+        return run_nested_keras_cv(
             input_dir,
             config=config,
             build_model=_build_model,
-            model_name="1D CNN" if isinstance(config, CNNConfig) else "LSTM",
+            model_name=model_name(config),
             outer_folds=outer_folds,
             inner_folds=inner_folds,
             n_trials=n_trials,

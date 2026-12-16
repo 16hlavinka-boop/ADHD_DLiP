@@ -1,4 +1,4 @@
-"""Nested participant-level cross-validation for sequence models."""
+"""Shared nested participant-level validation for Keras classifiers."""
 
 from collections.abc import Callable
 from dataclasses import asdict, replace
@@ -25,15 +25,16 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_TRIALS,
 )
 from adhd_dlip.services.modeling.keras.config import (
-    CNNConfig,
-    LSTMConfig,
+    ImageCNNConfig,
+    KerasConfig,
     SearchSpace,
     resolve_search_space,
 )
 from adhd_dlip.services.modeling.keras.inputs import (
+    configure_input_shape,
     load_sequence_data,
-    make_subject_bags,
-    prepare_sequence_inputs,
+    prepare_model_inputs,
+    select_participants,
 )
 from adhd_dlip.services.modeling.progress import (
     ProgressCallback,
@@ -47,7 +48,7 @@ if TYPE_CHECKING:
     import keras
 
 
-def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
+def run_nested_keras_cv[Config: KerasConfig](
     input_dir: Path = Path("data/cleaned"),
     *,
     config: Config,
@@ -60,7 +61,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     on_progress: ProgressCallback | None = None,
 ) -> NestedCVRunResult:
     """Tune on inner folds, refit their winner, and score held-out participants."""
-    from adhd_dlip.services.modeling.keras.fit import fit_sequence_model
+    from adhd_dlip.services.modeling.keras.fit import fit_model
     from adhd_dlip.services.modeling.keras.tune import tune_parameters
 
     if n_trials < 1:
@@ -69,7 +70,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     dataset_id = dataset_fingerprint(input_dir)
     source_id = read_source_id(input_dir / "trials.parquet")
     X, y, groups = load_sequence_data(input_dir)
-    config = replace(config, input_length=X.shape[1])
+    config = configure_input_shape(input_dir, config)
     space = resolve_search_space(config, search_space)
     effective_trials = n_trials if space else 1
     unit = "Trial" if space else "Configuration"
@@ -150,7 +151,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
         def score(
             candidate: Config,
             *,
-            X_outer: NDArray[np.float32] = X_outer,
+            X_outer: NDArray[Any] = X_outer,
             y_outer: NDArray[np.int64] = y_outer,
             groups_outer: NDArray[np.int64] = groups_outer,
             inner_partitions: list[
@@ -161,21 +162,17 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             histories: list[dict[str, Any]] = histories,
             trial_counts: dict[str, int] = trial_counts,
         ) -> float:
-            inputs = prepare_sequence_inputs(
-                X_outer,
-                candidate.subsample_factor,
-                include_missingness_mask=candidate.include_missingness_mask,
-            )
+            inputs = prepare_model_inputs(X_outer, candidate)
             losses = []
             best_epochs = []
             for inner_index, (inner_train_subjects, inner_val_subjects) in enumerate(
                 inner_partitions
             ):
-                X_train, train_mask, y_train = make_subject_bags(
-                    inputs, y_outer, groups_outer, inner_train_subjects
+                X_train, y_train = select_participants(
+                    inputs, y_outer, groups_outer, inner_train_subjects, candidate
                 )
-                X_val, val_mask, y_val = make_subject_bags(
-                    inputs, y_outer, groups_outer, inner_val_subjects
+                X_val, y_val = select_participants(
+                    inputs, y_outer, groups_outer, inner_val_subjects, candidate
                 )
                 report(
                     outer_index + 1,
@@ -186,7 +183,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                     trial=trial_counts["current"],
                     inner_fold=inner_index + 1,
                 )
-                _, history = fit_sequence_model(
+                _, history = fit_model(
                     replace(
                         candidate,
                         random_state=(
@@ -197,9 +194,9 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                         % 2**32,
                     ),
                     build_model,
-                    (X_train, train_mask),
+                    X_train,
                     y_train,
-                    (X_val, val_mask),
+                    X_val,
                     y_val,
                     verbose=0,
                     on_epoch=partial(
@@ -272,13 +269,9 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             "Refitting selected configuration",
             trial=study["best_trial"] + 1,
         )
-        inputs = prepare_sequence_inputs(
-            X_outer,
-            selected.subsample_factor,
-            include_missingness_mask=selected.include_missingness_mask,
-        )
-        X_train, train_mask, y_train = make_subject_bags(
-            inputs, y_outer, groups_outer, outer_train_subjects
+        inputs = prepare_model_inputs(X_outer, selected)
+        X_train, y_train = select_participants(
+            inputs, y_outer, groups_outer, outer_train_subjects, selected
         )
         refit_config = replace(
             selected,
@@ -286,10 +279,10 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             random_state=(config.random_state + outer_index * inner_folds + inner_folds)
             % 2**32,
         )
-        model, refit_history = fit_sequence_model(
+        model, refit_history = fit_model(
             refit_config,
             build_model,
-            (X_train, train_mask),
+            X_train,
             y_train,
             verbose=0,
             on_epoch=partial(
@@ -318,19 +311,16 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             "Evaluating outer test participants",
         )
         outer_test_mask = np.isin(groups, outer_test_subjects)
-        test_inputs = prepare_sequence_inputs(
-            X[outer_test_mask],
-            selected.subsample_factor,
-            include_missingness_mask=selected.include_missingness_mask,
-        )
-        X_test, test_mask, y_test = make_subject_bags(
+        test_inputs = prepare_model_inputs(X[outer_test_mask], selected)
+        X_test, y_test = select_participants(
             test_inputs,
             y[outer_test_mask],
             groups[outer_test_mask],
             outer_test_subjects,
+            selected,
         )
         y_prob = model.predict(
-            (X_test, test_mask), batch_size=selected.batch_size, verbose=0
+            X_test, batch_size=selected.batch_size, verbose=0
         ).ravel()
         metrics, confusion = evaluate_predictions(y_test, y_prob)
         results.append(
@@ -380,6 +370,14 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             "epoch_selection": "ceil of median best inner-fold epoch",
         }
     )
+    if isinstance(config, ImageCNNConfig):
+        parameters.update(
+            {
+                "input_representation": "Numeric heatmap + missingness mask",
+                "pixel_scale": "clipped [-4, 4] / 4",
+                "trial_padding": "missing",
+            }
+        )
     result = NestedCVRunResult(
         model=model_name,
         dataset_id=dataset_id,

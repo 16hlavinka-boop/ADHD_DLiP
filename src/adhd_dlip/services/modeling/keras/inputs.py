@@ -1,7 +1,8 @@
-"""Prepare cleaned trial signals for sequence-model fitting and participant bags."""
+"""Prepare cleaned trials and select participant inputs for Keras models."""
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -12,6 +13,7 @@ from adhd_dlip.services.data.preprocessing.transforms import (
     standardize_trials,
     subsample_trials,
 )
+from adhd_dlip.services.modeling.keras.config import ImageCNNConfig, KerasConfig
 
 
 def validate_cleaned_data(input_dir: Path) -> None:
@@ -109,3 +111,51 @@ def make_subject_bags(
         subject_labels[index] = labels[0]
 
     return bags, trial_mask, subject_labels
+
+
+type ModelInputs = NDArray[np.float32] | tuple[NDArray[np.float32], NDArray[np.bool_]]
+
+
+def configure_input_shape[Config: KerasConfig](
+    input_dir: Path, config: Config
+) -> Config:
+    """Infer raw sample length and, for image CNN, maximum participant trials."""
+    from dataclasses import replace
+
+    parameters = {"input_length": np.load(input_dir / "X.npy", mmap_mode="r").shape[1]}
+    if isinstance(config, ImageCNNConfig):
+        groups = pq.read_table(input_dir / "trials.parquet", columns=["subject_id"])[
+            "subject_id"
+        ].to_numpy()
+        _, counts = np.unique(groups, return_counts=True)
+        parameters["input_height"] = int(counts.max())
+    return replace(config, **parameters)
+
+
+def prepare_model_inputs(X: NDArray[Any], config: KerasConfig) -> NDArray[np.float32]:
+    if isinstance(config, ImageCNNConfig):
+        from adhd_dlip.services.modeling.keras.image_inputs import prepare_image_inputs
+
+        return prepare_image_inputs(X, config)
+    return prepare_sequence_inputs(
+        X,
+        config.subsample_factor,
+        include_missingness_mask=config.include_missingness_mask,
+    )
+
+
+def select_participants(
+    X: NDArray[np.float32],
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    subjects: NDArray[np.int64],
+    config: KerasConfig,
+) -> tuple[ModelInputs, NDArray[np.int64]]:
+    bags, mask, labels = make_subject_bags(X, y, groups, subjects)
+    if isinstance(config, ImageCNNConfig):
+        from adhd_dlip.services.modeling.keras.image_inputs import (
+            pad_participant_images,
+        )
+
+        return pad_participant_images(bags, mask, config), labels
+    return (bags, mask), labels

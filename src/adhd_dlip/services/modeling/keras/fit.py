@@ -1,4 +1,4 @@
-"""Shared participant-bag fitting for CNN and LSTM models."""
+"""Shared Keras fitting and validation-based early stopping."""
 
 from collections.abc import Callable
 
@@ -6,24 +6,23 @@ import keras
 import numpy as np
 from numpy.typing import NDArray
 
-from adhd_dlip.services.modeling.keras.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.modeling.keras.config import KerasConfig
+from adhd_dlip.services.modeling.keras.inputs import ModelInputs
 from adhd_dlip.services.modeling.progress import EpochCallback
 
-BagInputs = tuple[NDArray[np.float32], NDArray[np.bool_]]
 
-
-def fit_sequence_model[Config: CNNConfig | LSTMConfig](
+def fit_model[Config: KerasConfig](
     candidate: Config,
     build_model: Callable[[Config], keras.Model],
-    X_train: BagInputs,
+    X_train: ModelInputs,
     y_train: NDArray[np.int64],
-    X_val: BagInputs | None = None,
+    X_val: ModelInputs | None = None,
     y_val: NDArray[np.int64] | None = None,
     *,
     verbose: int = 2,
     on_epoch: EpochCallback | None = None,
 ) -> tuple[keras.Model, dict[str, list[float]]]:
-    """Fit bags for fixed epochs, or restore the best weights when validating."""
+    """Fit inputs for fixed epochs, or restore the best weights when validating."""
     if (X_val is None) != (y_val is None):
         raise ValueError("Validation inputs and labels must be supplied together.")
     keras.backend.clear_session()
