@@ -163,6 +163,17 @@ def render_api_experiment(input_dir: Path) -> None:
             ),
             key="api_references",
         )
+    row_seed = st.number_input(
+        "Row-order seed",
+        min_value=0,
+        max_value=2**32 - 1,
+        value=APIConfig.row_order_seed,
+        key="api_row_seed",
+        help=(
+            "Use the seed prepared in Data. "
+            "This does not change validation folds or references."
+        ),
+    )
     output_dir = _run_storage(key="api")
     st.caption(
         "Each request contains labeled training references and one held-out fold. "
@@ -177,13 +188,17 @@ def render_api_experiment(input_dir: Path) -> None:
             outer_folds=int(outer_folds),
             random_state=int(seed),
             references_per_group=int(references),
+            row_order_seed=int(row_seed),
         )
         if not all(
             (input_dir / name).is_file() for name in ("X.npy", "trials.parquet")
         ):
             st.info("Choose a pupil dataset, or prepare one in the Data tab.")
             return
-        if not (image_directory(input_dir) / IMAGE_MANIFEST).is_file():
+        if not (
+            image_directory(input_dir, row_order_seed=config.row_order_seed)
+            / IMAGE_MANIFEST
+        ).is_file():
             st.info("Prepare participant images for this dataset in the Data tab.")
             return
         scope = st.radio(
@@ -200,6 +215,7 @@ def render_api_experiment(input_dir: Path) -> None:
             config.outer_folds,
             config.random_state,
             config.references_per_group,
+            config.row_order_seed,
         )
         if st.button("Preview fold", key="api_preview_button"):
             with st.spinner("Loading fold images…"):

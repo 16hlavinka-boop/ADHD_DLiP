@@ -156,6 +156,12 @@ def _request_id(request: dict[str, Any]) -> str:
 
 
 def _request_metadata(fold: APIFold, config: APIConfig) -> dict[str, Any]:
+    if any(
+        image.representation.get("trial_order") != "seeded_shuffle"
+        or image.representation.get("row_order_seed") != config.row_order_seed
+        for _, image, _ in fold.named_images
+    ):
+        raise ValueError("Fold images must match the configured trial row order.")
     first_image = fold.references[0][0]
     return {
         "schema_version": 3,
@@ -169,6 +175,7 @@ def _request_metadata(fold: APIFold, config: APIConfig) -> dict[str, Any]:
         "outer_fold": fold.outer_fold,
         "outer_folds": config.outer_folds,
         "random_state": config.random_state,
+        "row_order_seed": config.row_order_seed,
         "references_per_group": config.references_per_group,
         "train_subjects": fold.train_subjects,
         "test_subjects": [image.subject_id for image in fold.assessments],

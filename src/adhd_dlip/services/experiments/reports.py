@@ -198,6 +198,7 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
             "Input dataset": Path(run.dataset_path).name,
             "Outer folds": str(parameters["outer_folds"]),
             "Random seed": str(parameters["random_state"]),
+            "Row-order seed": str(parameters["row_order_seed"]),
             "Outer fold split": run.comparison_key[:8],
             "References per group": str(parameters["references_per_group"]),
             "Prompt": parameters["prompt"],

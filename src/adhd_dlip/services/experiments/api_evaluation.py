@@ -28,6 +28,7 @@ def _settings(record: APIResponse) -> dict[str, Any]:
             "source_id",
             "outer_folds",
             "random_state",
+            "row_order_seed",
             "references_per_group",
             "api_protocol",
         )

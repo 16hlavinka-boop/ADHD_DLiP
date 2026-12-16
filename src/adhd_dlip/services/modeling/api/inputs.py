@@ -67,7 +67,7 @@ def prepare_api_folds(
     Saved images are loaded once and reused across folds within this iterator.
     No prompt or reference selection is tuned on held-out participants.
     """
-    images = load_image_dataset(input_dir)
+    images = load_image_dataset(input_dir, row_order_seed=config.row_order_seed)
     fingerprint = next(iter(images.values())).dataset_id
     trials = pq.read_table(
         input_dir / "trials.parquet", columns=["subject_id", "adhd_label"]
