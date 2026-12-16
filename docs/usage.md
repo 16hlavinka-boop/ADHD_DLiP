@@ -13,7 +13,9 @@ feature counts (also available as `summarize_feature_dataset`).
 CNN, LSTM, and baseline experiments have separate tabs and use nested
 cross-validation. Compare accepts any saved runs on the same source data. It
 lists the settings that differ and notes when outer folds differ, since scores
-are then not paired per fold.
+are then not paired per fold. A ranking chart orders runs by a chosen metric's
+outer-fold mean, with ± 1 SD bars (`reports.metric_ranking` and
+`reports.ranking_chart` in notebooks).
 
 In Exp: CNN and Exp: LSTM, check **Tune** for each parameter to search;
 unchecked parameters use their **Fixed value**. **Edit search** sets ranges,

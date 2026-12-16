@@ -403,6 +403,71 @@ def search_chart(unit: str, colors: list[str] | None = None) -> dict[str, Any]:
     }
 
 
+def metric_ranking(runs: list[NestedCVRunResult], metric: str) -> pd.DataFrame:
+    """Runs ranked by a metric's outer-fold mean, with its sample SD."""
+    rows = []
+    for run in runs:
+        mean, spread = run.metrics_summary[metric]
+        rows.append(
+            {
+                "Run": f"{run.model} · {run.run_id}",
+                "Mean": mean,
+                "SD": spread,
+                "Low": mean - spread,
+                "High": mean + spread,
+                "Outer folds": len(run.folds),
+            }
+        )
+    table = pd.DataFrame(rows).sort_values("Mean", ascending=False)
+    table.insert(0, "Rank", range(1, len(table) + 1))
+    return table.reset_index(drop=True)
+
+
+def ranking_chart(metric: str, color: str | None = None) -> dict[str, Any]:
+    """Mean ± 1 SD per run as a dot with an error bar, best first."""
+    y = {
+        "field": "Run",
+        "type": "nominal",
+        "title": None,
+        "sort": {"field": "Mean", "order": "descending"},
+    }
+    tooltip = [
+        {"field": "Rank", "type": "quantitative"},
+        {"field": "Run", "type": "nominal"},
+        {"field": "Mean", "type": "quantitative", "format": ".3f"},
+        {"field": "SD", "type": "quantitative", "format": ".3f"},
+        {"field": "Outer folds", "type": "quantitative"},
+    ]
+    color = color or chart_colors()[0]
+    return {
+        "layer": [
+            {
+                "mark": {"type": "rule", "strokeWidth": 2, "color": color},
+                "encoding": {
+                    "y": y,
+                    "x": {
+                        "field": "Low",
+                        "type": "quantitative",
+                        "title": f"{metric} · mean ± 1 SD across outer folds",
+                        "scale": {"zero": False},
+                    },
+                    "x2": {"field": "High"},
+                    "tooltip": tooltip,
+                },
+            },
+            {
+                "mark": {"type": "point", "filled": True, "size": 110, "color": color},
+                "encoding": {
+                    "y": y,
+                    "x": {"field": "Mean", "type": "quantitative"},
+                    "tooltip": tooltip,
+                },
+            },
+        ],
+        "height": {"step": 34},
+    }
+
+
 def with_data(spec: dict[str, Any], rows: pd.DataFrame) -> dict[str, Any]:
     """A complete Vega-Lite specification with the rows inlined."""
     return {

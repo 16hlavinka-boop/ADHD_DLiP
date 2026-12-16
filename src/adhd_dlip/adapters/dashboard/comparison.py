@@ -9,7 +9,11 @@ from adhd_dlip.services.experiments import (
     folds_paired,
     load_nested_cv_runs,
 )
-from adhd_dlip.services.experiments.reports import differences_table
+from adhd_dlip.services.experiments.reports import (
+    differences_table,
+    metric_ranking,
+    ranking_chart,
+)
 
 
 def render_comparison() -> None:
@@ -81,6 +85,19 @@ def render_comparison() -> None:
     )
     st.download_button(
         "Download comparison", table.to_csv(index=False), "comparison.csv", "text/csv"
+    )
+    st.subheader("Ranking")
+    metric = st.radio(
+        "Metric",
+        list(chosen[0].metrics_summary),
+        index=list(chosen[0].metrics_summary).index("ROC-AUC"),
+        horizontal=True,
+        key="compare_ranking_metric",
+    )
+    st.vega_lite_chart(metric_ranking(chosen, metric), ranking_chart(metric))
+    st.caption(
+        "Runs ranked by outer-fold mean; bars span ± 1 sample SD. Heavily "
+        "overlapping bars mean the ranking may not hold on other splits."
     )
     st.plotly_chart(figure)
     st.subheader("Differences")
