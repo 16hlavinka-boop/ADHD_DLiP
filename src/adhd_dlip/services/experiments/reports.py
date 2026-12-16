@@ -6,6 +6,7 @@ renderer, for example ``altair.Chart.from_dict(with_data(spec, rows))`` in a
 notebook. The dashboard renders the same tables and specifications.
 """
 
+from pathlib import Path
 from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
@@ -129,6 +130,86 @@ def selected_parameter_table(run: NestedCVRunResult) -> pd.DataFrame:
             for fold in run.folds
         ]
     )
+
+
+_PROTOCOL = {
+    "outer_folds",
+    "inner_folds",
+    "n_trials",
+    "search_space",
+    "epoch_selection",
+    "input_length",
+    "input_channels",
+    "random_state",
+    "model_family",
+    "classifier",
+    "feature_aggregation",
+}
+
+
+def _search_summary(spec: dict[str, Any]) -> str:
+    if spec["type"] == "categorical":
+        return "tuned: " + ", ".join(str(format_cell(c)) for c in spec["choices"])
+    summary = f"tuned: {spec['low']}–{spec['high']}"
+    if spec.get("log"):
+        summary += " (log)"
+    if spec.get("step") is not None:
+        summary += f" step {spec['step']}"
+    return summary
+
+
+def run_settings(run: NestedCVRunResult) -> dict[str, str]:
+    """Protocol, model values, and runtime of a run, as readable text."""
+    parameters = run.parameters
+    settings: dict[str, Any] = {
+        "Model": run.model,
+        "Input dataset": Path(run.dataset_path).name,
+        "Outer folds": parameters["outer_folds"],
+        "Inner folds": parameters["inner_folds"],
+        "Random seed": parameters.get("random_state"),
+        "Outer fold split": run.comparison_key[:8],
+        "Candidates per fold": parameters["n_trials"],
+        "Aggregation": parameters.get("feature_aggregation", "participant trial bag"),
+    }
+    if parameters.get("model_family") == "baseline":
+        grid: dict[str, list[Any]] = {}
+        for trial in run.folds[0].study["trials"]:
+            for name, value in trial["parameters"].items():
+                if value not in grid.setdefault(name, []):
+                    grid[name].append(value)
+        for name, values in grid.items():
+            settings[name] = "grid: " + ", ".join(map(str, values))
+    else:
+        space = parameters["search_space"]
+        # Fixed profiles show the layers built; a tuned depth keeps them whole.
+        layers = None if "n_layers" in space else parameters.get("n_layers")
+        for name in sorted(set(space) | set(parameters) - _PROTOCOL):
+            value = parameters.get(name)
+            if name in {"filters", "kernel_sizes"} and isinstance(value, list):
+                value = value[:layers]
+            settings[parameter_label(name)] = (
+                _search_summary(space[name]) if name in space else format_cell(value)
+            )
+    settings["Code version"] = (run.implementation_id or "—")[:12]
+    for package, version in run.versions.items():
+        settings[f"Version: {package}"] = version
+    return {name: str(value) for name, value in settings.items()}
+
+
+def differences_table(runs: list[NestedCVRunResult]) -> pd.DataFrame:
+    """Settings that differ between runs: one row per setting, one column per run."""
+    settings = [run_settings(run) for run in runs]
+    names = list(dict.fromkeys(name for values in settings for name in values))
+    rows = [
+        {"Setting": name}
+        | {
+            f"{run.model} · {run.run_id}": values.get(name, "—")
+            for run, values in zip(runs, settings, strict=True)
+        }
+        for name in names
+        if len({values.get(name, "—") for values in settings}) > 1
+    ]
+    return pd.DataFrame(rows)
 
 
 def loss_points(

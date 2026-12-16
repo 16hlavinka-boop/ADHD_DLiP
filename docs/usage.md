@@ -11,8 +11,9 @@ The Data tab prepares and cleans pupil signals and extracts baseline features.
 A ready feature dataset is summarized with participant, class, trial, and
 feature counts (also available as `summarize_feature_dataset`).
 CNN, LSTM, and baseline experiments have separate tabs and use nested
-cross-validation. Saved results are available in Compare when their source data
-and outer participant folds match.
+cross-validation. Compare accepts any saved runs on the same source data. It
+lists the settings that differ and notes when outer folds differ, since scores
+are then not paired per fold.
 
 In Exp: CNN and Exp: LSTM, check **Tune** for each parameter to search;
 unchecked parameters use their **Fixed value**. **Edit search** sets ranges,
@@ -162,8 +163,9 @@ table.to_csv("comparison.csv", index=False)
 roc.write_html("roc.html", include_plotlyjs=True)
 ```
 
-Comparisons require the same source, outer participant folds, labels, and
-scoring rules. Outputs remain regular DataFrames, Plotly figures, and validated records;
+Comparisons require the same source data, participants, labels, and scoring
+rules; outer folds may differ (`folds_paired` tells whether they match), and
+`reports.differences_table` lists the settings that differ. Outputs remain regular DataFrames, Plotly figures, and validated records;
 report code does not need to import the dashboard. For fitted estimators or
 neural models, use the lower-level functions in `services.modeling`.
 

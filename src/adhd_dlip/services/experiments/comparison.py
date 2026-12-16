@@ -8,12 +8,15 @@ from adhd_dlip.services.experiments.records import NestedCVRunResult
 
 
 def compare_runs(runs: list[NestedCVRunResult]) -> tuple[pd.DataFrame, go.Figure]:
-    """Compare runs on the same source, outer participant folds, and scoring rules."""
+    """Compare runs on the same source data, participants, labels, and scoring.
+
+    Outer folds may differ; ``folds_paired`` tells whether scores are paired.
+    """
     if len(runs) < 2 or len({run.run_id for run in runs}) != len(runs):
         raise ValueError("Select at least two distinct saved runs.")
-    if len({run.comparison_key for run in runs}) != 1:
+    if len({run.source_key for run in runs}) != 1:
         raise ValueError(
-            "Comparisons require the same source and outer participant folds."
+            "Comparisons require the same source data, participants, and labels."
         )
     rows = []
     figure = go.Figure()
@@ -55,3 +58,8 @@ def compare_runs(runs: list[NestedCVRunResult]) -> tuple[pd.DataFrame, go.Figure
         template="plotly_white",
     )
     return pd.DataFrame(rows), figure
+
+
+def folds_paired(runs: list[NestedCVRunResult]) -> bool:
+    """True when every run used the same outer participant folds."""
+    return len({run.comparison_key for run in runs}) == 1

@@ -69,8 +69,26 @@ class NestedCVRunResult:
     )
 
     @property
+    def source_key(self) -> str:
+        """Group runs evaluated on the same source data, participants, and labels."""
+        labels = sorted(
+            {
+                (subject, label)
+                for fold in self.folds
+                for subject, label in zip(fold.test_subjects, fold.y_true, strict=True)
+            }
+        )
+        protocol = [
+            self.source_id or self.dataset_id,
+            labels,
+            self.evaluation_unit,
+            self.threshold,
+        ]
+        return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
+
+    @property
     def comparison_key(self) -> str:
-        """Group runs only when their dataset and outer participant folds match."""
+        """Identify runs whose dataset and outer participant folds both match."""
         folds = [
             {
                 "fold": fold.outer_fold,
