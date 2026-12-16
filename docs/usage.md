@@ -443,6 +443,43 @@ without the interruption; only the trial or refit each worker was training is
 repeated. Changing the data, settings, code, packages, or `WORKERS` in between starts
 the unfinished network over.
 
+### Why these settings
+
+| Setting | Values | Reason |
+| --- | --- | --- |
+| Splits | 3 | Scores depend on who is held out; repeating splits is recommended [1]. |
+| Folds | 5 outer × 3 inner, by participant | Tuning needs its own inner folds; holding out 10–20% for testing is recommended [1]. |
+| Refits | 10 per network | A network's score also depends on its random start, so the final predictions average ten trainings. |
+| Trials | 40 per outer fold | 40 random draws have a 95% chance of reaching the best 7% of settings (1 − 0.93⁴⁰); the search also learns from earlier trials. |
+| Epochs, patience | up to 100, 10 | With a limit of 50, 15% of earlier fits were cut off before they stopped improving. |
+| Learning rate | 1e-4–1e-2 (LSTM from 3e-4), log | Upper part of the LSTM study's 1e-6–1e-2 [2]; lower rates would not finish in 100 epochs. |
+| Batch size | 2, 4, 8 participants | Small batches of 2–32 generalize best [3]; an inner fit trains on about 27 participants. |
+| Dropout | 0–0.5 | From none to the common maximum. |
+| Subsampling, CNNs | 20, 40, 80 (50–12.5 Hz) | 20 Hz is enough to compare conditions [4]; 100 Hz was left out because it trains about 8 times slower. |
+| Subsampling, LSTM | 80, 160 (12.5–6.25 Hz) | Short sequences suit an LSTM and train faster; earlier folds all chose 80, the largest value then, so 160 was added [5]. |
+| CNN kernels | four profiles, 3 to 39 wide | Cover the common 8/5/3 [6] and 10/20/40 [7] kernels. |
+| CNN size | 2–6 layers, 8–64 base filters | Small to medium networks for 50 participants. |
+| LSTM size | 1–2 layers, 16–64 units | Lower part of the 20–200 units of the LSTM study [2], to limit the training time for 50 participants. |
+| Trial pooling | attention, mean | Standard options for bags of trials [8]. |
+| SVM | C 1e-3–1e3, gamma 1e-4–0.1, linear/RBF | Log grids within published ranges [9, 10]; larger gammas overfit with 172 features. |
+| Logistic regression | C 1e-5–100, L1 to L2 mix | Elastic net suits many correlated features; its mix is commonly tuned [10]. |
+
+Patience and epochs stay fixed: they control training and are not model
+choices. The image CNN always uses the missingness mask and mean pooling. Some ranges
+were widened after looking at earlier runs on the same participants, so describe the
+setup as informed by pilot runs.
+
+1. Varoquaux et al. (2017), [Assessing and tuning brain decoders](https://arxiv.org/abs/1606.05201)
+2. Greff et al. (2017), [LSTM: A search space odyssey](https://arxiv.org/abs/1503.04069)
+3. Masters and Luschi (2018), [Revisiting small batch training](https://arxiv.org/abs/1804.07612)
+4. Mathôt and Vilotijević (2022), [Methods in cognitive pupillometry](https://pmc.ncbi.nlm.nih.gov/articles/PMC10556184)
+5. Bengio (2012), [Practical recommendations for gradient-based training](https://arxiv.org/abs/1206.5533): extend a range when its best value is at the edge
+6. Wang et al. (2017), [Time series classification from scratch](https://arxiv.org/abs/1611.06455)
+7. Ismail Fawaz et al. (2020), [InceptionTime](https://arxiv.org/abs/1909.04939)
+8. Ilse et al. (2018), [Attention-based deep multiple instance learning](https://arxiv.org/abs/1802.04712)
+9. Hsu et al. (2003), [A practical guide to support vector classification](https://www.csie.ntu.edu.tw/~cjlin/papers/guide/guide.pdf)
+10. Probst et al. (2019), [Tunability](https://arxiv.org/abs/1802.09596)
+
 ## Report tables and figures
 
 ```python
