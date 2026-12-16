@@ -6,7 +6,12 @@ from typing import Any
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
+import plotly.graph_objects as go
 from IPython.display import HTML, display
+from plotly.offline import get_plotlyjs
+
+RESIZE = "window.dispatchEvent(new Event('resize'))"
+"""Charts measure their width too early in closed sections."""
 
 _STYLE = Path(__file__).with_name("report.css").read_text(encoding="utf-8")
 
@@ -18,6 +23,21 @@ def page(content: str) -> str:
 
 def show(content: str) -> None:
     display(HTML(page(content)))  # type: ignore[no-untyped-call]
+
+
+def setup() -> None:
+    """Embed the chart libraries once for all outputs."""
+    scripts = f"<script>{get_plotlyjs()}</script>"
+    display(HTML(scripts))  # type: ignore[no-untyped-call]
+
+
+def plotly(figure: go.Figure) -> str:
+    html: str = figure.to_html(
+        full_html=False,
+        include_plotlyjs=False,
+        config={"displaylogo": False, "responsive": True},
+    )
+    return html
 
 
 def _cell(value: Any) -> str:
@@ -51,3 +71,19 @@ def table(
         index=index, escape=False, border=0
     )
     return f'<div class="scroll{" wrap" if wrap else ""}">{html}</div>'
+
+
+def caption(text: str) -> str:
+    return f'<div class="caption">{text}</div>'
+
+
+def section(title: str, *content: str) -> str:
+    """Closed until it is clicked; charts inside get their width when it opens."""
+    return (
+        f'<details ontoggle="{RESIZE}">'
+        f"<summary>{title}</summary>{''.join(content)}</details>"
+    )
+
+
+def columns(left: str, right: str, style: str = "") -> str:
+    return f'<div class="columns {style}"><div>{left}</div><div>{right}</div></div>'

@@ -1,4 +1,13 @@
 .adhd { background: #fff; color: #1f2430; font: 14px/1.5 system-ui, sans-serif; }
+.adhd h3 { font-size: 17px; margin: 18px 0 6px; }
+.adhd summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
+.adhd .caption { color: #667085; font-size: 12.5px; margin: 4px 0 10px; }
+.adhd .split { border-top: 1px solid #e4e7ec; }
+
+/* Content side by side, or below each other on a narrow screen. */
+.adhd .columns { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.adhd .columns > div { flex: 1 1 440px; min-width: 0; }
+.adhd .folds > :last-child { flex: 0 0 320px; }
 
 /* Tables scroll inside their frame and keep their header in view. */
 .adhd .scroll { max-height: 420px; overflow: auto; }

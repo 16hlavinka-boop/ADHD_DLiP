@@ -10,10 +10,14 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import plotly.graph_objects as go
 
-from adhd_dlip.services.experiments.evaluation import EvaluationRun
+from adhd_dlip.services.experiments.evaluation import (
+    EvaluationRun,
+    evaluate_predictions,
+)
 from adhd_dlip.services.experiments.records import NestedCVRunResult
 
 LOSS_TITLE = "Binary cross-entropy"
@@ -55,6 +59,15 @@ def confusion_figure(matrix: list[list[int]]) -> go.Figure:
     )
     figure.update_yaxes(autorange="reversed")
     return figure
+
+
+def pooled_confusion(run: NestedCVRunResult | EvaluationRun) -> list[list[int]]:
+    """Actual by predicted groups of all held-out participants of one run."""
+    return evaluate_predictions(
+        np.asarray([value for fold in run.folds for value in fold.y_true], np.int64),
+        np.asarray([p for fold in run.folds for p in fold.y_prob], dtype=np.float64),
+        allow_unanswered=True,
+    )[1]
 
 
 def parameter_label(name: str) -> str:

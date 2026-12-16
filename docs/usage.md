@@ -412,7 +412,8 @@ The SVM grid compares linear/RBF kernels and unweighted/balanced classes with
 ## Report notebook
 
 `notebooks/experiments.ipynb` is the final experiment setup. It loads the data, tunes
-the three baselines, and shows a summary of the data. Everything, tuning included, is repeated on three splits of the participants.
+the three baselines, and shows the dashboard's tables and charts. Everything, tuning included, is repeated on three splits of the participants,
+and each model has its own section; click a split to see its folds and parameters.
 
 Open the notebook in Jupyter and choose **Run → Run All Cells**:
 
