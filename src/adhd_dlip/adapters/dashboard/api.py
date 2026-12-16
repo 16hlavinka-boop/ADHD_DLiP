@@ -58,9 +58,7 @@ def _show_results(records: list[APIResponse]) -> None:
         st.caption(f"Saved {record.created_at} · {record.request['model']}")
         st.text(record.text or "No text returned.")
         if not record.complete:
-            st.warning(
-                "Incomplete response or invalid assessment rows; see the raw output."
-            )
+            st.warning(record.validation_error or "No valid assessment predictions.")
         st.json({"request": record.request, "response": record.response})
         st.download_button(
             "Download fold record",
