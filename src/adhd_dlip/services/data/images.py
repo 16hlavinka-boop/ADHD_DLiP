@@ -15,6 +15,7 @@ from adhd_dlip.services.artifacts import atomic_write
 from adhd_dlip.services.data.heatmaps import (
     HEATMAP_BIN_SIZE,
     HEATMAP_RANGE,
+    heatmap_implementation_fingerprint,
     prepare_pupil_heatmap,
 )
 from adhd_dlip.services.data.loading import load_trial_data
@@ -63,6 +64,7 @@ def prepare_image_dataset(
     regenerated. Dataset hashing happens around the batch, not per participant.
     """
     fingerprint = dataset_fingerprint(input_dir)
+    implementation_id = heatmap_implementation_fingerprint()
     directory = input_dir / "images"
     try:
         images = _read_images(input_dir, fingerprint)
@@ -101,10 +103,13 @@ def prepare_image_dataset(
             progress_callback(done, len(subjects))
     if dataset_fingerprint(input_dir) != fingerprint:
         raise ValueError("Dataset changed while preparing images; prepare them again.")
+    if heatmap_implementation_fingerprint() != implementation_id:
+        raise ValueError("Heatmap preparation changed while generating images.")
     manifest = {
         "schema_version": 1,
         "dataset_id": fingerprint,
         "source_id": source_id,
+        "heatmap_implementation": implementation_id,
         "settings": IMAGE_SETTINGS,
         "participants": participants,
     }
@@ -130,6 +135,8 @@ def _read_images(input_dir: Path, fingerprint: str) -> dict[int, ParticipantImag
         or manifest["dataset_id"] != fingerprint
         or manifest["source_id"] != read_source_id(input_dir / "trials.parquet")
         or manifest["settings"] != IMAGE_SETTINGS
+        or manifest.get("heatmap_implementation")
+        != heatmap_implementation_fingerprint()
     ):
         raise ValueError("Saved images are stale; prepare participant images again.")
     images = {}

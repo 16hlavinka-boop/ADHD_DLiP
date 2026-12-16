@@ -1,6 +1,8 @@
 """Shared numeric pupil heatmaps for neural inputs and API image rendering."""
 
+import hashlib
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -10,6 +12,16 @@ from adhd_dlip.services.data.preprocessing.transforms import subsample_trials
 
 HEATMAP_RANGE = (-4.0, 4.0)
 HEATMAP_BIN_SIZE = 8
+
+
+def heatmap_implementation_fingerprint() -> str:
+    """Identify the shared numeric transform and its binning implementation."""
+    directory = Path(__file__).parent
+    digest = hashlib.sha256()
+    for name in ("heatmaps.py", "preprocessing/transforms.py"):
+        digest.update(name.encode())
+        digest.update((directory / name).read_bytes())
+    return digest.hexdigest()
 
 
 @dataclass(frozen=True)
