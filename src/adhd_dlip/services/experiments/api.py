@@ -45,28 +45,47 @@ class APIResponse:
 
     @property
     def predictions(self) -> dict[str, dict[str, Any]]:
-        """Validate complete held-out coverage, IDs, labels, and uncalibrated scores."""
+        """Return validated rows; invalid responses never become partial results."""
         try:
-            text = self.text.strip()
-            if (
-                self.response.get("model") != self.request["model"]
-                or self.response["choices"][0].get("finish_reason") != "stop"
-            ):
-                return {}
-            lines = text.splitlines()
-            if (
-                len(lines) >= 3
-                and lines[0].strip().lower() in {"```", "```json"}
-                and lines[-1].strip() == "```"
-            ):
-                text = "\n".join(lines[1:-1])
-            payload = json.loads(text)
-        except (ValueError, TypeError, KeyError):
+            return self._validated_predictions()
+        except ValueError:
             return {}
+
+    @property
+    def validation_error(self) -> str | None:
+        """Explain invalid output using the same validation used for scoring/cache."""
+        try:
+            self._validated_predictions()
+        except ValueError as error:
+            return str(error)
+        return None
+
+    def _validated_predictions(self) -> dict[str, dict[str, Any]]:
+        text = self.text.strip()
+        if self.response.get("model") != self.request["model"]:
+            raise ValueError("Returned model does not match the requested model.")
+        if self.response["choices"][0].get("finish_reason") != "stop":
+            raise ValueError("The completion did not finish normally.")
+        lines = text.splitlines()
+        fences = [
+            index for index, line in enumerate(lines) if line.strip().startswith("```")
+        ]
+        if (
+            len(fences) == 2
+            and lines[fences[0]].strip().lower() in {"```", "```json"}
+            and lines[fences[1]].strip() == "```"
+        ):
+            text = "\n".join(lines[fences[0] + 1 : fences[1]])
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            raise ValueError(
+                "Expected a JSON object or a single fenced JSON block."
+            ) from None
         if not isinstance(payload, dict) or not isinstance(
             payload.get("predictions"), list
         ):
-            return {}
+            raise ValueError("Response must contain a predictions array.")
         expected = {
             image["name"]
             for image in self.request["images"]
@@ -75,33 +94,51 @@ class APIResponse:
         parsed = {}
         for prediction in payload["predictions"]:
             if not isinstance(prediction, dict):
-                return {}
+                raise ValueError("Each prediction must be a JSON object.")
             name = prediction.get("participant_id")
-            if not isinstance(name, str) or name not in expected or name in parsed:
-                return {}
-            group, score = (
-                prediction.get("predicted_group"),
-                prediction.get("adhd_score"),
-            )
-            if not {"predicted_group", "adhd_score", "explanation"}.issubset(
-                prediction
-            ) or not isinstance(prediction["explanation"], str):
-                return {}
+            if not isinstance(name, str) or name not in expected:
+                raise ValueError(f"Unknown assessment ID: {name!r}.")
+            if name in parsed:
+                raise ValueError(f"Duplicate assessment ID: {name}.")
+            missing = {
+                "predicted_group",
+                "adhd_score",
+                "explanation",
+            } - prediction.keys()
+            if missing:
+                raise ValueError(
+                    f"{name}: missing fields: {', '.join(sorted(missing))}."
+                )
+            if not isinstance(prediction["explanation"], str):
+                raise ValueError(f"{name}: explanation must be text.")
+            group, score = prediction["predicted_group"], prediction["adhd_score"]
             if group is None:
                 if score is not None:
-                    return {}
-            elif (
-                type(group) is not int
-                or group not in (0, 1)
-                or not isinstance(score, (int, float))
-                or isinstance(score, bool)
-                or not math.isfinite(score)
-                or not 0 <= score <= 1
-                or group != int(score >= 0.5)
-            ):
-                return {}
+                    raise ValueError(f"{name}: abstentions require a null adhd_score.")
+            else:
+                if type(group) is not int or group not in (0, 1):
+                    raise ValueError(f"{name}: predicted_group must be 0, 1, or null.")
+                if (
+                    not isinstance(score, (int, float))
+                    or isinstance(score, bool)
+                    or not 0 <= score <= 1
+                    or not math.isfinite(score)
+                ):
+                    raise ValueError(
+                        f"{name}: adhd_score must be a number from 0 to 1."
+                    )
+                if group != int(score >= 0.5):
+                    raise ValueError(
+                        f"{name}: group disagrees with score threshold 0.5."
+                    )
             parsed[name] = prediction
-        return parsed if set(parsed) == expected else {}
+        if set(parsed) != expected:
+            raise ValueError(
+                "Missing assessment rows: "
+                + ", ".join(sorted(expected - parsed.keys()))
+                + "."
+            )
+        return parsed
 
     @property
     def complete(self) -> bool:
