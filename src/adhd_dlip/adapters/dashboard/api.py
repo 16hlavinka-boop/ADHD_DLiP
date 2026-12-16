@@ -62,7 +62,8 @@ def render_api_experiment(input_dir: Path) -> None:
         has_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
         if not has_key:
             st.info(
-                "Set GEMINI_API_KEY before starting the dashboard to send requests."
+                "Set GEMINI_API_KEY in .env or your environment, "
+                "then restart the dashboard."
             )
         if st.button(
             "Run again" if record is not None else "Send to Gemini",

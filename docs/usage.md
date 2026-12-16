@@ -67,8 +67,25 @@ averaged together, and no new standardization or interpolation is applied. The
 saved saturation fraction counts finite bins outside the display range. The
 prompt explains the encoding; sample bins do not imply aligned elapsed timestamps.
 
-Use a [Gemini free-tier project](https://aistudio.google.com/api-keys), export its
-key as `GEMINI_API_KEY`, and restart the dashboard. The default model is
+Create an API key in [Google AI Studio](https://aistudio.google.com/apikey)
+using a free-tier project. From the repository root:
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set `GEMINI_API_KEY` to your key, then start the dashboard:
+
+```bash
+uv run adhd-dlip-dashboard
+```
+
+The dashboard launcher loads `.env` from the working directory automatically.
+The file is optional, and exported environment variables take precedence.
+`.env` is ignored by Git; `.env.example` contains only an empty setting.
+Library imports do not load `.env`; notebooks can use an exported key or call
+`dotenv.load_dotenv()` explicitly. Previewing images and reading saved responses
+need no key. The default model is
 `gemini-4-hydrogen`; model availability and quotas depend on the project. Keep
 billing disabled to stay on the free tier. The app does not check billing status.
 Only **Send to Gemini** or **Run again** makes an API request. It sends exactly
@@ -76,9 +93,12 @@ the previewed PNG and prompt, with no automatic retries or model fallback.
 
 Responses and the input PNG are saved under `results/api/<request-id>/`.
 Matching data, image, model, prompt, and request settings restore the latest
-response, also after restarting. Completed responses are reused by the library;
-**Run again** saves a fresh response. Incomplete responses are retained for
-inspection but are not reused as completed results. The JSON record includes
+response, also after restarting. The library reuses the latest completed
+response even if a newer attempt is incomplete; the dashboard shows the latest
+attempt. **Run again** saves a fresh response. Incomplete responses are retained
+for inspection but are not reused as completed results. Unreadable records are
+reported and skipped. Storage is checked before requests, and images and records
+are written atomically. The JSON record includes
 source and dataset fingerprints, participant ID (local only), heatmap settings,
 value range, saturation fraction, API revision, token limit, timestamps, and the
 full provider response including
