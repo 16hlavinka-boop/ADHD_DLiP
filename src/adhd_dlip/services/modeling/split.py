@@ -4,36 +4,13 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.typing import NDArray
-from sklearn.model_selection import StratifiedKFold, train_test_split
+from sklearn.model_selection import StratifiedKFold
 
 from adhd_dlip.services.modeling.config import (
     DEFAULT_INNER_FOLDS,
     DEFAULT_OUTER_FOLDS,
     DEFAULT_RANDOM_STATE,
 )
-
-
-def split_subjects(
-    y: NDArray[np.int64],
-    groups: NDArray[np.int64],
-    random_state: int = DEFAULT_RANDOM_STATE,
-) -> tuple[NDArray[np.int64], NDArray[np.int64], NDArray[np.int64]]:
-    """Return the participant IDs used by the shared 60/20/20 split."""
-    subjects, indices = np.unique(groups, return_index=True)
-    subject_labels = y[indices]
-    if not np.array_equal(np.unique(subject_labels), [0, 1]):
-        raise ValueError("Training requires both control and ADHD participants.")
-    train_ids, temp_ids, _, temp_labels = train_test_split(
-        subjects,
-        subject_labels,
-        test_size=0.4,
-        stratify=subject_labels,
-        random_state=random_state,
-    )
-    val_ids, test_ids = train_test_split(
-        temp_ids, test_size=0.5, stratify=temp_labels, random_state=random_state
-    )
-    return train_ids, val_ids, test_ids
 
 
 def split_subjects_cv(

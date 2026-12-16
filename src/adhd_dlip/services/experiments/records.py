@@ -3,7 +3,7 @@
 import hashlib
 import json
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean, median, stdev
@@ -19,58 +19,14 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from adhd_dlip.services.experiments.compatibility import (
-    _canonical,
-    _fixed_parameters,
-    _validate_tuning,
-)
+from adhd_dlip.services.experiments.compatibility import _canonical
 from adhd_dlip.services.modeling.keras.config import (
-    SHARED_TUNED_PARAMETERS,
-    cnn_filter_profile,
+    CNNConfig,
+    LSTMConfig,
+    resolve_search_space,
+    search_specification,
+    validate_selection,
 )
-
-
-@dataclass
-class RunResult:
-    """A model-independent record with predictions at its declared evaluation unit."""
-
-    model: str
-    dataset_id: str
-    dataset_path: str
-    parameters: dict[str, Any]
-    split: dict[str, list[int]]
-    metrics: dict[str, float]
-    confusion: list[list[int]]
-    history: dict[str, list[float]]
-    y_true: list[int]
-    y_prob: list[float]
-    versions: dict[str, str]
-    source_id: str | None = None
-    tuning_id: str | None = None
-    evaluation_unit: str = "trial"
-    aggregation_method: str | None = None
-    evaluation_ids: list[int] | None = None
-    threshold: float = 0.5
-    schema_version: int = 1
-    run_id: str = field(default_factory=lambda: uuid4().hex[:12])
-    created_at: str = field(
-        default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds")
-    )
-
-    @property
-    def comparison_key(self) -> str:
-        """Group only identical data, participant partitions, and evaluation rules."""
-        split = {name: sorted(ids) for name, ids in self.split.items()}
-        protocol = [
-            self.source_id or self.dataset_id,
-            split,
-            self.evaluation_unit,
-            self.threshold,
-            sorted(zip(self.evaluation_ids, self.y_true, strict=True))
-            if self.evaluation_ids is not None
-            else None,
-        ]
-        return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
 
 
 @dataclass
@@ -88,6 +44,8 @@ class NestedCVFoldResult:
     y_prob: list[float]
     parameters: dict[str, Any]
     study: dict[str, Any]
+    histories: list[dict[str, Any]] = field(default_factory=list)
+    """Per-epoch losses of each inner fit and the refit (``inner_fold`` is None)."""
 
 
 @dataclass
@@ -101,6 +59,7 @@ class NestedCVRunResult:
     folds: list[NestedCVFoldResult]
     versions: dict[str, str]
     source_id: str | None = None
+    implementation_id: str | None = None
     evaluation_unit: str = "participant"
     threshold: float = 0.5
     schema_version: int = 1
@@ -110,8 +69,26 @@ class NestedCVRunResult:
     )
 
     @property
+    def source_key(self) -> str:
+        """Group runs evaluated on the same source data, participants, and labels."""
+        labels = sorted(
+            {
+                (subject, label)
+                for fold in self.folds
+                for subject, label in zip(fold.test_subjects, fold.y_true, strict=True)
+            }
+        )
+        protocol = [
+            self.source_id or self.dataset_id,
+            labels,
+            self.evaluation_unit,
+            self.threshold,
+        ]
+        return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
+
+    @property
     def comparison_key(self) -> str:
-        """Group runs only when their dataset and outer participant folds match."""
+        """Identify runs whose dataset and outer participant folds both match."""
         folds = [
             {
                 "fold": fold.outer_fold,
@@ -165,58 +142,8 @@ def evaluate_predictions(
     return metrics, matrix
 
 
-def save_run(result: RunResult, output_dir: Path) -> Path:
-    """Save one JSON record per run without overwriting an earlier result."""
-    payload = record_json(result)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / f"{result.run_id}.json"
-    with path.open("x", encoding="utf-8") as stream:
-        stream.write(payload)
-    return path
-
-
-def _validate_run(result: RunResult) -> None:
-    if (
-        result.schema_version != 1
-        or result.evaluation_unit not in {"trial", "participant"}
-        or result.threshold != 0.5
-    ):
-        raise ValueError("Unsupported result format.")
-    if set(result.split) != {"train", "validation", "test"}:
-        raise ValueError("Incomplete participant split.")
-    partitions = [set(ids) for ids in result.split.values()]
-    if any(not ids for ids in partitions) or any(
-        left & right for i, left in enumerate(partitions) for right in partitions[:i]
-    ):
-        raise ValueError("Participant splits must be non-empty and disjoint.")
-    if result.evaluation_unit == "participant":
-        if (
-            result.aggregation_method
-            not in {"attention_pooling", "mean_pooling", "mean_probability"}
-            or result.evaluation_ids is None
-            or len(result.evaluation_ids) != len(result.y_true)
-            or len(set(result.evaluation_ids)) != len(result.evaluation_ids)
-            or set(result.evaluation_ids) != set(result.split["test"])
-        ):
-            raise ValueError("Invalid participant-level evaluation record.")
-    elif result.aggregation_method is not None or result.evaluation_ids is not None:
-        raise ValueError("Trial-level records cannot contain participant aggregation.")
-    if set(result.metrics) != {"Accuracy", "Balanced accuracy", "ROC-AUC"}:
-        raise ValueError("Incomplete metrics.")
-    if not all(math.isfinite(v) and 0 <= v <= 1 for v in result.metrics.values()):
-        raise ValueError("Invalid metrics.")
-    metrics, matrix = evaluate_predictions(
-        np.asarray(result.y_true), np.asarray(result.y_prob, dtype=np.float64)
-    )
-    if matrix != result.confusion or any(
-        not math.isclose(value, result.metrics[name], abs_tol=1e-6)
-        for name, value in metrics.items()
-    ):
-        raise ValueError("Metrics do not match saved predictions.")
-
-
 def save_nested_cv_run(result: NestedCVRunResult, output_dir: Path) -> Path:
-    """Save a nested-CV record separately from single-split run records."""
+    """Save a nested-CV record with its per-fold predictions and studies."""
     payload = record_json(result)
     nested_dir = output_dir / "nested-cv"
     nested_dir.mkdir(parents=True, exist_ok=True)
@@ -251,6 +178,15 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
     if result.threshold != 0.5:
         raise ValueError("Unsupported nested-CV prediction threshold.")
     is_baseline = result.parameters.get("model_family") == "baseline"
+    if not is_baseline and (
+        not isinstance(result.implementation_id, str)
+        or len(result.implementation_id) != 64
+        or any(
+            character not in "0123456789abcdef"
+            for character in result.implementation_id
+        )
+    ):
+        raise ValueError("Invalid training implementation fingerprint.")
     outer_folds = result.parameters.get("outer_folds")
     inner_folds = result.parameters.get("inner_folds")
     max_epochs = result.parameters.get("epochs")
@@ -311,6 +247,13 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             )
         ):
             raise ValueError("Invalid or overlapping participant folds.")
+        if not isinstance(fold.histories, list) or not all(
+            isinstance(history, dict)
+            and isinstance(history.get("loss"), list)
+            and isinstance(history.get("val_loss"), list)
+            for history in fold.histories
+        ):
+            raise ValueError("Invalid loss histories.")
         if is_baseline:
             _validate_nested_baseline_search(result, fold)
         else:
@@ -369,121 +312,42 @@ def _validate_nested_tuning(
 ) -> None:
     if not isinstance(fold.study, dict) or not isinstance(fold.parameters, dict):
         raise ValueError("Invalid nested tuning metadata.")
-    study = fold.study
-    trials = study["trials"]
+    config_type = {"1D CNN": CNNConfig, "LSTM": LSTMConfig}[result.model]
+    config = config_type(
+        **{field.name: result.parameters[field.name] for field in fields(config_type)}
+    )
+    space = resolve_search_space(config, result.parameters["search_space"])
+    outer_index = fold.outer_fold - 1
+    specification = search_specification(
+        replace(config, random_state=(config.random_state + outer_index) % 2**32),
+        space,
+    )
+    if _canonical(fold.study["specification"]) != _canonical(specification):
+        raise ValueError("Fold search specification does not match the run settings.")
+    best = validate_selection(
+        fold.parameters,
+        fold.study,
+        result.model,
+        config.input_length,
+        overrides={
+            "epochs": fold.selected_epochs,
+            "random_state": (
+                config.random_state
+                + (outer_index + 1) * result.parameters["inner_folds"]
+            )
+            % 2**32,
+        },
+    )
     if (
-        study["method"] != "optuna"
-        or study["direction"] != "minimize"
-        or study["objective"] != "mean_minimum_inner_validation_loss"
-        or not trials
-        or study["n_trials"] != result.parameters["n_trials"]
-        or [trial["trial"] for trial in trials] != list(range(study["n_trials"]))
-        or not all(math.isfinite(trial["validation_loss"]) for trial in trials)
-    ):
-        raise ValueError("Incomplete or invalid nested tuning study.")
-    best = min(trials, key=lambda trial: trial["validation_loss"])
-    if (
-        study["best_trial"] != best["trial"]
-        or study["best_validation_loss"] != best["validation_loss"]
+        fold.study["objective"] != "mean_minimum_inner_validation_loss"
+        or fold.study["n_trials"] != result.parameters["n_trials"]
         or fold.inner_best_epochs != best["inner_best_epochs"]
         or fold.selected_epochs != math.ceil(median(fold.inner_best_epochs))
-        or fold.parameters["epochs"] != fold.selected_epochs
-        or any(fold.parameters[name] != best[name] for name in SHARED_TUNED_PARAMETERS)
     ):
-        raise ValueError(
-            "Selected parameters or epochs do not match the winning trial."
-        )
-    factor = fold.parameters["subsample_factor"]
-    samples = result.parameters["input_length"]
-    if (
-        type(factor) is not int
-        or not 1 <= factor <= samples
-        or fold.parameters["input_length"] != (samples + factor - 1) // factor
-    ):
-        raise ValueError("Invalid nested model input length.")
-    if result.model == "1D CNN":
-        expected = cnn_filter_profile(
-            best["base_filters"], len(fold.parameters["kernel_sizes"])
-        )
-        if tuple(fold.parameters["filters"]) != expected:
-            raise ValueError("Selected filters do not match the winning trial.")
-    elif fold.parameters["units"] != best["units"]:
-        raise ValueError("Selected units do not match the winning trial.")
-    fixed = _fixed_parameters(fold.parameters, result.model)
-    for name in ("epochs", "random_state"):
-        fixed.pop(name)
-    if any(
-        _canonical(value) != _canonical(result.parameters[name])
-        for name, value in fixed.items()
-    ):
-        raise ValueError("Nested tuning changed fixed model settings.")
+        raise ValueError("Selected epochs or search budget do not match the study.")
 
 
-def load_runs(output_dir: Path) -> tuple[list[RunResult], list[str]]:
-    """Read saved runs and report unreadable records instead of hiding them."""
-    runs = []
-    errors = []
-    for path in sorted(output_dir.glob("*.json")):
-        try:
-            result = RunResult(**json.loads(path.read_text()))
-            _validate_run(result)
-            runs.append(result)
-        except (OSError, ValueError, TypeError, KeyError) as error:
-            errors.append(f"{path.name}: {error}")
-    return sorted(runs, key=lambda run: run.created_at, reverse=True), errors
-
-
-@dataclass
-class TuningResult:
-    """Reusable parameter selection, independent of any evaluated model run."""
-
-    model: str
-    dataset_id: str
-    dataset_path: str
-    parameters: dict[str, Any]
-    conditions: dict[str, Any]
-    study: dict[str, Any]
-    schema_version: int = 1
-    tuning_id: str = field(default_factory=lambda: uuid4().hex[:12])
-    created_at: str = field(
-        default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds")
-    )
-
-
-def save_tuning(result: TuningResult, output_dir: Path) -> Path:
-    """Save a standalone JSON artifact without overwriting an earlier study."""
-    payload = record_json(result)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / f"{result.tuning_id}.json"
-    with path.open("x", encoding="utf-8") as stream:
-        stream.write(payload)
-    return path
-
-
-def load_tunings(output_dir: Path) -> tuple[list[TuningResult], list[str]]:
-    results = []
-    errors = []
-    for path in sorted(output_dir.glob("*.json")):
-        try:
-            results.append(load_tuning(path))
-        except (OSError, ValueError, TypeError, KeyError) as error:
-            errors.append(f"{path.name}: {error}")
-    return sorted(results, key=lambda result: result.created_at, reverse=True), errors
-
-
-def load_tuning(path: Path) -> TuningResult:
-    """Read and validate one saved tuning artifact."""
-    result = TuningResult(**json.loads(path.read_text()))
-    _validate_tuning(result)
-    return result
-
-
-def record_json(result: RunResult | NestedCVRunResult | TuningResult) -> str:
+def record_json(result: NestedCVRunResult) -> str:
     """Validate and serialize an experiment record for storage or download."""
-    if isinstance(result, RunResult):
-        _validate_run(result)
-    elif isinstance(result, NestedCVRunResult):
-        _validate_nested_cv_run(result)
-    else:
-        _validate_tuning(result)
+    _validate_nested_cv_run(result)
     return json.dumps(asdict(result), indent=2, allow_nan=False)

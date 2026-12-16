@@ -2,14 +2,18 @@
 
 from collections.abc import Callable
 from dataclasses import asdict, replace
+from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
 
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
-from adhd_dlip.services.experiments.compatibility import package_versions
+from adhd_dlip.services.experiments.compatibility import (
+    implementation_fingerprint,
+    package_versions,
+)
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
@@ -22,14 +26,20 @@ from adhd_dlip.services.modeling.config import (
 )
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
-    CNNSearchSpace,
     LSTMConfig,
-    LSTMSearchSpace,
+    SearchSpace,
+    resolve_search_space,
 )
 from adhd_dlip.services.modeling.keras.inputs import (
     load_sequence_data,
     make_subject_bags,
     prepare_sequence_inputs,
+)
+from adhd_dlip.services.modeling.progress import (
+    ProgressCallback,
+    ProgressPhase,
+    TrainingProgress,
+    TrialState,
 )
 from adhd_dlip.services.modeling.split import nested_folds
 
@@ -46,7 +56,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     n_trials: int = DEFAULT_TRIALS,
-    search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
+    search_space: SearchSpace | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> NestedCVRunResult:
     """Tune on inner folds, refit their winner, and score held-out participants."""
     from adhd_dlip.services.modeling.keras.fit import fit_sequence_model
@@ -54,10 +65,14 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
 
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial per outer fold.")
+    implementation_id = implementation_fingerprint(model_name)
     dataset_id = dataset_fingerprint(input_dir)
     source_id = read_source_id(input_dir / "trials.parquet")
     X, y, groups = load_sequence_data(input_dir)
     config = replace(config, input_length=X.shape[1])
+    space = resolve_search_space(config, search_space)
+    effective_trials = n_trials if space else 1
+    unit = "Trial" if space else "Configuration"
     outer_partitions = nested_folds(
         y,
         groups,
@@ -66,6 +81,39 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
         random_state=config.random_state,
     )
     results = []
+
+    def report(
+        outer_fold: int,
+        completed_trials: int,
+        phase: ProgressPhase,
+        message: str,
+        epoch: int | None = None,
+        metrics: dict[str, float] | None = None,
+        *,
+        completed_folds: int | None = None,
+        trial: int | None = None,
+        inner_fold: int | None = None,
+        parameters: dict[str, Any] | None = None,
+    ) -> None:
+        if on_progress is not None:
+            on_progress(
+                TrainingProgress(
+                    outer_fold=outer_fold,
+                    outer_folds=outer_folds,
+                    completed_folds=outer_fold - 1
+                    if completed_folds is None
+                    else completed_folds,
+                    trials=effective_trials,
+                    completed_trials=completed_trials,
+                    phase=phase,
+                    message=message,
+                    epoch=epoch,
+                    trial=trial,
+                    inner_fold=inner_fold,
+                    metrics=metrics or {},
+                    parameters=parameters or {},
+                )
+            )
 
     for outer_index, partition in enumerate(outer_partitions):
         outer_train_subjects = partition.train_subjects
@@ -78,6 +126,26 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
         )
         inner_partitions = partition.inner_partitions
         epochs_by_trial: list[list[int]] = []
+        histories: list[dict[str, Any]] = []
+        trial_counts = {"current": 0, "completed": 0}
+        report(outer_index + 1, 0, "fold", "Starting outer fold")
+
+        def trial_progress(
+            number: int,
+            state: TrialState,
+            *,
+            outer_index: int = outer_index,
+            counts: dict[str, int] = trial_counts,
+        ) -> None:
+            counts["current"] = number
+            if state != "running":
+                counts["completed"] += 1
+            report(
+                outer_index + 1,
+                counts["completed"],
+                "trial",
+                f"{unit} {number}/{effective_trials} {state}",
+            )
 
         def score(
             candidate: Config,
@@ -90,6 +158,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             ] = inner_partitions,
             outer_index: int = outer_index,
             epochs_by_trial: list[list[int]] = epochs_by_trial,
+            histories: list[dict[str, Any]] = histories,
+            trial_counts: dict[str, int] = trial_counts,
         ) -> float:
             inputs = prepare_sequence_inputs(
                 X_outer,
@@ -107,6 +177,15 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                 X_val, val_mask, y_val = make_subject_bags(
                     inputs, y_outer, groups_outer, inner_val_subjects
                 )
+                report(
+                    outer_index + 1,
+                    trial_counts["completed"],
+                    "inner_fold",
+                    f"{unit} {trial_counts['current']}/{effective_trials} · "
+                    f"Inner fold {inner_index + 1}/{inner_folds}",
+                    trial=trial_counts["current"],
+                    inner_fold=inner_index + 1,
+                )
                 _, history = fit_sequence_model(
                     replace(
                         candidate,
@@ -123,6 +202,28 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                     (X_val, val_mask),
                     y_val,
                     verbose=0,
+                    on_epoch=partial(
+                        report,
+                        outer_index + 1,
+                        trial_counts["completed"],
+                        "epoch",
+                        f"{unit} {trial_counts['current']} · "
+                        f"Inner fold {inner_index + 1}",
+                        trial=trial_counts["current"],
+                        inner_fold=inner_index + 1,
+                    )
+                    if on_progress is not None
+                    else None,
+                )
+                histories.append(
+                    {
+                        "trial": trial_counts["current"],
+                        "inner_fold": inner_index + 1,
+                        "loss": [float(value) for value in history.get("loss", [])],
+                        "val_loss": [
+                            float(value) for value in history.get("val_loss", [])
+                        ],
+                    }
                 )
                 validation_losses = history.get("val_loss", [])
                 if not validation_losses or not np.isfinite(validation_losses).all():
@@ -133,20 +234,44 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                 losses.append(float(validation_losses[best_epoch]))
                 best_epochs.append(best_epoch + 1)
             epochs_by_trial.append(best_epochs)
-            return float(np.mean(losses))
+            value = float(np.mean(losses))
+            values = asdict(candidate)
+            report(
+                outer_index + 1,
+                trial_counts["completed"],
+                "trial_result",
+                f"{unit} {trial_counts['current']} · "
+                f"Mean inner validation loss: {value:.4f}",
+                trial=trial_counts["current"],
+                metrics={"validation_loss": value},
+                parameters={
+                    name: values["filters" if name == "base_filters" else name]
+                    for name in space
+                },
+            )
+            return value
 
         selected, study = tune_parameters(
             replace(config, random_state=(config.random_state + outer_index) % 2**32),
             score,
             n_trials=n_trials,
-            search_space=search_space,
+            search_space=space,
+            on_trial=trial_progress,
         )
-        # tune_parameters evaluates trials sequentially.
-        for trial, epochs in zip(study["trials"], epochs_by_trial, strict=True):
+        # tune_parameters evaluates trials sequentially; pruned trials are unscored.
+        completed = [trial for trial in study["trials"] if trial["state"] == "COMPLETE"]
+        for trial, epochs in zip(completed, epochs_by_trial, strict=True):
             trial["inner_best_epochs"] = epochs
         study["objective"] = "mean_minimum_inner_validation_loss"
-        inner_best_epochs = epochs_by_trial[study["best_trial"]]
+        inner_best_epochs = study["trials"][study["best_trial"]]["inner_best_epochs"]
         selected_epochs = max(1, int(np.ceil(np.median(inner_best_epochs))))
+        report(
+            outer_index + 1,
+            trial_counts["completed"],
+            "refit",
+            "Refitting selected configuration",
+            trial=study["best_trial"] + 1,
+        )
         inputs = prepare_sequence_inputs(
             X_outer,
             selected.subsample_factor,
@@ -161,12 +286,36 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             random_state=(config.random_state + outer_index * inner_folds + inner_folds)
             % 2**32,
         )
-        model, _ = fit_sequence_model(
+        model, refit_history = fit_sequence_model(
             refit_config,
             build_model,
             (X_train, train_mask),
             y_train,
             verbose=0,
+            on_epoch=partial(
+                report,
+                outer_index + 1,
+                trial_counts["completed"],
+                "epoch",
+                "Refitting selected configuration",
+                trial=study["best_trial"] + 1,
+            )
+            if on_progress is not None
+            else None,
+        )
+        histories.append(
+            {
+                "trial": study["best_trial"] + 1,
+                "inner_fold": None,
+                "loss": [float(value) for value in refit_history.get("loss", [])],
+                "val_loss": [],
+            }
+        )
+        report(
+            outer_index + 1,
+            trial_counts["completed"],
+            "evaluation",
+            "Evaluating outer test participants",
         )
         outer_test_mask = np.isin(groups, outer_test_subjects)
         test_inputs = prepare_sequence_inputs(
@@ -197,22 +346,41 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                 y_prob=y_prob.tolist(),
                 parameters=asdict(refit_config),
                 study=study,
+                histories=histories,
             )
         )
+        report(
+            outer_index + 1,
+            trial_counts["completed"],
+            "fold",
+            "Outer fold complete",
+            metrics=metrics,
+            completed_folds=outer_index + 1,
+        )
 
+    report(
+        outer_folds,
+        effective_trials,
+        "evaluation",
+        "Checking run integrity",
+        completed_folds=outer_folds,
+    )
     if dataset_fingerprint(input_dir) != dataset_id:
         raise ValueError("Dataset files changed during training; run again.")
+    if implementation_fingerprint(model_name) != implementation_id:
+        raise ValueError("Training implementation changed during the run; run again.")
 
     parameters = asdict(config)
     parameters.update(
         {
             "outer_folds": outer_folds,
             "inner_folds": inner_folds,
-            "n_trials": n_trials,
+            "n_trials": effective_trials,
+            "search_space": space,
             "epoch_selection": "ceil of median best inner-fold epoch",
         }
     )
-    return NestedCVRunResult(
+    result = NestedCVRunResult(
         model=model_name,
         dataset_id=dataset_id,
         source_id=source_id,
@@ -220,4 +388,13 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
         parameters=parameters,
         folds=results,
         versions=package_versions(),
+        implementation_id=implementation_id,
     )
+    report(
+        outer_folds,
+        effective_trials,
+        "complete",
+        "Training complete",
+        completed_folds=outer_folds,
+    )
+    return result

@@ -13,18 +13,40 @@ from adhd_dlip.services.data import (
 )
 from adhd_dlip.services.data.provenance import (
     dataset_fingerprint,
+    feature_dataset_fingerprint,
 )
 from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     FEATURE_DATA_FILENAME,
     prepare_feature_dataset,
+    summarize_feature_dataset,
 )
+
+
+@st.cache_data(show_spinner=False)
+def _feature_summary(directory: str, fingerprint: str) -> dict[str, int]:
+    """The content fingerprint invalidates the cached summary when files change."""
+    return summarize_feature_dataset(Path(directory))
 
 
 @st.cache_data(show_spinner=False)
 def _inspect(directory: str, fingerprint: str) -> InspectionReport:
     """The content fingerprint invalidates cached inspection when files change."""
     return inspect_dataset(Path(directory))
+
+
+@st.cache_data(show_spinner=False)
+def _cached_fingerprint(
+    directory: str, file_state: tuple[tuple[int, int, int], ...]
+) -> str:
+    """Share content hashing across tabs until file sizes or timestamps change."""
+    return dataset_fingerprint(Path(directory))
+
+
+def _fingerprint(directory: Path) -> str:
+    stats = [(directory / name).stat() for name in ("X.npy", "trials.parquet")]
+    state = tuple((stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns) for stat in stats)
+    return _cached_fingerprint(str(directory.resolve()), state)
 
 
 def _dataset_summary(report: InspectionReport) -> dict[str, str]:
@@ -158,6 +180,14 @@ def render_data() -> Path:
                 st.error(f"Feature extraction failed: {error}")
         if feature_ready:
             st.success(f"Features ready: {feature_output / FEATURE_DATA_FILENAME}")
+            try:
+                summary = _feature_summary(
+                    str(feature_output.resolve()),
+                    feature_dataset_fingerprint(feature_output),
+                )
+                st.table(pd.Series(summary, name="Feature dataset"))
+            except (OSError, ValueError, KeyError) as error:
+                st.error(f"Cannot summarize {feature_output}: {error}")
 
     stages = [
         ("Before cleaning", clean_input, prepared_ready),
@@ -169,7 +199,7 @@ def render_data() -> Path:
             continue
         try:
             with st.spinner(f"Inspecting {path}…"):
-                report = _inspect(str(path.resolve()), dataset_fingerprint(path))
+                report = _inspect(str(path.resolve()), _fingerprint(path))
             summaries[label] = _dataset_summary(report)
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Cannot inspect {path}: {error}")

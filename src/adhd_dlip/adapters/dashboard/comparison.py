@@ -4,37 +4,43 @@ from pathlib import Path
 
 import streamlit as st
 
-from adhd_dlip.services.experiments import NestedCVRunResult
-from adhd_dlip.services.experiments.comparison import compare_runs, load_comparison_runs
+from adhd_dlip.services.experiments import (
+    compare_runs,
+    folds_paired,
+    load_nested_cv_runs,
+)
+from adhd_dlip.services.experiments.reports import (
+    differences_table,
+    metric_ranking,
+    ranking_chart,
+)
 
 
 def render_comparison() -> None:
     output_dir = Path(
         st.text_input("Run records directory", "results", key="compare_output")
     ).expanduser()
-    runs, errors = load_comparison_runs(output_dir)
+    runs, errors = load_nested_cv_runs(output_dir)
     for error in errors:
         st.warning(f"Skipped unreadable run: {error}")
     if not runs:
-        st.info("Save model experiments to compare them here.")
+        st.info("Save nested-CV experiments to compare them here.")
         return
-    groups = {run.comparison_key: run for run in runs}
+    groups: dict[str, list[str]] = {}
+    for run in runs:
+        groups.setdefault(run.source_key, []).append(Path(run.dataset_path).name)
 
     def group_label(key: str) -> str:
-        run = groups[key]
-        protocol = "Nested CV" if isinstance(run, NestedCVRunResult) else "Single split"
-        return (
-            f"{protocol} · {Path(run.dataset_path).name} · "
-            f"seed {run.parameters.get('random_state', '—')} · {key[:8]}"
-        )
+        names = ", ".join(sorted(set(groups[key])))
+        return f"{names} · {len(groups[key])} runs · {key[:8]}"
 
     group = st.selectbox(
-        "Source dataset and participant partitions",
+        "Source data",
         list(groups),
         format_func=group_label,
         key="compare_group",
     )
-    compatible = {run.run_id: run for run in runs if run.comparison_key == group}
+    compatible = {run.run_id: run for run in runs if run.source_key == group}
     latest_by_model: dict[str, str] = {}
     for run in compatible.values():
         latest_by_model.setdefault(run.model, run.run_id)
@@ -48,30 +54,27 @@ def render_comparison() -> None:
         format_func=lambda key: f"{compatible[key].model} · {key}",
         key="compare_runs",
     )
-    evaluation_run = next(iter(compatible.values()))
-    if isinstance(evaluation_run, NestedCVRunResult):
-        st.caption(
-            "Same source data and outer participant folds. Scores are fold means; "
-            "SD columns show sample standard deviations. ROC curves pool "
-            "out-of-fold predictions."
-        )
-    else:
-        st.caption(
-            "Same source data and participant splits. "
-            f"Scores are per {evaluation_run.evaluation_unit}; "
-            "aggregation is shown per run."
-        )
+    st.caption(
+        "Runs on the same source data, participants, and labels. Scores are fold "
+        "means; SD columns show sample standard deviations. ROC curves pool "
+        "out-of-fold predictions."
+    )
     if len(selected) < 2:
-        st.info("Select at least two compatible saved runs.")
+        st.info("Select at least two saved runs.")
         return
-    table, figure = compare_runs([compatible[key] for key in selected])
+    chosen = [compatible[key] for key in selected]
+    if not folds_paired(chosen):
+        st.warning(
+            "Outer folds differ between runs, so scores are not paired per fold; "
+            "small differences may come from the splits."
+        )
+    table, figure = compare_runs(chosen)
     st.dataframe(
         table.style.format(
             {
                 "Accuracy": "{:.1%}",
                 "Balanced accuracy": "{:.1%}",
                 "ROC-AUC": "{:.3f}",
-                "Best validation loss": "{:.3f}",
                 "Accuracy SD": "{:.1%}",
                 "Balanced accuracy SD": "{:.1%}",
                 "ROC-AUC SD": "{:.3f}",
@@ -83,4 +86,24 @@ def render_comparison() -> None:
     st.download_button(
         "Download comparison", table.to_csv(index=False), "comparison.csv", "text/csv"
     )
+    st.subheader("Ranking")
+    metric = st.radio(
+        "Metric",
+        list(chosen[0].metrics_summary),
+        index=list(chosen[0].metrics_summary).index("ROC-AUC"),
+        horizontal=True,
+        key="compare_ranking_metric",
+    )
+    st.vega_lite_chart(metric_ranking(chosen, metric), ranking_chart(metric))
+    st.caption(
+        "Runs ranked by outer-fold mean; bars span ± 1 sample SD. Heavily "
+        "overlapping bars mean the ranking may not hold on other splits."
+    )
     st.plotly_chart(figure)
+    st.subheader("Differences")
+    differences = differences_table(chosen)
+    if differences.empty:
+        st.caption("All recorded settings match.")
+    else:
+        st.dataframe(differences, hide_index=True)
+        st.caption("Settings that differ between the selected runs.")

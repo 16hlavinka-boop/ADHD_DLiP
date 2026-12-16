@@ -18,16 +18,20 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ## Search configuration
 
-::: adhd_dlip.services.modeling.keras.config.CNNSearchSpace
+::: adhd_dlip.services.modeling.keras.config.default_search_space
 
-::: adhd_dlip.services.modeling.keras.config.LSTMSearchSpace
+::: adhd_dlip.services.modeling.keras.config.resolve_search_space
 
 ## Experiments and records
 
 ::: adhd_dlip.services.experiments
 
+## Report tables and charts
+
+::: adhd_dlip.services.experiments.reports
+
 ## Fitting models directly
 
-::: adhd_dlip.services.modeling.keras.fit.run_sequence_model
+::: adhd_dlip.services.modeling.keras.fit.fit_sequence_model
 
-::: adhd_dlip.services.modeling.sklearn.fit.run_baseline_models
+::: adhd_dlip.services.modeling.sklearn.models.estimators.build_baseline

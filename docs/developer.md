@@ -27,7 +27,7 @@ controls and presentation. Services do not import adapters.
 | `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
 | `services.modeling.keras` | CNN/LSTM inputs, fitting, Optuna search, and refitting. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
-| `services.experiments` | Record validation, persistence, tuning compatibility, and comparisons. |
+| `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
 
 Each modeling backend has a `models/` subpackage for model construction.
@@ -41,18 +41,23 @@ partitions, including the complete nested-fold plan used by both backends.
 Metrics, result validation, persistence, and comparisons remain shared in
 `services.experiments`. Backend validation keeps its own parameter-selection and
 refitting rules. Tuning accepts a validation scorer and never evaluates test data.
+An optional `on_progress` callback reports fold, trial, and epoch updates as
+`modeling.progress.TrainingProgress`. Adapters render these transient
+notifications; they are not part of selected parameters or saved results.
 
 Model and search settings live in each backend's `config.py`. Shared entry points
 are exported from `services.modeling`; backend model construction and fitting can
 also be imported directly for reports. Data and feature preparation do not import
 neural models or Streamlit.
 
-Evaluated records in `results/` and reusable tuning artifacts in `tuning/` are
-separate. Saved tuning requires matching data, participant splits, fixed settings,
-implementation, and runtime. `services.experiments.compatibility` owns those
-checks; dashboard selection and training use them. Storage and downloads share
-validated JSON serialization. Source identity connects derived datasets, while
-each record also fingerprints its actual input artifact.
+Nested CV is the only evaluation protocol. Records in `results/nested-cv/` keep
+each outer fold's selected parameters, study, predictions, and scores. CNN and
+LSTM records also fingerprint the model, input, fitting, search, and validation
+code. `services.experiments.compatibility` reuses a saved run only when the
+dataset, model, fixed values, search spaces, seeds, fold counts, trial budget,
+implementation, and runtime all match; the dashboard uses the same check and
+offers explicit reruns. Storage and downloads share validated JSON serialization. Source identity connects
+derived datasets, while each record also fingerprints its actual input artifact.
 
 See the [Python API](api.md), [documentation setup](documentation.md), and
 [contribution policy](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md).

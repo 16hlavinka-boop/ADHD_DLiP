@@ -8,9 +8,46 @@ uv run adhd-dlip-dashboard
 ```
 
 The Data tab prepares and cleans pupil signals and extracts baseline features.
-CNN, LSTM, and baseline experiments have separate tabs. Saved results are
-available in Compare when their source data, participant partitions, and
-validation protocol match.
+A ready feature dataset is summarized with participant, class, trial, and
+feature counts (also available as `summarize_feature_dataset`).
+CNN, LSTM, and baseline experiments have separate tabs and use nested
+cross-validation. Compare accepts any saved runs on the same source data. It
+lists the settings that differ and notes when outer folds differ, since scores
+are then not paired per fold. A ranking chart orders runs by a chosen metric's
+outer-fold mean, with ± 1 SD bars (`reports.metric_ranking` and
+`reports.ranking_chart` in notebooks).
+
+In Exp: CNN and Exp: LSTM, check **Tune** for each parameter to search;
+unchecked parameters use their **Fixed value**. **Edit search** sets ranges,
+spacing, or candidate values; complete filter and kernel profiles use JSON.
+Uncheck all to evaluate one fixed configuration per outer fold. Fold counts are
+under **Validation**; epochs, seed, and trial budget are under **Run settings**.
+Hover a parameter name for a short description. The **Run plan** line above
+the run button summarizes what is tuned and how many model fits a run needs.
+
+Exp: Baseline uses the same layout: choose classifiers, set folds under
+**Validation** and the seed under **Run settings**. **Hyperparameter grids**
+lists comma-separated candidate values per classifier, starting from the
+defaults. Saved runs are shown only when the folds, seed, and grid match. With
+several classifiers, a comparison table and pooled ROC curves come first, and
+each classifier's details have their own tab. Classifiers run one at a time with
+a progress bar, and each record is saved as soon as its classifier finishes.
+
+A saved run is shown when the whole configuration matches, including the
+implementation and runtime versions. Otherwise the tab offers **Tune and run
+nested CV**, or **Run nested CV** when every parameter is fixed. Reruns are
+explicit and save a fresh record; editing settings never starts training.
+
+During a run, progress bars track outer folds and trials, with elapsed and
+estimated remaining time. The loss chart adds a
+line for every inner-fold fit and the refit of the current outer fold (solid:
+validation, dotted: training; one color per trial). The search chart adds a line
+per outer fold with each candidate's mean inner validation loss and the best so
+far. A summary table lists each scored candidate's searched values and loss,
+marks the selected one, and adds its outer test scores. Saved runs show the same
+table, including pruned candidates, under **Candidates per fold**. They also list
+each fold's tuned values under **Selected parameters per fold**, and records keep
+the loss histories so **Learning curves** can redraw the loss chart per fold.
 
 ## Use the library
 
@@ -44,10 +81,9 @@ save_nested_cv_run(run, Path("results"))
 Use `LSTMConfig` with the same experiment functions to run the LSTM.
 
 Nested CV selects parameters on inner participant folds and evaluates on outer
-folds. The trial budget applies per outer fold. Pooling and missingness settings
-stay fixed. Results include selected parameters, studies, predictions, and fold
-metrics. The dashboard also supports a single participant split and standalone
-holdout tuning; tuning artifacts are saved separately in `tuning/`.
+folds. The trial budget applies per outer fold. Each model setting is either fixed
+or tuned. Results include selected parameters, studies, predictions, and fold
+metrics. Nested CV is the evaluation workflow for every model family.
 
 Model inputs are averaged, standardized per trial, and zero-filled. An optional
 missingness channel marks windows with no observations. All trials from one
@@ -55,8 +91,8 @@ participant stay together in validation.
 
 For report tables and ROC plots, use `compare_runs` from
 `adhd_dlip.services.experiments.comparison`. It returns a DataFrame and a Plotly figure.
-Nested comparisons report fold means and sample standard deviations, with pooled
-out-of-fold ROC curves. Single-split and nested results are grouped separately.
+Comparisons report fold means and sample standard deviations, with pooled
+out-of-fold ROC curves.
 
 See the [Python API reference](api.md) for configurations and functions, and the
 [data guide](data.md) for preprocessing details.
@@ -64,25 +100,38 @@ See the [Python API reference](api.md) for configurations and functions, and the
 ## Parameter defaults and overrides
 
 `CNNConfig` and `LSTMConfig` share input and fitting defaults, including early
-stopping `patience`. The dashboard reads these defaults too. Model and search
-settings live in `services.modeling.keras.config`; shared trial/fold defaults
-live in `services.modeling.config`.
+stopping `patience`. The dashboard reads these defaults too. Model settings and
+search specifications live in `services.modeling.keras.config`; shared trial/fold
+defaults live in `services.modeling.config`.
 
-Override only the search settings needed for an experiment:
+`search_space` is a JSON-serializable mapping. Listed parameters are tuned on the
+inner folds; omitted parameters keep their configuration values:
 
 ```python
-from adhd_dlip.services.modeling.keras.config import CNNSearchSpace
-
-space = CNNSearchSpace(
-    learning_rate=(1e-4, 1e-3),
-    n_layers=(1, 3),
+run = run_nested_experiment(
+    cleaned,
+    config=CNNConfig(subsample_factor=5),
+    n_trials=10,
+    search_space={
+        "dropout": {"type": "float", "low": 0.1, "high": 0.5, "step": 0.1},
+        "pooling": {"type": "categorical", "choices": ["attention", "mean"]},
+        "n_layers": {"type": "int", "low": 1, "high": 3},
+    },
 )
-run = run_nested_experiment(cleaned, config=CNNConfig(), search_space=space)
 ```
 
-Use `LSTMSearchSpace` for LSTM. `tune_experiment` accepts the same `search_space`
-argument. CNN depth is also limited by input length and pooling. Search settings
-are saved in the study metadata alongside the actual candidate values.
+`None` uses `default_search_space`; `{}` evaluates one fixed configuration per
+outer fold without an Optuna study. Numeric ranges support `step` or `log`.
+Categorical choices can contain complete CNN filter or kernel profiles;
+`base_filters` derives a doubled profile capped at 128 and cannot be searched
+with `filters`. Fixed values and search schemas are validated before running.
+Invalid combinations, such as CNN depths that do not fit the input after pooling,
+are pruned before fitting; fixed values are never adjusted. Input dimensions are
+derived; seeds, epoch budgets, and fold counts are run controls. Sampling order
+does not depend on JSON key order.
+
+Each outer fold's study records a `specification` with `fixed`, `search`, and
+`derived` fields, plus trial states, sampled values, and the selected epochs.
 
 Baseline nested experiments accept a grid override per classifier:
 
@@ -116,7 +165,36 @@ table.to_csv("comparison.csv", index=False)
 roc.write_html("roc.html", include_plotlyjs=True)
 ```
 
-Comparisons require the same source, participant partitions, labels, and scoring
-rules. Outputs remain regular DataFrames, Plotly figures, and validated records;
+Comparisons require the same source data, participants, labels, and scoring
+rules; outer folds may differ (`folds_paired` tells whether they match), and
+`reports.differences_table` lists the settings that differ. Outputs remain regular DataFrames, Plotly figures, and validated records;
 report code does not need to import the dashboard. For fitted estimators or
 neural models, use the lower-level functions in `services.modeling`.
+
+The dashboard's run tables and charts come from
+`adhd_dlip.services.experiments.reports`, so a notebook (for example on Colab or
+Kaggle) can show the same views for saved runs:
+
+```python
+import altair as alt
+from adhd_dlip.services.experiments import load_nested_cv_runs
+from adhd_dlip.services.experiments import reports
+
+runs, _ = load_nested_cv_runs(Path("results"))
+run = runs[0]
+reports.fold_table(run)  # outer-fold scores
+reports.candidate_table(run)  # every candidate, selected marked
+reports.selected_parameter_table(run)  # tuned values per fold
+alt.Chart.from_dict(
+    reports.with_data(reports.loss_chart(), reports.learning_curves(run, 1))
+)
+alt.Chart.from_dict(
+    reports.with_data(
+        reports.search_chart(reports.candidate_unit(run)),
+        reports.search_progress(run),
+    )
+)
+```
+
+Tables are DataFrames and charts are Vega-Lite specifications, so they also
+export to CSV, HTML, or images with the usual pandas and Altair tools.

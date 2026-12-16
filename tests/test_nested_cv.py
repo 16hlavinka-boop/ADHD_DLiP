@@ -5,15 +5,19 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from adhd_dlip.services.experiments.compatibility import implementation_fingerprint
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
     evaluate_predictions,
     load_nested_cv_runs,
-    load_runs,
     save_nested_cv_run,
 )
-from adhd_dlip.services.modeling.keras.config import CNNConfig
+from adhd_dlip.services.modeling.keras.config import (
+    CNNConfig,
+    default_search_space,
+    search_specification,
+)
 from adhd_dlip.services.modeling.keras.validate import (
     run_nested_sequence_cv,
 )
@@ -35,7 +39,7 @@ def test_subject_folds_keep_participants_together_and_stratified():
     assert sorted(held_out) == list(range(12))
 
 
-def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_path):
+def test_nested_cv_records_round_trip(tmp_path):
     y_true = [0, 1]
     y_prob = [0.2, 0.8]
     metrics, confusion = evaluate_predictions(
@@ -63,9 +67,20 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
             confusion=confusion,
             y_true=y_true,
             y_prob=y_prob,
-            parameters=asdict(replace(config, input_length=320, epochs=selected)),
+            parameters=asdict(
+                replace(
+                    config,
+                    input_length=320,
+                    epochs=selected,
+                    random_state=config.random_state + index * 2,
+                )
+            ),
             study={
                 "method": "optuna",
+                "specification": search_specification(
+                    replace(config, random_state=config.random_state + index - 1),
+                    default_search_space(config),
+                ),
                 "direction": "minimize",
                 "objective": "mean_minimum_inner_validation_loss",
                 "n_trials": 1,
@@ -75,8 +90,9 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
                     {
                         **trial_parameters,
                         "trial": 0,
+                        "state": "COMPLETE",
                         "validation_loss": 0.2,
-                        "base_filters": config.filters[0],
+                        "filters": list(config.filters),
                         "inner_best_epochs": epochs,
                     }
                 ],
@@ -95,9 +111,11 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
             "outer_folds": 2,
             "inner_folds": 2,
             "n_trials": 1,
+            "search_space": default_search_space(config),
         },
         folds=folds,
         versions={},
+        implementation_id=implementation_fingerprint("1D CNN"),
     )
     output_dir = tmp_path / "results"
 
@@ -108,10 +126,9 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
     assert len(runs) == 1
     assert runs[0].comparison_key == result.comparison_key
     assert runs[0].metrics_summary["Accuracy"] == (1.0, 0.0)
-    assert load_runs(output_dir) == ([], [])
 
 
-def test_nested_cnn_run_saves_fold_records_separately_from_single_split(tmp_path):
+def test_nested_cnn_run_saves_fold_records(tmp_path):
     pytest.importorskip("tensorflow")
 
     from adhd_dlip.services.modeling.keras.models.cnn import build_cnn
@@ -156,4 +173,3 @@ def test_nested_cnn_run_saves_fold_records_separately_from_single_split(tmp_path
     assert len(runs) == 1
     assert len(runs[0].folds) == 2
     assert all(fold.selected_epochs == 1 for fold in runs[0].folds)
-    assert load_runs(output_dir) == ([], [])
