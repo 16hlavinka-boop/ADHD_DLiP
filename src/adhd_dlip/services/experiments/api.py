@@ -5,6 +5,7 @@ import json
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryFile
 from typing import Any
 from uuid import uuid4
 
@@ -40,9 +41,27 @@ class APIResponse:
 
     @property
     def request_id(self) -> str:
-        return hashlib.sha256(
-            json.dumps(self.request, sort_keys=True, allow_nan=False).encode()
-        ).hexdigest()
+        return _request_id(self.request)
+
+
+def _request_id(request: dict[str, Any]) -> str:
+    return hashlib.sha256(
+        json.dumps(request, sort_keys=True, allow_nan=False).encode()
+    ).hexdigest()
+
+
+def _atomic_write(path: Path, content: bytes) -> None:
+    temporary = None
+    try:
+        with NamedTemporaryFile(
+            dir=path.parent, prefix=".", suffix=".tmp", delete=False
+        ) as stream:
+            temporary = Path(stream.name)
+            stream.write(content)
+        temporary.replace(path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
 
 
 def _request_metadata(image: ParticipantImage, config: APIConfig) -> dict[str, Any]:
@@ -66,14 +85,14 @@ def find_api_response(
     image: ParticipantImage, config: APIConfig, output_dir: Path
 ) -> APIResponse | None:
     """Find the latest response matching data, PNG, prompt and model."""
-    expected = APIResponse(_request_metadata(image, config), {})
-    directory = output_dir / "api" / expected.request_id
+    expected = _request_metadata(image, config)
+    directory = output_dir / "api" / _request_id(expected)
     records = []
     for path in directory.glob("*.json"):
         record = APIResponse(**json.loads(path.read_text(encoding="utf-8")))
         if not isinstance(record.response, dict):
             raise ValueError(f"Invalid saved provider response: {path.name}")
-        if record.request != expected.request:
+        if record.request != expected:
             raise ValueError(f"Saved request metadata does not match: {path.name}")
         if (directory / "input.png").read_bytes() != image.png:
             raise ValueError("Saved input image does not match this request.")
@@ -81,6 +100,24 @@ def find_api_response(
     return max(
         records, key=lambda record: (record.created_at, record.run_id), default=None
     )
+
+
+def prepare_api_response_directory(
+    image: ParticipantImage, config: APIConfig, output_dir: Path
+) -> Path:
+    """Prepare the input and check record-directory writability before a request."""
+    directory = output_dir / "api" / _request_id(_request_metadata(image, config))
+    directory.mkdir(parents=True, exist_ok=True)
+    image_path = directory / "input.png"
+    if image_path.exists():
+        if image_path.read_bytes() != image.png:
+            raise ValueError("Saved input image does not match this request.")
+    else:
+        _atomic_write(image_path, image.png)
+    with TemporaryFile(dir=directory) as stream:
+        stream.write(b"\0")
+        stream.flush()
+    return directory
 
 
 def save_api_response(
@@ -91,15 +128,6 @@ def save_api_response(
 ) -> APIResponse:
     """Save the provider envelope and exact image, including incomplete responses."""
     record = APIResponse(_request_metadata(image, config), response)
-    directory = output_dir / "api" / record.request_id
-    directory.mkdir(parents=True, exist_ok=True)
-    image_path = directory / "input.png"
-    if image_path.exists():
-        if image_path.read_bytes() != image.png:
-            raise ValueError("Saved input image does not match this request.")
-    else:
-        with image_path.open("xb") as stream:
-            stream.write(image.png)
-    with (directory / f"{record.run_id}.json").open("x", encoding="utf-8") as stream:
-        stream.write(record.to_json())
+    directory = prepare_api_response_directory(image, config, output_dir)
+    _atomic_write(directory / f"{record.run_id}.json", record.to_json().encode("utf-8"))
     return record

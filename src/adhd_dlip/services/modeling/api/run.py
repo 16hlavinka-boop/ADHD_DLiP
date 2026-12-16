@@ -5,6 +5,7 @@ from pathlib import Path
 from adhd_dlip.services.experiments.api import (
     APIResponse,
     find_api_response,
+    prepare_api_response_directory,
     save_api_response,
 )
 from adhd_dlip.services.modeling.api.config import APIConfig
@@ -28,6 +29,6 @@ def run_api_experiment(
         saved = find_api_response(image, config, output_dir)
         if saved is not None and saved.complete:
             return saved
-    output_dir.mkdir(parents=True, exist_ok=True)
+    prepare_api_response_directory(image, config, output_dir)
     response = generate_response(image.png, config)
     return save_api_response(image, config, response, output_dir)
