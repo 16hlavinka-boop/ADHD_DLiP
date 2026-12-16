@@ -20,16 +20,18 @@ def prepare_image_inputs(
     return np.stack((values, heatmap.missing), axis=-1).astype(np.float32)
 
 
-def pad_participant_images(
-    bags: NDArray[np.float32], mask: NDArray[np.bool_], config: ImageCNNConfig
-) -> NDArray[np.float32]:
-    """Pad the trial axis to the dataset's maximum, marking padded rows missing."""
-    if bags.shape[1] > config.input_height:
-        raise ValueError("Participant trials exceed the configured image height.")
-    images = np.zeros(
-        (len(bags), config.input_height, bags.shape[2], 2), dtype=np.float32
-    )
+def make_participant_images(
+    X: NDArray[np.float32], rows: list[NDArray[np.intp]], config: ImageCNNConfig
+) -> tuple[NDArray[np.float32], NDArray[np.bool_]]:
+    """Allocate the final participant tensor once, with explicit valid-trial rows."""
+    if X.ndim != 3 or X.shape[-1] != 2:
+        raise ValueError("Image trials require value and missingness channels.")
+    if any(len(indices) > config.input_height for indices in rows):
+        raise ValueError("Participant trials exceed the configured image capacity.")
+    images = np.zeros((len(rows), config.input_height, X.shape[1], 2), dtype=np.float32)
     images[..., 1] = 1
-    images[:, : bags.shape[1]] = bags
-    images[:, : bags.shape[1], :, 1] = np.where(mask[:, :, None], bags[..., 1], 1)
-    return images
+    trial_mask = np.zeros((len(rows), config.input_height), dtype=np.bool_)
+    for index, indices in enumerate(rows):
+        images[index, : len(indices)] = X[indices]
+        trial_mask[index, : len(indices)] = True
+    return images, trial_mask

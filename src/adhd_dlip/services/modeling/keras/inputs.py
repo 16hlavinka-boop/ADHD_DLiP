@@ -68,13 +68,13 @@ def load_sequence_data(
     return X[..., np.newaxis], y, groups
 
 
-def make_subject_bags(
+def _participant_rows(
     X: NDArray[np.float32],
     y: NDArray[np.int64],
     groups: NDArray[np.int64],
     subject_ids: NDArray[np.int64],
-) -> tuple[NDArray[np.float32], NDArray[np.bool_], NDArray[np.int64]]:
-    """Pad selected participants' trials into bags and return a trial mask."""
+) -> tuple[list[NDArray[np.intp]], NDArray[np.int64]]:
+    """Validate participant selection and labels before allocating model inputs."""
     if (
         X.ndim != 3
         or y.ndim != 1
@@ -87,30 +87,36 @@ def make_subject_bags(
         or len(np.unique(subject_ids)) != len(subject_ids)
         or not np.isin(y, [0, 1]).all()
     ):
-        raise ValueError("Participant bags require aligned non-empty trial data.")
-
-    trial_indices = [np.flatnonzero(groups == subject) for subject in subject_ids]
-    if any(not len(indices) for indices in trial_indices):
+        raise ValueError("Participant inputs require aligned non-empty trial data.")
+    rows = [np.flatnonzero(groups == subject) for subject in subject_ids]
+    if any(not len(indices) for indices in rows):
         raise ValueError("Every requested participant must have at least one trial.")
-
-    max_trials = max(len(indices) for indices in trial_indices)
-    bags = np.zeros(
-        (len(subject_ids), max_trials, *X.shape[1:]),
-        dtype=np.float32,
-    )
-    trial_mask = np.zeros((len(subject_ids), max_trials), dtype=np.bool_)
-    subject_labels = np.empty(len(subject_ids), dtype=np.int64)
-    for index, rows in enumerate(trial_indices):
-        labels = np.unique(y[rows])
-        if len(labels) != 1:
+    labels = np.empty(len(subject_ids), dtype=np.int64)
+    for index, indices in enumerate(rows):
+        values = np.unique(y[indices])
+        if len(values) != 1:
             raise ValueError(
                 f"Participant {subject_ids[index]} has conflicting ADHD labels."
             )
-        bags[index, : len(rows)] = X[rows]
-        trial_mask[index, : len(rows)] = True
-        subject_labels[index] = labels[0]
+        labels[index] = values[0]
+    return rows, labels
 
-    return bags, trial_mask, subject_labels
+
+def make_subject_bags(
+    X: NDArray[np.float32],
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    subject_ids: NDArray[np.int64],
+) -> tuple[NDArray[np.float32], NDArray[np.bool_], NDArray[np.int64]]:
+    """Pad selected participants' trials into bags and return a trial mask."""
+    rows, labels = _participant_rows(X, y, groups, subject_ids)
+    max_trials = max(len(indices) for indices in rows)
+    bags = np.zeros((len(subject_ids), max_trials, *X.shape[1:]), dtype=np.float32)
+    trial_mask = np.zeros((len(subject_ids), max_trials), dtype=np.bool_)
+    for index, indices in enumerate(rows):
+        bags[index, : len(indices)] = X[indices]
+        trial_mask[index, : len(indices)] = True
+    return bags, trial_mask, labels
 
 
 type ModelInputs = NDArray[np.float32] | tuple[NDArray[np.float32], NDArray[np.bool_]]
@@ -145,11 +151,13 @@ def select_participants(
     subjects: NDArray[np.int64],
     config: KerasConfig,
 ) -> tuple[ModelInputs, NDArray[np.int64]]:
-    bags, mask, labels = make_subject_bags(X, y, groups, subjects)
     if isinstance(config, ImageCNNConfig):
         from adhd_dlip.services.modeling.keras.image_inputs import (
-            pad_participant_images,
+            make_participant_images,
         )
 
-        return pad_participant_images(bags, mask, config), labels
+        rows, labels = _participant_rows(X, y, groups, subjects)
+        images, _ = make_participant_images(X, rows, config)
+        return images, labels
+    bags, mask, labels = make_subject_bags(X, y, groups, subjects)
     return (bags, mask), labels
