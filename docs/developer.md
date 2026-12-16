@@ -41,6 +41,9 @@ partitions, including the complete nested-fold plan used by both backends.
 Metrics, result validation, persistence, and comparisons remain shared in
 `services.experiments`. Backend validation keeps its own parameter-selection and
 refitting rules. Tuning accepts a validation scorer and never evaluates test data.
+An optional `on_progress` callback reports fold, trial, and epoch updates as
+`modeling.progress.TrainingProgress`. Adapters render these transient
+notifications; they are not part of selected parameters or saved results.
 
 Model and search settings live in each backend's `config.py`. Shared entry points
 are exported from `services.modeling`; backend model construction and fitting can

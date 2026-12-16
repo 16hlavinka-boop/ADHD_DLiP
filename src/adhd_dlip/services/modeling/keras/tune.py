@@ -15,6 +15,7 @@ from adhd_dlip.services.modeling.keras.config import (
     resolve_search_space,
     search_specification,
 )
+from adhd_dlip.services.modeling.progress import TrialCallback, TrialState
 
 
 def sample_parameters(
@@ -60,6 +61,7 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     *,
     n_trials: int,
     search_space: SearchSpace | None = None,
+    on_trial: TrialCallback | None = None,
 ) -> tuple[Config, dict[str, Any]]:
     """Minimize a caller-supplied validation loss, independently of data splits.
 
@@ -75,6 +77,10 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     space = resolve_search_space(config, search_space)
     specification = search_specification(config, space)
 
+    def report_trial(number: int, state: TrialState) -> None:
+        if on_trial is not None:
+            on_trial(number, state)
+
     def evaluate(candidate: Config) -> float:
         value = float(score(candidate))
         if not math.isfinite(value):
@@ -83,7 +89,9 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
 
     if not space:
         candidate = make_candidate(config, {})
+        report_trial(1, "running")
         value = evaluate(candidate)
+        report_trial(1, "complete")
         return candidate, {
             "method": "fixed",
             "seed": config.random_state,
@@ -105,6 +113,7 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
     values_by_trial: dict[int, dict[str, Any]] = {}
 
     def objective(trial: optuna.Trial) -> float:
+        report_trial(trial.number + 1, "running")
         values: dict[str, Any] = {}
         values_by_trial[trial.number] = values
         try:
@@ -112,9 +121,12 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
             candidate = make_candidate(config, values)
         except ValueError as error:
             trial.set_user_attr("reason", str(error))
+            report_trial(trial.number + 1, "pruned")
             raise optuna.TrialPruned(str(error)) from error
         candidates[trial.number] = candidate
-        return evaluate(candidate)
+        value = evaluate(candidate)
+        report_trial(trial.number + 1, "complete")
+        return value
 
     study.optimize(objective, n_trials=n_trials, n_jobs=1, gc_after_trial=True)
     if not any(

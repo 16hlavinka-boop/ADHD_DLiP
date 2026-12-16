@@ -17,6 +17,7 @@ from adhd_dlip.services.modeling.keras.config import (
     LSTMConfig,
     SearchSpace,
 )
+from adhd_dlip.services.modeling.progress import ProgressCallback
 from adhd_dlip.services.modeling.sklearn.config import BaselineGrid
 
 if TYPE_CHECKING:
@@ -46,12 +47,14 @@ def run_nested_experiment(
     inner_folds: int = DEFAULT_INNER_FOLDS,
     n_trials: int = DEFAULT_TRIALS,
     search_space: SearchSpace | None = None,
+    on_progress: ProgressCallback | None = None,
 ) -> NestedCVRunResult:
     """Tune and evaluate a sequence model with nested participant folds.
 
     Parameters in ``search_space`` are tuned on inner folds; the others keep
     their ``config`` values. ``None`` uses the default search and ``{}``
-    evaluates the fixed configuration once per outer fold.
+    evaluates the fixed configuration once per outer fold. ``on_progress``
+    receives transient fold, trial, and epoch updates.
     """
     from adhd_dlip.services.modeling.keras.validate import run_nested_sequence_cv
 
@@ -65,6 +68,7 @@ def run_nested_experiment(
             inner_folds=inner_folds,
             n_trials=n_trials,
             search_space=search_space,
+            on_progress=on_progress,
         )
 
 
