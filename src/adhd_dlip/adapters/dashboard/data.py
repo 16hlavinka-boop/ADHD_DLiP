@@ -10,7 +10,9 @@ from adhd_dlip.services.data import (
     clean_dataset,
     inspect_dataset,
     prepare_dataset,
+    prepare_image_dataset,
 )
+from adhd_dlip.services.data.images import IMAGE_MANIFEST
 from adhd_dlip.services.data.provenance import (
     dataset_fingerprint,
     feature_dataset_fingerprint,
@@ -131,6 +133,7 @@ def render_data() -> Path:
                     )
                 st.session_state["cnn_dataset"] = str(cleaned_dir)
                 st.session_state["lstm_dataset"] = str(cleaned_dir)
+                st.session_state["image_input"] = str(cleaned_dir)
                 st.rerun()
             except (OSError, ValueError, KeyError) as error:
                 st.error(f"Cleaning failed: {error}")
@@ -188,6 +191,43 @@ def render_data() -> Path:
                 st.table(pd.Series(summary, name="Feature dataset"))
             except (OSError, ValueError, KeyError) as error:
                 st.error(f"Cannot summarize {feature_output}: {error}")
+
+    with st.expander("Prepare LLM images"):
+        image_input = Path(
+            st.text_input(
+                "Pupil dataset",
+                str(cleaned_dir),
+                key="image_input",
+            )
+        ).expanduser()
+        st.caption(
+            f"Saves one annotation-free participant heatmap and its metadata to "
+            f"`{image_input / 'images'}`. Matching images are reused."
+        )
+        if st.button(
+            "Prepare images",
+            key="prepare_images",
+            disabled=not all(
+                (image_input / name).is_file() for name in ("X.npy", "trials.parquet")
+            ),
+        ):
+            try:
+                progress = st.progress(0.0, text="Preparing participant images…")
+
+                def image_progress(done: int, total: int) -> None:
+                    progress.progress(
+                        done / total, text=f"Prepared {done}/{total} participant images"
+                    )
+
+                prepare_image_dataset(image_input, progress_callback=image_progress)
+                st.session_state["api_dataset"] = str(image_input)
+                st.success("Images saved. Preview and run folds in Exp: LLM.")
+            except ModuleNotFoundError:
+                st.error("Install image dependencies with uv sync --all-extras.")
+            except (OSError, ValueError, TypeError, KeyError) as error:
+                st.error(f"Image preparation failed: {error}")
+        if (image_input / "images" / IMAGE_MANIFEST).is_file():
+            st.caption(f"Saved images: `{image_input / 'images'}`")
 
     stages = [
         ("Before cleaning", clean_input, prepared_ready),

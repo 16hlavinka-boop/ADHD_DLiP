@@ -7,6 +7,7 @@ import streamlit as st
 
 from adhd_dlip.adapters.dashboard.data import _fingerprint
 from adhd_dlip.adapters.dashboard.results import _run_storage
+from adhd_dlip.services.data.images import IMAGE_MANIFEST
 from adhd_dlip.services.experiments.api import (
     APIResponse,
     api_response_rows,
@@ -85,7 +86,7 @@ def _batch_experiment(
     if st.button("Run all folds", key="api_run_all"):
         records = []
         st.session_state["api_fold_batch"] = (context, records)
-        progress = st.progress(0.0, text="Preparing folds…")
+        progress = st.progress(0.0, text="Loading saved fold images…")
 
         def show_status(message: str) -> None:
             progress.progress(len(records) / config.outer_folds, text=message)
@@ -170,6 +171,9 @@ def render_api_experiment(input_dir: Path) -> None:
         ):
             st.info("Choose a pupil dataset, or prepare one in the Data tab.")
             return
+        if not (input_dir / "images" / IMAGE_MANIFEST).is_file():
+            st.info("Prepare participant images for this dataset in the Data tab.")
+            return
         scope = st.radio(
             "Run for", ["Selected fold", "All folds"], horizontal=True, key="api_scope"
         )
@@ -186,7 +190,7 @@ def render_api_experiment(input_dir: Path) -> None:
             config.references_per_group,
         )
         if st.button("Preview fold", key="api_preview_button"):
-            with st.spinner("Preparing fold images…"):
+            with st.spinner("Loading fold images…"):
                 fold = next(
                     prepare_api_folds(input_dir, config=config, outer_fold=number)
                 )
