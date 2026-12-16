@@ -34,7 +34,7 @@ uv sync --all-extras
 Start the dashboard from the repository root:
 
 ```bash
-uv run streamlit run src/adhd_dlip/adapters/dashboard/streamlit_app.py
+uv run adhd-dlip-dashboard
 ```
 
 Data preparation, feature extraction, training, and comparison are also available

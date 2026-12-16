@@ -43,6 +43,9 @@ dashboard = [
     "streamlit>=1.67.0",
 ]
 
+[project.scripts]
+adhd-dlip-dashboard = "adhd_dlip.adapters.dashboard.launcher:main"
+
 [project.urls]
 "Source Code" = "https://github.com/16hlavinka-boop/ADHD_DLiP"
 Homepage = "https://16hlavinka-boop.github.io/adhd_dlip"

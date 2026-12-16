@@ -4,7 +4,7 @@
 
 ```bash
 uv sync --all-extras
-uv run streamlit run src/adhd_dlip/adapters/dashboard/streamlit_app.py
+uv run adhd-dlip-dashboard
 ```
 
 The Data tab prepares and cleans pupil signals and extracts baseline features.
