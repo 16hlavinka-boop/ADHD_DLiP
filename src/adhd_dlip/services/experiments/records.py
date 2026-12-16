@@ -277,7 +277,6 @@ def _validate_nested_tuning(
         fold.study,
         result.model,
         config.input_length,
-        input_height=getattr(config, "input_height", None),
         overrides={
             "epochs": fold.selected_epochs,
             "random_state": (

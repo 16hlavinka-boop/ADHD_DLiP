@@ -119,16 +119,10 @@ type ModelInputs = NDArray[np.float32] | tuple[NDArray[np.float32], NDArray[np.b
 def configure_input_shape[Config: KerasConfig](
     input_dir: Path, config: Config
 ) -> Config:
-    """Infer raw sample length and, for image CNN, maximum participant trials."""
+    """Infer sample length without changing the configured trial capacity."""
     from dataclasses import replace
 
     parameters = {"input_length": np.load(input_dir / "X.npy", mmap_mode="r").shape[1]}
-    if isinstance(config, ImageCNNConfig):
-        groups = pq.read_table(input_dir / "trials.parquet", columns=["subject_id"])[
-            "subject_id"
-        ].to_numpy()
-        _, counts = np.unique(groups, return_counts=True)
-        parameters["input_height"] = int(counts.max())
     return replace(config, **parameters)
 
 

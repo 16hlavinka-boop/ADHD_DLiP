@@ -72,6 +72,13 @@ def run_nested_keras_cv[Config: KerasConfig](
     X, y, groups = load_sequence_data(input_dir)
     config = configure_input_shape(input_dir, config)
     space = resolve_search_space(config, search_space)
+    if isinstance(config, ImageCNNConfig):
+        _, counts = np.unique(groups, return_counts=True)
+        if counts.max() > config.input_height:
+            raise ValueError(
+                "Participant trials exceed the fixed image trial capacity. "
+                "Choose a sufficient capacity before running validation."
+            )
     effective_trials = n_trials if space else 1
     unit = "Trial" if space else "Configuration"
     outer_partitions = nested_folds(

@@ -73,7 +73,7 @@ class ImageCNNConfig(TrainingConfig):
     """A trial-by-sample pupil plane with a missingness channel."""
 
     input_length: int = 1600
-    input_height: int = 151
+    input_height: int = 160
     input_channels: int = 2
     subsample_factor: int = HEATMAP_BIN_SIZE
     n_layers: int = 3
@@ -93,8 +93,8 @@ def model_name(config: KerasConfig) -> str:
 
 type SearchSpace = dict[str, dict[str, Any]]
 
-_DERIVED = {"input_length", "input_channels", "input_height"}
-_CONTROLS = {"epochs", "random_state"}
+_DERIVED = {"input_length", "input_channels"}
+_CONTROLS = {"epochs", "random_state", "input_height"}
 
 
 def default_search_space(config: KerasConfig) -> SearchSpace:
@@ -252,7 +252,9 @@ def resolve_search_space(config: KerasConfig, space: SearchSpace | None) -> Sear
         or type(config.input_height) is not int
         or config.input_height < 1
     ):
-        raise ValueError("Image CNN requires a positive trial height and two channels.")
+        raise ValueError(
+            "Image CNN requires a positive trial capacity and two channels."
+        )
     if type(config.input_length) is not int or config.input_length < 1:
         raise ValueError("Invalid sequence length.")
     if (
@@ -343,7 +345,6 @@ def validate_selection(
     study: dict[str, Any],
     model: str,
     input_samples: int,
-    input_height: int | None = None,
     *,
     overrides: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
@@ -351,10 +352,6 @@ def validate_selection(
     specification = study["specification"]
     config_type = MODEL_CONFIGS[model]
     dimensions = {"input_length": input_samples}
-    if config_type is ImageCNNConfig:
-        if input_height is None:
-            raise ValueError("Image CNN selection requires the derived trial height.")
-        dimensions["input_height"] = input_height
     config = config_type(**(specification["fixed"] | dimensions))
     space = resolve_search_space(config, specification["search"])
     if json.dumps(search_specification(config, space), sort_keys=True) != json.dumps(

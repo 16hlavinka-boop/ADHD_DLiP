@@ -219,6 +219,25 @@ def parameter_controls(input_dir: Path | None, *, key: str) -> list[dict[str, An
     rows = []
     for title, names in groups:
         with st.expander(title):
+            if isinstance(config, ImageCNNConfig) and title == "Input preparation":
+                capacity = st.number_input(
+                    "Trial capacity",
+                    min_value=1,
+                    value=config.input_height,
+                    key=f"{key}_input_height_fixed",
+                    help=(
+                        "Fixed before cross-validation. Participants exceeding "
+                        "this limit are rejected; trials are never cropped."
+                    ),
+                )
+                rows.append(
+                    {
+                        "Name": "input_height",
+                        "Tune": False,
+                        "Fixed value": capacity,
+                        "Profile": False,
+                    }
+                )
             for column, column_title in zip(
                 st.columns(widths),
                 ("Parameter", "Tune", "Fixed value", "Search settings"),
