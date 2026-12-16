@@ -32,6 +32,7 @@ controls and presentation. Services do not import adapters.
 | `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. `derived` joins repeated splits. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
 | `adapters.notebook` | What the report notebook shows: `run` loads the data and runs the models, and `report` draws the finished results from the pieces in `html`. |
+| `adapters.progress` | Progress bookkeeping shared by both live views. |
 
 Each modeling backend has a `models/` subpackage for model construction.
 The remaining module conventions are `config`, `inputs`, `fit`, `tune`, and
