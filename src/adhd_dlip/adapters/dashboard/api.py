@@ -50,9 +50,9 @@ def render_api_experiment(input_dir: Path) -> None:
             st.info("Preview the image before sending a request.")
             return
         image = preview[1]
-        st.image(image.png, caption=f"Mean trace across {image.n_trials} trials.")
+        st.image(image.png)
         st.caption(
-            "Sample positions are preserved; all-missing positions remain gaps. "
+            f"{image.n_trials} trials, one per row; gray marks missing values. "
             "Only this PNG and the prompt are sent, without participant IDs or labels."
         )
         record = find_api_response(image, config, output_dir)

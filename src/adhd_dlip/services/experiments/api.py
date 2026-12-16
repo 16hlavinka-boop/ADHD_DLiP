@@ -57,7 +57,7 @@ def _request_metadata(image: ParticipantImage, config: APIConfig) -> dict[str, A
         "source_id": image.source_id,
         "subject_id": image.subject_id,
         "n_trials": image.n_trials,
-        "aggregation": "mean_at_sample_position",
+        "representation": image.representation,
         "image_id": image.image_id,
     }
 

@@ -4,6 +4,7 @@ import hashlib
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -21,6 +22,7 @@ class ParticipantImage:
     source_id: str | None
     subject_id: int
     n_trials: int
+    representation: dict[str, Any]
 
     @property
     def image_id(self) -> str:
@@ -34,40 +36,48 @@ def available_participants(input_dir: Path) -> list[int]:
 
 
 def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantImage:
-    """Average finite observations at each original sample position and render PNG.
+    """Render separate trials as an annotation-free heatmap in metadata order.
 
-    No time interpolation, standardization, or zero filling is applied. Sample
-    positions with no observations remain gaps. Diagnosis and participant IDs
-    are excluded from the image. Dataset timestamps need not align across trials.
+    Columns retain sample positions. Colors use this participant's observed
+    minimum and maximum; missing observations are gray. No averaging,
+    standardization, time interpolation, or zero filling is applied.
     """
+    from matplotlib import colormaps
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
 
     fingerprint = dataset_fingerprint(input_dir)
-    signals, metadata = load_trial_data(input_dir)
+    signals, metadata = load_trial_data(
+        input_dir, columns=["signal_row", "adhd_label", "subject_id"]
+    )
     selected = metadata["subject_id"].to_numpy() == subject_id
     signals = signals[selected]
     if not len(signals):
         raise ValueError("The selected participant has no trials.")
     if np.isinf(signals).any():
         raise ValueError("Pupil signals must not contain infinities.")
-    counts = np.isfinite(signals).sum(axis=0)
-    if not counts.any():
+    if not np.isfinite(signals).any():
         raise ValueError("The selected participant has no observed samples.")
-    mean = np.full(signals.shape[1], np.nan)
-    np.divide(np.nansum(signals, axis=0), counts, out=mean, where=counts > 0)
-    figure = Figure(figsize=(10, 4.5), dpi=100, layout="constrained")
+    minimum, maximum = float(np.nanmin(signals)), float(np.nanmax(signals))
+    width, height = 1000, max(450, len(signals))
+    cmap_name, missing_color = "viridis", "#dedede"
+    color_map = colormaps[cmap_name].copy()
+    color_map.set_bad(missing_color)
+    figure = Figure(figsize=(width / 100, height / 100), dpi=100)
     FigureCanvasAgg(figure)
-    axes = figure.subplots()
-    axes.plot(np.arange(len(mean)), mean, color="#2166ac", linewidth=1)
-    axes.set(
-        title="Mean pupil response across trials",
-        xlabel="Sample position",
-        ylabel="Pupil diameter (source units)",
+    axes = figure.add_axes((0, 0, 1, 1))
+    axes.set_axis_off()
+    axes.imshow(
+        np.ma.masked_invalid(signals),
+        aspect="auto",
+        origin="upper",
+        interpolation="nearest",
+        cmap=color_map,
+        vmin=minimum,
+        vmax=maximum,
     )
-    axes.grid(alpha=0.2)
     buffer = BytesIO()
-    figure.savefig(buffer, format="png")
+    figure.savefig(buffer, format="png", bbox_inches=None, pad_inches=0)
     source_id = read_source_id(input_dir / "trials.parquet")
     if dataset_fingerprint(input_dir) != fingerprint:
         raise ValueError("Dataset changed while preparing the image; try again.")
@@ -77,4 +87,15 @@ def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantIm
         source_id=source_id,
         subject_id=int(subject_id),
         n_trials=len(signals),
+        representation={
+            "type": "trial_heatmap",
+            "aggregation": "none",
+            "annotations": False,
+            "trial_order": "metadata",
+            "colormap": cmap_name,
+            "missing_color": missing_color,
+            "value_range": [minimum, maximum],
+            "size": [width, height],
+            "interpolation": "nearest",
+        },
     )
