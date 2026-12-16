@@ -49,6 +49,44 @@ table, including pruned candidates, under **Candidates per fold**. They also lis
 each fold's tuned values under **Selected parameters per fold**, and records keep
 the loss histories so **Learning curves** can redraw the loss chart per fold.
 
+## Image-and-prompt API experiment
+
+In **Exp: LLM**, choose a pupil dataset and participant, edit **Model** and
+**Prompt**, then click **Preview image**. The image averages observed values
+at each original sample position. It preserves all-missing positions as gaps;
+it does not interpolate, standardize, or assume timestamps align across trials.
+Participant IDs and labels are excluded from the image.
+
+Use a [Gemini free-tier project](https://aistudio.google.com/api-keys), export its
+key as `GEMINI_API_KEY`, and restart the dashboard. The default model is
+`gemini-4-hydrogen`; model availability and quotas depend on the project. Keep
+billing disabled to stay on the free tier. The app does not check billing status.
+Only **Send to Gemini** or **Run again** makes an API request. It sends exactly
+the previewed PNG and prompt, with no automatic retries or model fallback.
+
+Responses and the input PNG are saved under `results/api/<request-id>/`.
+Matching data, image, model, prompt, and request settings restore the latest
+response, also after restarting. Completed responses are reused by the library;
+**Run again** saves a fresh response. Incomplete responses are retained for
+inspection but are not reused as completed results. The JSON record includes
+source and dataset fingerprints, participant ID (local only), aggregation,
+API revision, token limit, timestamps, and the full provider response including
+any usage information. Keys are never saved. Response records are exploratory
+outputs, separate from nested-CV scores and the Compare tab.
+
+From a notebook or report:
+
+```python
+from pathlib import Path
+from adhd_dlip.services.modeling import (
+    APIConfig, prepare_participant_image, run_api_experiment,
+)
+
+image = prepare_participant_image(Path("data/cleaned"), subject_id=1)
+response = run_api_experiment(image, config=APIConfig(prompt="Describe this trace."))
+print(response.text)
+```
+
 ## Use the library
 
 Use the same functions in a notebook or report:
@@ -83,7 +121,7 @@ Use `LSTMConfig` with the same experiment functions to run the LSTM.
 Nested CV selects parameters on inner participant folds and evaluates on outer
 folds. The trial budget applies per outer fold. Each model setting is either fixed
 or tuned. Results include selected parameters, studies, predictions, and fold
-metrics. Nested CV is the evaluation workflow for every model family.
+metrics. Nested CV is the evaluation workflow for locally fitted model families.
 
 Model inputs are averaged, standardized per trial, and zero-filled. An optional
 missingness channel marks windows with no observations. All trials from one

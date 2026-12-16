@@ -26,6 +26,7 @@ controls and presentation. Services do not import adapters.
 | `services.features` | Feature-dataset preparation and storage. |
 | `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
 | `services.modeling.keras` | CNN/LSTM inputs, fitting, Optuna search, and refitting. |
+| `services.modeling.api` | Participant PNG inputs and stateless Gemini requests; provider code lives in `models/`. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
 | `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
@@ -33,7 +34,8 @@ controls and presentation. Services do not import adapters.
 Each modeling backend has a `models/` subpackage for model construction.
 The remaining module conventions are `config`, `inputs`, `fit`, `tune`, and
 `validate`. These contain backend-specific work; they do not copy shared workflow
-logic. Keras models share participant pooling and fitting across CNN and LSTM.
+logic. Only create modules a backend needs; API requests have no fit or tune
+stages. Keras models share participant pooling and fitting across CNN and LSTM.
 Sklearn models share preprocessing and calibration pipelines.
 
 `modeling.config` owns common run defaults. `modeling.split` constructs participant
@@ -50,7 +52,8 @@ are exported from `services.modeling`; backend model construction and fitting ca
 also be imported directly for reports. Data and feature preparation do not import
 neural models or Streamlit.
 
-Nested CV is the only evaluation protocol. Records in `results/nested-cv/` keep
+Nested CV is the evaluation protocol for locally fitted models. Records in
+`results/nested-cv/` keep
 each outer fold's selected parameters, study, predictions, and scores. CNN and
 LSTM records also fingerprint the model, input, fitting, search, and validation
 code. `services.experiments.compatibility` reuses a saved run only when the
@@ -61,3 +64,12 @@ derived datasets, while each record also fingerprints its actual input artifact.
 
 See the [Python API](api.md), [documentation setup](documentation.md), and
 [contribution policy](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md).
+
+API experiments use the [Gemini Interactions API](https://aistudio.google.com/docs/interactions-overview)
+and reuse generic data loading and provenance. The API backend
+prepares participant PNGs and makes explicit requests; `experiments.api` owns
+response storage and matching. These records remain separate from fitted CV
+runs. The dashboard previews the exact PNG sent by the library. Credentials
+come from the environment, and request matching includes model, prompt, image,
+data identity, API revision, and output-token limit. The only extra dependency
+is Matplotlib (`api` extra), used for static PNG rendering without a browser.

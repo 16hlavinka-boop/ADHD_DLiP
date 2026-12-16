@@ -37,6 +37,10 @@ Start the dashboard from the repository root:
 uv run adhd-dlip-dashboard
 ```
 
+The **Exp: LLM** tab previews participant images and sends them with an editable
+prompt to Gemini (default: `gemini-4-hydrogen`). Use a free-tier project and set
+`GEMINI_API_KEY`. Responses are saved locally; see the [usage guide](docs/usage.md).
+
 Data preparation, feature extraction, training, and comparison are also available
 as a Python library for notebooks and reports. See the [usage guide](docs/usage.md)
 and [Python API reference](docs/api.md).
