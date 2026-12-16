@@ -1,6 +1,8 @@
 """Baseline views for the research dashboard."""
 
+import json
 from pathlib import Path
+from typing import Any
 
 import streamlit as st
 
@@ -29,6 +31,7 @@ from adhd_dlip.services.modeling.config import (
 from adhd_dlip.services.modeling.sklearn.config import (
     BASELINE_CLASSIFIERS,
     DEFAULT_BASELINE_GRIDS,
+    BaselineGrid,
 )
 from adhd_dlip.services.modeling.sklearn.tune import baseline_search_space
 
@@ -55,6 +58,41 @@ def _baseline_dataset() -> tuple[Path, str]:
     except OSError as error:
         st.error(f"Cannot read this dataset: {error}")
         return input_dir, ""
+
+
+def _parse_value(text: str) -> Any:
+    """Numbers and booleans as JSON; anything else stays text, e.g. scale."""
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        return text
+
+
+def _grid_controls(classifiers: tuple[str, ...]) -> dict[str, BaselineGrid]:
+    """Edit candidate values per hyperparameter; every combination is tried."""
+    grids: dict[str, BaselineGrid] = {}
+    with st.expander("Hyperparameter grids"):
+        st.caption("Comma-separated candidate values; every combination is tried.")
+        for classifier in classifiers:
+            st.markdown(f"**{BASELINE_CLASSIFIERS[classifier]}**")
+            grid = DEFAULT_BASELINE_GRIDS[classifier]
+            columns = st.columns(len(grid))
+            grids[classifier] = {}
+            for column, (name, values) in zip(columns, grid.items(), strict=True):
+                text = column.text_input(
+                    name,
+                    ", ".join(map(str, values)),
+                    key=f"baseline_grid_{classifier}_{name}",
+                )
+                parsed = [
+                    _parse_value(part.strip())
+                    for part in text.split(",")
+                    if part.strip()
+                ]
+                if not parsed:
+                    raise ValueError(f"Provide at least one value for {name}.")
+                grids[classifier][name] = parsed
+    return grids
 
 
 def render_baseline_experiment() -> None:
@@ -112,11 +150,13 @@ def _nested_baseline_experiment(input_dir: Path, fingerprint: str) -> None:
     if not classifiers:
         st.warning("Select at least one classifier.")
         return
+    try:
+        grids = _grid_controls(classifiers)
+    except ValueError as error:
+        st.error(f"Invalid grid: {error}")
+        return
     if not fingerprint:
         return
-    grids = {
-        classifier: DEFAULT_BASELINE_GRIDS[classifier] for classifier in classifiers
-    }
     runs, errors = load_nested_cv_runs(output_dir)
     for problem in errors:
         st.warning(f"Skipped unreadable nested-CV run: {problem}")
