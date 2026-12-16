@@ -57,6 +57,7 @@ class NestedCVRunResult:
     folds: list[NestedCVFoldResult]
     versions: dict[str, str]
     source_id: str | None = None
+    implementation_id: str | None = None
     evaluation_unit: str = "participant"
     threshold: float = 0.5
     schema_version: int = 1
@@ -157,6 +158,15 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
     if result.threshold != 0.5:
         raise ValueError("Unsupported nested-CV prediction threshold.")
     is_baseline = result.parameters.get("model_family") == "baseline"
+    if not is_baseline and (
+        not isinstance(result.implementation_id, str)
+        or len(result.implementation_id) != 64
+        or any(
+            character not in "0123456789abcdef"
+            for character in result.implementation_id
+        )
+    ):
+        raise ValueError("Invalid training implementation fingerprint.")
     outer_folds = result.parameters.get("outer_folds")
     inner_folds = result.parameters.get("inner_folds")
     max_epochs = result.parameters.get("epochs")

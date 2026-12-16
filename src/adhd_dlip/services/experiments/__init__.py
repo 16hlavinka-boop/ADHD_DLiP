@@ -1,6 +1,7 @@
 """Validated records, saved-run checks, and model comparisons."""
 
 from adhd_dlip.services.experiments.comparison import compare_runs
+from adhd_dlip.services.experiments.compatibility import find_nested_run
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
@@ -13,6 +14,7 @@ __all__ = [
     "NestedCVFoldResult",
     "NestedCVRunResult",
     "compare_runs",
+    "find_nested_run",
     "load_nested_cv_runs",
     "record_json",
     "save_nested_cv_run",

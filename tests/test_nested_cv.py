@@ -5,6 +5,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
+from adhd_dlip.services.experiments.compatibility import implementation_fingerprint
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
@@ -114,6 +115,7 @@ def test_nested_cv_records_round_trip(tmp_path):
         },
         folds=folds,
         versions={},
+        implementation_id=implementation_fingerprint("1D CNN"),
     )
     output_dir = tmp_path / "results"
 

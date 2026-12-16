@@ -9,7 +9,10 @@ import numpy as np
 from numpy.typing import NDArray
 
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
-from adhd_dlip.services.experiments.compatibility import package_versions
+from adhd_dlip.services.experiments.compatibility import (
+    implementation_fingerprint,
+    package_versions,
+)
 from adhd_dlip.services.experiments.records import (
     NestedCVFoldResult,
     NestedCVRunResult,
@@ -54,6 +57,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
 
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial per outer fold.")
+    implementation_id = implementation_fingerprint(model_name)
     dataset_id = dataset_fingerprint(input_dir)
     source_id = read_source_id(input_dir / "trials.parquet")
     X, y, groups = load_sequence_data(input_dir)
@@ -205,6 +209,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
 
     if dataset_fingerprint(input_dir) != dataset_id:
         raise ValueError("Dataset files changed during training; run again.")
+    if implementation_fingerprint(model_name) != implementation_id:
+        raise ValueError("Training implementation changed during the run; run again.")
 
     parameters = asdict(config)
     parameters.update(
@@ -224,4 +230,5 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
         parameters=parameters,
         folds=results,
         versions=package_versions(),
+        implementation_id=implementation_id,
     )

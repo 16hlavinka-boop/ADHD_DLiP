@@ -27,7 +27,7 @@ controls and presentation. Services do not import adapters.
 | `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
 | `services.modeling.keras` | CNN/LSTM inputs, fitting, Optuna search, and refitting. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
-| `services.experiments` | Record validation, persistence, and comparisons. |
+| `services.experiments` | Record validation, persistence, saved-run reuse checks, and comparisons. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
 
 Each modeling backend has a `models/` subpackage for model construction.
@@ -48,8 +48,12 @@ also be imported directly for reports. Data and feature preparation do not impor
 neural models or Streamlit.
 
 Nested CV is the only evaluation protocol. Records in `results/nested-cv/` keep
-each outer fold's selected parameters, study, predictions, and scores. Storage
-and downloads share validated JSON serialization. Source identity connects
+each outer fold's selected parameters, study, predictions, and scores. CNN and
+LSTM records also fingerprint the model, input, fitting, search, and validation
+code. `services.experiments.compatibility` reuses a saved run only when the
+dataset, model, fixed values, search spaces, seeds, fold counts, trial budget,
+implementation, and runtime all match; the dashboard uses the same check and
+offers explicit reruns. Storage and downloads share validated JSON serialization. Source identity connects
 derived datasets, while each record also fingerprints its actual input artifact.
 
 See the [Python API](api.md), [documentation setup](documentation.md), and
