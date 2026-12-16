@@ -1,11 +1,13 @@
 """The HTML pieces that the report is made of."""
 
 import base64
+import json
 import os
 import struct
 from html import escape
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
@@ -35,8 +37,26 @@ def setup() -> None:
     """Embed the chart libraries once for all outputs."""
     # Every training process would print TensorFlow's start-up notes in the notebook.
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
-    scripts = f"<script>{get_plotlyjs()}</script>"
+    vega = vl_convert.javascript_bundle()  # type: ignore[call-arg]
+    scripts = (
+        f"<script>{get_plotlyjs()}</script><script>(function(){{{vega}}})();</script>"
+    )
     display(HTML(scripts))  # type: ignore[no-untyped-call]
+
+
+def _script(value: Any) -> str:
+    return json.dumps(value, allow_nan=False).replace("</", "<\\/")
+
+
+def vega(spec: dict[str, Any], rows: pd.DataFrame) -> str:
+    rows = rows.astype(object).where(rows.notna(), None)
+    spec = {"width": "container", **reports.with_data(spec, rows)}
+    name = f"chart-{uuid4().hex[:10]}"
+    return (
+        f'<div id="{name}" class="chart"></div><script>vegaEmbed("#{name}", '
+        f"{_script(spec)}, {{actions: false}}).then(() => "
+        f'document.getElementById("{name}").clientWidth && {RESIZE});</script>'
+    )
 
 
 def plotly(figure: go.Figure) -> str:

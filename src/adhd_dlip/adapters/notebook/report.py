@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from pathlib import Path
 from statistics import mean
+from typing import Any
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
@@ -31,6 +32,69 @@ def show_data(prepared: Path, cleaned: Path, features: Path) -> None:
         if name.startswith("Features"):
             summary.loc[name] = ["", value]
     html.show(html.table(summary.T, index=True, wrap=True))
+
+
+def _learning_curves(run: NestedCVRunResult) -> str:
+    """The dashboard's learning curves with its outer-fold selector.
+
+    A search opens on the selected trial; every trial remains one click away.
+    """
+    unit = reports.candidate_unit(run)
+    rows = pd.concat(
+        [
+            reports.learning_curves(run, fold.outer_fold).assign(
+                **{
+                    "Outer fold": fold.outer_fold,
+                    "Selected": lambda curves, best=fold.study["best_trial"] + 1: (
+                        curves["Line"].isin([f"Trial {best}", "Refit"])
+                    ),
+                }
+            )
+            for fold in run.folds
+        ]
+    )
+    folds = [fold.outer_fold for fold in run.folds]
+    params: list[dict[str, Any]] = [
+        {
+            "name": "fold",
+            "value": folds[0],
+            "bind": {"input": "select", "options": folds, "name": "Outer fold"},
+        }
+    ]
+    transforms: list[dict[str, Any]] = [{"filter": "datum['Outer fold'] == fold"}]
+    refits = run.parameters["refits"]
+    caption = "Solid: validation; dotted: training; thick: refit on all training"
+    caption += f" (first of {refits})." if refits > 1 else "."
+    spec = reports.loss_chart()
+    limit = rows["Loss"].quantile(0.99)
+    if unit == "Trial":
+        shown = ["Selected trial", "All trials"]
+        params.append(
+            {
+                "name": "shown",
+                "value": shown[0],
+                "bind": {"input": "radio", "options": shown, "name": "Show"},
+            }
+        )
+        transforms.append({"filter": "shown == 'All trials' || datum.Selected"})
+        limit = max(limit, rows.loc[rows["Selected"], "Loss"].max())
+    if limit < rows["Loss"].max():
+        spec["mark"] = {**spec["mark"], "clip": True}
+        spec["encoding"]["y"]["scale"] = {"zero": False, "domainMax": limit}
+        caption += f" Losses above {limit:.2f} are cropped."
+    # One row per curve; repeating its labels for every epoch bloats the page.
+    points = ["Epoch", "Loss"]
+    labels = [column for column in rows if column not in points]
+    curves = (
+        rows.round({"Loss": 4})
+        .groupby(labels, sort=False)[points]
+        .agg(list)
+        .reset_index()
+    )
+    transforms.append({"flatten": points})
+    return html.vega(
+        spec | {"params": params, "transform": transforms}, curves
+    ) + html.caption(caption)
 
 
 def _confusion(run: NestedCVRunResult) -> str:
@@ -88,6 +152,18 @@ def _nested_view(run: NestedCVRunResult) -> str:
             ),
         ),
     ]
+    if not run.grid_search:
+        if run.parameters["search_space"]:
+            parts.append(
+                html.section(
+                    "Search progress",
+                    html.vega(
+                        reports.search_chart(reports.candidate_unit(run)),
+                        reports.search_progress(run),
+                    ),
+                )
+            )
+        parts.append(html.section("Learning curves", _learning_curves(run)))
     return "".join([*parts, _run_details(run)])
 
 

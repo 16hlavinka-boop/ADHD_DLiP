@@ -6,6 +6,8 @@
 .adhd .split { border-top: 1px solid #e4e7ec; }
 .adhd .bar { background: #eef0f3; margin: 2px 0 10px; }
 .adhd .bar div { height: 8px; }
+.adhd .chart { width: 100%; }
+.adhd .chart label, .adhd .vega-bind-name { margin-right: 10px; }
 
 /* Content side by side, or below each other on a narrow screen. */
 .adhd .columns { display: flex; flex-wrap: wrap; gap: 8px 24px; }
