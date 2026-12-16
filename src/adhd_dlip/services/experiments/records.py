@@ -160,6 +160,18 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
     ):
         raise ValueError("Invalid nested-CV parameters.")
 
+    if {"workers", "threads_per_worker"} & result.parameters.keys():
+        workers = result.parameters.get("workers")
+        threads = result.parameters.get("threads_per_worker")
+        if (
+            type(workers) is not int
+            or not 1 <= workers <= outer_folds
+            or "threads_per_worker" not in result.parameters
+            or (workers == 1 and threads is not None)
+            or (workers > 1 and (type(threads) is not int or threads < 1))
+        ):
+            raise ValueError("Invalid outer-fold worker settings.")
+
     fold_numbers = {fold.outer_fold for fold in result.folds}
     if fold_numbers != set(range(1, outer_folds + 1)):
         raise ValueError("Outer fold numbers must be complete and unique.")
