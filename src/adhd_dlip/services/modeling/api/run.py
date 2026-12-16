@@ -46,7 +46,7 @@ def run_api_experiment(
     report("Preparing request files…")
     prepare_api_response_directory(fold, config, output_dir)
     report("Waiting for Gemini…")
-    response = generate_response(fold, config)
+    response = generate_response(fold, config, on_status=report)
     report("Saving response…")
     return save_api_response(fold, config, response, output_dir)
 

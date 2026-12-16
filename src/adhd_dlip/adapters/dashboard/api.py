@@ -228,10 +228,22 @@ def render_api_experiment(input_dir: Path) -> None:
         if st.button(
             "Run fold again" if record is not None else "Run fold", key="api_run"
         ):
-            with st.spinner("Waiting for Gemini…"):
-                record = run_api_experiment(
-                    fold, config=config, output_dir=output_dir, rerun=record is not None
-                )
+            status = st.empty()
+
+            def show_status(message: str) -> None:
+                status.caption(message)
+
+            try:
+                with st.spinner("Running fold…"):
+                    record = run_api_experiment(
+                        fold,
+                        config=config,
+                        output_dir=output_dir,
+                        rerun=record is not None,
+                        on_status=show_status,
+                    )
+            finally:
+                status.empty()
             st.success("Fold response saved.")
         if record is not None:
             _show_results([record])

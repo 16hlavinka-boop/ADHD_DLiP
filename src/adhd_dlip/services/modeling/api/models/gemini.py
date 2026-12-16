@@ -1,8 +1,11 @@
-"""Stateless Gemini Interactions requests, without automatic retries or fallback."""
+"""Stateless Gemini requests with bounded retries for temporary server failures."""
 
 import base64
 import json
 import os
+import random
+import time
+from collections.abc import Callable
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -13,9 +16,16 @@ from adhd_dlip.services.modeling.api.inputs import APIFold
 # Pin the documented response shape (model_output steps contain text content).
 API_REVISION = "2026-05-20"
 MAX_OUTPUT_TOKENS = 8192
+RETRY_DELAYS = (2, 4, 8)
+RETRYABLE_ERRORS = {408, 500, 502, 503, 504}
 
 
-def generate_response(fold: APIFold, config: APIConfig) -> dict[str, Any]:
+def generate_response(
+    fold: APIFold,
+    config: APIConfig,
+    *,
+    on_status: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
     """Send reference labels and heatmaps, withholding all assessment labels."""
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
@@ -53,24 +63,42 @@ def generate_response(fold: APIFold, config: APIConfig) -> dict[str, Any]:
         },
         method="POST",
     )
-    try:
-        with urlopen(request, timeout=120) as response:
-            result = json.load(response)
-    except HTTPError as error:
-        if error.code == 429:
-            message = "Rate or quota limit reached; wait before trying again."
-        elif error.code >= 500:
-            message = (
-                "Gemini is temporarily unavailable or experiencing a server error. "
-                "Wait and try again; completed fold responses remain saved."
-            )
-        else:
-            message = "Check the API key, model access, and free-tier project settings."
-        raise ValueError(
-            f"Gemini request failed (HTTP {error.code}). {message}"
-        ) from None
-    except URLError:
-        raise ValueError("Cannot reach Gemini; check your connection.") from None
+    retries = len(RETRY_DELAYS)
+    for attempt in range(retries + 1):
+        if on_status is not None:
+            on_status(f"Waiting for Gemini (attempt {attempt + 1}/{retries + 1})…")
+        try:
+            with urlopen(request, timeout=120) as response:
+                result = json.load(response)
+            break
+        except HTTPError as error:
+            error.close()
+            if error.code in RETRYABLE_ERRORS and attempt < retries:
+                delay = RETRY_DELAYS[attempt] + random.randint(0, 2)
+                for remaining in range(delay, 0, -1):
+                    if on_status is not None:
+                        on_status(
+                            f"Gemini HTTP {error.code}; retry {attempt + 1}/{retries} "
+                            f"in {remaining}s…"
+                        )
+                    time.sleep(1)
+                continue
+            if error.code == 429:
+                message = "Rate or quota limit reached; wait before trying again."
+            elif error.code in RETRYABLE_ERRORS:
+                message = (
+                    f"Gemini is still unavailable after {attempt + 1} attempts. "
+                    "Try again later; completed fold responses remain saved."
+                )
+            else:
+                message = (
+                    "Check the API key, model access, and free-tier project settings."
+                )
+            raise ValueError(
+                f"Gemini request failed (HTTP {error.code}). {message}"
+            ) from None
+        except URLError:
+            raise ValueError("Cannot reach Gemini; check your connection.") from None
     if not isinstance(result, dict):
         raise ValueError("Gemini returned an invalid response.")
     response_text(result)
