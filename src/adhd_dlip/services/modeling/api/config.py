@@ -21,7 +21,7 @@ def default_proxy_url() -> str:
 class APIConfig:
     """Model, fold/reference settings, and the exact prompt sent with fold images."""
 
-    model: str = "gpt-4o"
+    model: str = "claude-sonnet-4.6"
     proxy_url: str = field(default_factory=default_proxy_url)
     outer_folds: int = DEFAULT_OUTER_FOLDS
     random_state: int = DEFAULT_RANDOM_STATE

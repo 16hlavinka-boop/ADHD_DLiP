@@ -91,7 +91,7 @@ uv run adhd-dlip-dashboard
 ```
 
 In **Exp: LLM**, **Proxy URL** defaults to `http://127.0.0.1:8000` (without `/v1`).
-The default model is `gpt-4o`; use the full ID of an image-capable model exposed by
+The default model is `claude-sonnet-4.6`; use the full ID of an image-capable model exposed by
 the proxy's `/v1/models`. The returned ID must match; there is no model fallback.
 Previewing images and reading saved responses need no running proxy.
 

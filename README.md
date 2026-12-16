@@ -39,7 +39,7 @@ uv run adhd-dlip-dashboard
 
 The **Exp: LLM** tab previews unannotated trial heatmaps and sends them with an editable
 prompt through a running [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy)
-(default model: `gpt-4o`). Start the proxy with your UvA session, then launch the
+(default model: `claude-sonnet-4.6`). Start the proxy with your UvA session, then launch the
 dashboard. Its **Proxy URL** defaults to `http://127.0.0.1:8000`; an optional
 `.env` can set `UVA_PROXY_URL`. No API key is needed in this project.
 Responses are saved locally;
