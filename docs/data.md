@@ -60,6 +60,12 @@ feature values are imputed using training participants only.
 
 ## Participant images
 
+`prepare_pupil_heatmap(signals, factor=8)` is the shared numeric representation
+for the image CNN and API renderer. It bins within each trial, preserves missing
+positions, clips to −4 to +4, and reports missing bins and saturation before
+clipping. The CNN adds its value/missingness channels; the API renderer adds
+viridis colors and repeated rows for display. Neither path averages trials.
+
 Use **Prepare LLM images** in the Data tab, or `prepare_image_dataset(dataset)`.
 It saves one PNG per participant and `images/manifest.json` under that dataset.
 Images preserve separate trials, with eight-sample bins, four-pixel trial rows,

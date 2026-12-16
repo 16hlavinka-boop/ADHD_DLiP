@@ -21,11 +21,11 @@ controls and presentation. Services do not import adapters.
 | --- | --- |
 | `services.data.ingestion` | Download, convert MATLAB, and export prepared arrays. |
 | `services.data.preprocessing` | Clean datasets and transform signal arrays. |
-| `services.data` | Generic loading, inspection, source identity, and prepared heatmap PNGs. |
+| `services.data` | Generic loading, inspection, source identity, shared numeric heatmaps, and prepared PNGs. |
 | `adhd_dlip.features` | Per-trial feature formulas. |
 | `services.features` | Feature-dataset preparation and storage. |
 | `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
-| `services.modeling.keras` | CNN/LSTM inputs, fitting, Optuna search, and refitting. |
+| `services.modeling.keras` | 1D/2D CNN and LSTM inputs, shared fitting, Optuna search, and refitting. |
 | `services.modeling.api` | Reference/assessment fold images and isolated UvA proxy requests; provider code lives in `models/`. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
 | `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
@@ -35,7 +35,11 @@ Each modeling backend has a `models/` subpackage for model construction.
 The remaining module conventions are `config`, `inputs`, `fit`, `tune`, and
 `validate`. These contain backend-specific work; they do not copy shared workflow
 logic. Only create modules a backend needs; API requests have no fit or tune
-stages. Keras models share participant pooling and fitting across CNN and LSTM.
+stages. Keras models share fitting and nested validation. Sequence models use
+participant bags; the image CNN uses a padded numeric heatmap and missingness
+channel. `services.data.heatmaps` owns the numeric representation also used by
+the API PNG renderer. Input formatting is backend-specific; fold/search logic
+is shared.
 Sklearn models share preprocessing and calibration pipelines.
 
 `modeling.config` owns common run defaults. `modeling.split` constructs participant

@@ -10,7 +10,7 @@ uv run adhd-dlip-dashboard
 The Data tab prepares and cleans pupil signals and extracts baseline features.
 A ready feature dataset is summarized with participant, class, trial, and
 feature counts (also available as `summarize_feature_dataset`).
-CNN, LSTM, and baseline experiments have separate tabs and use nested
+1D CNN, Image CNN, LSTM, and baseline experiments have separate tabs and use nested
 cross-validation. Compare accepts any saved runs on the same source data. It
 lists the settings that differ and notes when outer folds differ, since scores
 are then not paired per fold. A ranking chart orders runs by a chosen metric's
@@ -24,6 +24,19 @@ Uncheck all to evaluate one fixed configuration per outer fold. Fold counts are
 under **Validation**; epochs, seed, and trial budget are under **Run settings**.
 Hover a parameter name for a short description. The **Run plan** line above
 the run button summarizes what is tuned and how many model fits a run needs.
+
+**Exp: Image CNN** uses a 2D numeric pupil heatmap per participant. It shares
+`prepare_pupil_heatmap` with the API's PNG renderer: trial rows, sample bins,
+fixed −4 to +4 clipping, and missing bins have the same meaning. The CNN divides
+values by 4 and adds a missingness channel; missing values are zero-filled and
+padded trial rows are marked missing. The trial height is the dataset's maximum
+participant trial count. There is no image resizing or color decoding.
+
+The default model has three 3×3 convolution blocks with 8/16/32 filters, max
+pooling, global average pooling, dropout, and a binary output. Its default input
+search uses 8/16/32 samples per bin; eight matches the API heatmaps. Parameters
+can be fixed or tuned using the shared controls. Nested CV, live progress, saved
+runs, and Compare work the same way as for the other Keras classifiers.
 
 Exp: Baseline uses the same layout: choose classifiers, set folds under
 **Validation** and the seed under **Run settings**. **Hyperparameter grids**
@@ -238,7 +251,14 @@ run = run_nested_experiment(
 save_nested_cv_run(run, Path("results"))
 ```
 
-Use `LSTMConfig` with the same experiment functions to run the LSTM.
+Use `LSTMConfig` or `ImageCNNConfig` with the same experiment functions:
+
+```python
+from adhd_dlip.services.modeling import ImageCNNConfig
+
+image_run = run_nested_experiment(cleaned, config=ImageCNNConfig(), search_space={})
+save_nested_cv_run(image_run, Path("results"))
+```
 
 Nested CV selects parameters on inner participant folds and evaluates on outer
 folds. The trial budget applies per outer fold. Each model setting is either fixed
