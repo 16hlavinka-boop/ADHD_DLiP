@@ -51,8 +51,9 @@ the loss histories so **Learning curves** can redraw the loss chart per fold.
 
 ## Image-and-prompt API experiment
 
-In **Exp: LLM**, choose a pupil dataset and participant, edit **Model** and
-**Prompt**, then click **Preview image**. The image is a heatmap with one row per
+In **Exp: LLM**, choose a pupil dataset, edit **Model** and **Prompt**, and set
+outer folds, random seed, and references per group under **Validation**. Click
+**Preview fold** and select an image to inspect. Each image is a heatmap with one row per
 trial in dataset order. Consecutive groups of eight samples are averaged within
 each trial using the shared subsampling transform. Each resulting bin is one
 pixel wide; each trial is four pixels high, repeated without blending adjacent
@@ -88,65 +89,76 @@ Library imports do not load `.env`; notebooks can use an exported key or call
 need no key. The default model is
 `gemini-4-hydrogen`; model availability and quotas depend on the project. Keep
 billing disabled to stay on the free tier. The app does not check billing status.
-Requests start only through **Send to Gemini**, **Run again**, or **Run all
-participants**. Each request sends one participant's generated PNG and the
-configured prompt, with no automatic retries or model fallback.
+Requests start only through **Run fold**, **Run fold again**, or **Run all folds**,
+with no automatic retries or model fallback. Each request contains:
 
-Select **All participants** under **Run for** to process the whole dataset.
-The preview shows one selected participant; every participant uses the same
-image settings and prompt in a separate, independent request. **Run all
-participants** reports progress and saves each response immediately. Completed
-matching responses are reused unless **Rerun completed participants** is checked.
-The first error, including a quota limit, stops the batch while keeping completed
-responses. Run it again to resume through saved matches. Cached batches can be
-read without a key; an uncached participant requires one.
+- A balanced, seeded sample of labeled **training** participants: three per group
+  by default, capped at the smaller available training class.
+- Every **held-out** participant in one outer fold, with labels withheld.
 
-The participant table attaches IDs locally and reads `predicted_group` from the
-response JSON (ADHD = 1, non-ADHD = 0). Blank predictions mean abstention,
-incomplete output, or a custom response without a valid JSON group. Raw responses
-remain available under **Inspect a response**. Editing controls never starts a
-request.
+Outer folds use the shared stratified participant splitter, matching CNN/LSTM
+when the dataset, fold count, and seed match. Training and assessment participants
+are disjoint within each request. All trials of a participant stay together, and
+each participant is assessed once across all folds. Prompt and reference settings
+are fixed before evaluation; there is no inner tuning for these API requests.
+Images use request-local names (`reference_1`, `assessment_1`, etc.); participant
+IDs are attached locally, never sent. The preview includes every reference and
+assessment image and shows reference labels separately from the PNG.
 
-The default prompt describes the exact heatmap encoding and requests JSON with
-`predicted_group`, an uncalibrated `adhd_score`, and a brief `explanation`. This is
-an exploratory, zero-shot research task, not a clinical assessment. No labeled
-reference images or participant labels are sent. The prompt forbids inventing
-reference evidence, inferring eye movements from pupil fluctuations, or making
-unsupported precise measurements, and allows abstention when evidence is
-insufficient. These responses are not diagnoses.
+Select **All folds** under **Run for** to assess the whole dataset.
+**Run all folds** reports fold progress and saves each response immediately.
+Completed matching responses are reused unless **Rerun completed folds** is
+checked. The first error, including a quota limit, stops the batch while keeping
+saved responses. Run it again to resume through completed matches. Cached batches
+need no key; an uncached fold requires one. Editing controls never starts a request.
 
-Responses and the input PNG are saved under `results/api/<request-id>/`.
-Matching data, image, model, prompt, and request settings restore the latest
-response, also after restarting. The library reuses the latest completed
-response even if a newer attempt is incomplete; the dashboard shows the latest
-attempt. **Run again** saves a fresh response. Incomplete responses are retained
-for inspection but are not reused as completed results. Unreadable records are
-reported and skipped. Storage is checked before requests, and images and records
-are written atomically. The JSON record includes
-source and dataset fingerprints, participant ID (local only), heatmap settings,
-value range, saturation fraction, API revision, token limit, timestamps, and the
-full provider response including
-any usage information. Keys are never saved. Response records are exploratory
-outputs, separate from nested-CV scores and the Compare tab.
+The default prompt describes the encoding and reference-based task. It requests
+one JSON object with a `predictions` array: exactly one entry per assessment image,
+with its request-local name as `participant_id`, `predicted_group` (ADHD = 1,
+non-ADHD = 0), an uncalibrated `adhd_score`, and a brief `explanation`.
+Abstentions use null for both group and score. Missing, duplicate, or unexpected
+IDs and invalid groups or scores make the response incomplete for reuse; raw
+outputs remain inspectable. The participant table shows only held-out participants
+and maps names back to local IDs. Blank predictions mean abstention or an
+incomplete/invalid response. **Inspect a fold response** shows the full record.
+The prompt restricts judgments to reference-supported visible patterns and forbids
+inferring eye movements or making unsupported precise measurements. These are
+exploratory research outputs, not diagnoses.
+
+Responses and all input PNGs are saved under `results/api/<request-id>/`.
+Matching requires the exact ordered images, reference labels, partitions, fold
+settings, dataset, model, prompt, and request settings. The library reuses the
+latest completed response even if a newer attempt is incomplete; the dashboard
+shows the latest attempt. **Run fold again** saves a fresh response. Incomplete
+responses are retained but are not reused as completed results. Unreadable records
+are reported and skipped. Storage is checked before requests, and images and
+records are written atomically. Records keep source and dataset fingerprints,
+local participant mappings, heatmap settings, value range, saturation fraction,
+API revision, token limit, timestamps, and the full provider response including
+any usage information. Keys and held-out labels are never saved. API records
+remain separate from fitted nested-CV scores and the Compare tab.
 
 From a notebook or report:
 
 ```python
 from pathlib import Path
 from adhd_dlip.services.modeling import (
-    APIConfig, prepare_participant_image, run_api_experiment,
+    APIConfig,
+    prepare_api_folds,
+    run_api_experiment,
 )
 
-image = prepare_participant_image(Path("data/cleaned"), subject_id=1)
-response = run_api_experiment(image, config=APIConfig())
+config = APIConfig(outer_folds=5, references_per_group=3, random_state=42)
+fold = next(prepare_api_folds(Path("data/cleaned"), config=config, outer_fold=1))
+response = run_api_experiment(fold, config=config)
 print(response.text)
 
-# Save or reuse one response at a time for every participant.
+# Save or reuse one response per outer fold.
 from adhd_dlip.services.modeling import run_api_batch
 from adhd_dlip.services.experiments.api import api_response_rows
 
 responses = []
-for response in run_api_batch(Path("data/cleaned"), config=APIConfig()):
+for response in run_api_batch(Path("data/cleaned"), config=config):
     responses.append(response)
 print(api_response_rows(responses))
 ```

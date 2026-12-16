@@ -26,7 +26,7 @@ controls and presentation. Services do not import adapters.
 | `services.features` | Feature-dataset preparation and storage. |
 | `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
 | `services.modeling.keras` | CNN/LSTM inputs, fitting, Optuna search, and refitting. |
-| `services.modeling.api` | Participant PNG inputs and stateless Gemini requests; provider code lives in `models/`. |
+| `services.modeling.api` | Reference/assessment fold images and stateless Gemini requests; provider code lives in `models/`. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
 | `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
@@ -66,10 +66,14 @@ See the [Python API](api.md), [documentation setup](documentation.md), and
 [contribution policy](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md).
 
 API experiments use the [Gemini Interactions API](https://aistudio.google.com/docs/interactions-overview)
-and reuse generic data loading and provenance. The API backend
-prepares participant PNGs and makes explicit requests; `experiments.api` owns
-response storage and matching. These records remain separate from fitted CV
-runs. The dashboard previews the exact PNG sent by the library. Credentials
-come from the environment, and request matching includes model, prompt, image,
-data identity, API revision, and output-token limit. The only extra dependency
-is Matplotlib (`api` extra), used for static PNG rendering without a browser.
+and reuse generic data loading, provenance, and outer participant splits. The API
+backend selects balanced, seeded training references and sends their labeled
+heatmaps together with one entire unlabeled held-out fold. Anonymous image names
+are mapped to local participant IDs only in the saved manifest. No reference or
+prompt settings are selected on held-out data. `experiments.api` validates complete
+assessment prediction sets and owns response storage and matching. These records
+remain separate from fitted CV runs. The dashboard previews each exact PNG sent
+by the library. Credentials come from the environment, and matching includes the
+ordered images, reference labels, partitions, split settings, model, prompt, data
+identity, API revision, and output-token limit. The only extra dependency is
+Matplotlib (`api` extra), used for static PNG rendering without a browser.
