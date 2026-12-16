@@ -412,17 +412,17 @@ The SVM grid compares linear/RBF kernels and unweighted/balanced classes with
 ## Report notebook
 
 `notebooks/experiments.ipynb` is the final experiment setup. It loads the data, tunes
-the three baselines, and shows the dashboard's tables and charts. Everything, tuning included, is repeated on three splits of the participants,
+the three baselines, 1D CNN, image CNN, and LSTM, and shows the dashboard's tables and charts. Everything, tuning included, is repeated on three splits of the participants,
 and each model has its own section; click a split to see its folds and parameters.
 
 Open the notebook in Jupyter and choose **Run → Run All Cells** to follow the training
-live below the experiments cell: finished runs and their scores. The data cell shows the download and preparation the same way.
+live below the experiments cell: finished runs and time left. The data cell shows the download and preparation the same way.
 
 ```bash
 caffeinate -i uv run --with jupyterlab jupyter lab notebooks/experiments.ipynb
 ```
 
-Keep the browser tab open. After a reload the runs go on, but the live view does
+Keep the browser tab open. After a reload the training goes on, but the live view does
 not come back. Clear the outputs before committing the notebook.
 
 To save the notebook as one interactive HTML page, run it once with:
@@ -432,10 +432,15 @@ uv run --with nbconvert jupyter nbconvert --execute --to html notebooks/experime
 ```
 
 Runs are saved in `results/final/nested-cv/`. Saved runs that match the
-notebook's data, settings, and code are reused; anything else is run again.
+notebook's data, settings, and code are reused; anything else is run again. Reruns give
+the same models on the same machine and worker count.
 
 To continue after an interruption, run all cells again. A stopped download continues
-where it was, and finished runs are reused.
+where it was. Finished runs are reused. An unfinished network also keeps its finished
+trials and refits, in the `unfinished/` folder, and ends with the same result as
+without the interruption; only the trial or refit each worker was training is
+repeated. Changing the data, settings, code, packages, or `WORKERS` in between starts
+the unfinished network over.
 
 ## Report tables and figures
 

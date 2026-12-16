@@ -2,7 +2,9 @@
 
 from collections.abc import Sequence
 from pathlib import Path
+from statistics import mean
 
+import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 
 from adhd_dlip.adapters.notebook import html
@@ -12,6 +14,7 @@ from adhd_dlip.services.data.inspection import (
     summary_table,
 )
 from adhd_dlip.services.experiments import NestedCVRunResult, reports
+from adhd_dlip.services.experiments.evaluation import evaluate_predictions
 from adhd_dlip.services.features import summarize_feature_dataset
 
 
@@ -44,27 +47,48 @@ def _run_details(run: NestedCVRunResult) -> str:
     return html.section("Run details", html.table(settings, wrap=True))
 
 
-def _nested_view(run: NestedCVRunResult) -> str:
-    """One run as in the dashboard: scores, parameters, and candidates."""
-    return "".join(
-        [
-            html.columns(
-                html.table(reports.fold_table(run), wrap=True), _confusion(run), "folds"
-            ),
-            html.section(
-                "Selected parameters per fold",
-                html.table(reports.selected_parameter_table(run)),
-            ),
-            html.section(
-                "Candidates per fold",
-                html.table(reports.candidate_table(run)),
-                html.caption(
-                    "✓ marks the configuration each outer fold refitted and tested."
-                ),
-            ),
-            _run_details(run),
-        ]
+def _refit_caption(run: NestedCVRunResult) -> str:
+    """How far the averaged predictions are from a single training."""
+    scores = [
+        evaluate_predictions(
+            np.asarray(fold.y_true), np.asarray(probabilities, dtype=np.float64)
+        )[0]["ROC-AUC"]
+        for fold in run.folds
+        for probabilities in fold.refit_probs
+    ]
+    return html.caption(
+        f"Predictions average {run.parameters['refits']} refits that differ only in "
+        f"their random seed; a single refit scores {mean(scores):.3f} ROC-AUC on "
+        "average."
     )
+
+
+def _nested_view(run: NestedCVRunResult) -> str:
+    """One run as in the dashboard: scores, search, parameters, and curves."""
+    parts = [
+        html.columns(
+            html.table(reports.fold_table(run), wrap=True), _confusion(run), "folds"
+        ),
+        "" if run.grid_search else _refit_caption(run),
+        html.section(
+            "Selected parameters per fold",
+            html.table(reports.selected_parameter_table(run)),
+        ),
+        html.section(
+            "Candidates per fold",
+            html.table(reports.candidate_table(run)),
+            html.caption(
+                "✓ marks the configuration each outer fold refitted and tested."
+                + (
+                    ""
+                    if run.grid_search
+                    else " Pruned candidates were invalid combinations and were "
+                    "not fitted."
+                )
+            ),
+        ),
+    ]
+    return "".join([*parts, _run_details(run)])
 
 
 def show_model(splits: Sequence[NestedCVRunResult]) -> None:

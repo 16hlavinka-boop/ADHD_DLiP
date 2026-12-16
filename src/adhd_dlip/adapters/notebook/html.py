@@ -1,5 +1,6 @@
 """The HTML pieces that the report is made of."""
 
+import os
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -29,6 +30,8 @@ def show(content: str) -> None:
 
 def setup() -> None:
     """Embed the chart libraries once for all outputs."""
+    # Every training process would print TensorFlow's start-up notes in the notebook.
+    os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
     scripts = f"<script>{get_plotlyjs()}</script>"
     display(HTML(scripts))  # type: ignore[no-untyped-call]
 

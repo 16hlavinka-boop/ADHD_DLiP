@@ -8,7 +8,8 @@ import pandas as pd  # type: ignore[import-untyped]
 from IPython.display import HTML, display
 
 from adhd_dlip.adapters.notebook import html
-from adhd_dlip.adapters.progress import duration
+from adhd_dlip.adapters.progress import ProgressTracker, duration
+from adhd_dlip.services.modeling.progress import TrainingProgress
 
 
 class _LiveOutput:
@@ -65,7 +66,7 @@ class LoadingView(_LiveOutput):
 
 
 class LiveView(_LiveOutput):
-    """A table of all runs."""
+    """A table of all runs, and the progress of the one that is training."""
 
     def __init__(self, models: Sequence[str], splits: Sequence[int]) -> None:
         super().__init__()
@@ -75,24 +76,48 @@ class LiveView(_LiveOutput):
         self.table.index.name = "Model"
 
     def begin_run(self, model: str, split: int) -> None:
-        """Show which run is going on."""
+        """Start following a run."""
         self.title = f"{model} · {self.columns[split]}"
         self.table.loc[model, self.columns[split]] = "Running…"
+        self.tracker: ProgressTracker | None = None
+        self.bars: list[tuple[str, float]] = []
+        self.next_status = 0.0
         self._show_status()
 
     def finish_run(self, model: str, split: int, score: float) -> None:
         self.table.loc[model, self.columns[split]] = f"✓ {score:.3f}"
         self._show_status()
 
-    def _show_status(self) -> None:
+    def update(self, event: TrainingProgress) -> None:
+        """Show one event; a drawing problem must never stop the training."""
+        if self.tracker is None:
+            return
+        try:
+            self.tracker.update(event)
+            self.bars = [
+                (self.tracker.fold_text, self.tracker.fold_share),
+                (self.tracker.trial_text, self.tracker.trial_share),
+            ]
+            self._show_status(wait=True)
+        except Exception as error:
+            self.tracker = None
+            print(f"Live progress stopped, training continues: {error!r}")
+
+    def _show_status(self, *, wait: bool = False) -> None:
+        """``wait`` limits how often the status is drawn again."""
+        now = time.monotonic()
+        if wait and now < self.next_status:
+            return
+        self.next_status = now + 1
         finished = int(self.table.apply(lambda c: c.str.startswith("✓")).sum().sum())
         parts = [
             html.table(self.table.reset_index()),
             html.caption(
                 f"{finished} of {self.table.size} runs finished · "
-                f"{duration(time.monotonic() - self.start)} elapsed. "
+                f"{duration(now - self.start)} elapsed. "
                 "✓ shows a finished run's mean ROC-AUC."
             ),
             html.heading(self.title),
+            *(html.bar(text, share) for text, share in self.bars),
         ]
         self.show("status", "".join(parts))
