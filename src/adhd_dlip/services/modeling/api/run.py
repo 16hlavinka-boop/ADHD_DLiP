@@ -12,7 +12,7 @@ from adhd_dlip.services.experiments.api import (
 )
 from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.api.inputs import APIFold, prepare_api_folds
-from adhd_dlip.services.modeling.api.models.gemini import generate_response
+from adhd_dlip.services.modeling.api.models.uva import generate_response
 
 
 def run_api_experiment(
@@ -45,7 +45,7 @@ def run_api_experiment(
             return saved
     report("Preparing request files…")
     prepare_api_response_directory(fold, config, output_dir)
-    report("Waiting for Gemini…")
+    report("Waiting for UvA proxy…")
     response = generate_response(fold, config, on_status=report)
     report("Saving response…")
     return save_api_response(fold, config, response, output_dir)

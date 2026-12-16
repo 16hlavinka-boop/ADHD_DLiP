@@ -1,6 +1,8 @@
 """Settings for image-and-prompt API experiments."""
 
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, field
+from urllib.parse import urlsplit
 
 from adhd_dlip.services.data.images import (
     HEATMAP_BIN_SIZE,
@@ -10,11 +12,17 @@ from adhd_dlip.services.data.images import (
 from adhd_dlip.services.modeling.config import DEFAULT_OUTER_FOLDS, DEFAULT_RANDOM_STATE
 
 
+def default_proxy_url() -> str:
+    """Read configuration without requiring a session or making a request."""
+    return os.environ.get("UVA_PROXY_URL", "http://127.0.0.1:8000")
+
+
 @dataclass(frozen=True)
 class APIConfig:
     """Model, fold/reference settings, and the exact prompt sent with fold images."""
 
-    model: str = "gemini-4-hydrogen"
+    model: str = "gpt-4o"
+    proxy_url: str = field(default_factory=default_proxy_url)
     outer_folds: int = DEFAULT_OUTER_FOLDS
     random_state: int = DEFAULT_RANDOM_STATE
     references_per_group: int = 3
@@ -26,8 +34,10 @@ class APIConfig:
         "You receive REFERENCE heatmaps from training participants with known "
         "research-group labels, followed by ASSESSMENT heatmaps for every "
         "participant in one held-out fold. Assessment labels are withheld. "
-        "A text header before each image gives its role and request-local name, "
-        "such as reference_1 or assessment_1. These names are not personal "
+        "The attachment list gives each PNG filename, role and request-local "
+        "name, such as reference_1.png or assessment_1.png. Match images by "
+        "filename and return participant_id without the .png extension. "
+        "These names are not personal "
         "identifiers. Use the labeled references to identify visual patterns "
         "that may distinguish the groups, then assess each held-out image.\n\n"
         "IMAGE ENCODING\n"
@@ -71,6 +81,19 @@ class APIConfig:
     )
 
     def __post_init__(self) -> None:
+        url = urlsplit(self.proxy_url.strip())
+        if (
+            url.scheme not in {"http", "https"}
+            or not url.hostname
+            or url.username is not None
+            or url.password is not None
+            or url.query
+            or url.fragment
+        ):
+            raise ValueError(
+                "Use a proxy root URL without credentials or query parameters."
+            )
+        object.__setattr__(self, "proxy_url", self.proxy_url.strip().rstrip("/"))
         if not self.model.strip() or not self.prompt.strip():
             raise ValueError("Model and prompt must not be empty.")
         if self.outer_folds < 2 or self.references_per_group < 1:

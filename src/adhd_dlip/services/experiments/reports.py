@@ -201,8 +201,8 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
             "References per group": str(parameters["references_per_group"]),
             "Prompt": parameters["prompt"],
             "Image encoding": str(parameters["image_encoding"]),
-            "API revision": parameters["api_revision"],
-            "Output token limit": str(parameters["max_output_tokens"]),
+            "Proxy URL": parameters["proxy_url"],
+            "API protocol": parameters["api_protocol"],
         }
     settings: dict[str, Any] = {
         "Model": run.model,

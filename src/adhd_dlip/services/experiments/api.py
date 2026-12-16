@@ -17,9 +17,8 @@ from adhd_dlip.services.artifacts import atomic_write
 from adhd_dlip.services.experiments.evaluation import evaluate_predictions
 from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.api.inputs import APIFold
-from adhd_dlip.services.modeling.api.models.gemini import (
-    API_REVISION,
-    MAX_OUTPUT_TOKENS,
+from adhd_dlip.services.modeling.api.models.uva import (
+    API_PROTOCOL,
     response_text,
 )
 
@@ -47,11 +46,15 @@ class APIResponse:
     @property
     def predictions(self) -> dict[str, dict[str, Any]]:
         """Validate complete held-out coverage, IDs, labels, and uncalibrated scores."""
-        if self.response.get("status") != "completed":
-            return {}
         try:
-            payload = json.loads(self.text)
-        except json.JSONDecodeError:
+            text = self.text
+            if (
+                self.response.get("model") != self.request["model"]
+                or self.response["choices"][0].get("finish_reason") != "stop"
+            ):
+                return {}
+            payload = json.loads(text)
+        except (ValueError, TypeError, KeyError):
             return {}
         if not isinstance(payload, dict) or not isinstance(
             payload.get("predictions"), list
@@ -111,12 +114,12 @@ def _request_id(request: dict[str, Any]) -> str:
 def _request_metadata(fold: APIFold, config: APIConfig) -> dict[str, Any]:
     first_image = fold.references[0][0]
     return {
-        "schema_version": 2,
-        "provider": "gemini",
+        "schema_version": 3,
+        "provider": "uva-proxy",
+        "proxy_url": config.proxy_url,
         "model": config.model,
         "prompt": config.prompt,
-        "api_revision": API_REVISION,
-        "max_output_tokens": MAX_OUTPUT_TOKENS,
+        "api_protocol": API_PROTOCOL,
         "dataset_id": first_image.dataset_id,
         "source_id": first_image.source_id,
         "outer_fold": fold.outer_fold,
@@ -258,9 +261,7 @@ def api_response_rows(records: Sequence[APIResponse]) -> list[dict[str, Any]]:
                     "true_group": truth,
                     "predicted_group": prediction.get("predicted_group"),
                     "adhd_score": prediction.get("adhd_score"),
-                    "status": record.response["status"]
-                    if predictions
-                    else "incomplete_or_invalid",
+                    "status": "completed" if predictions else "incomplete_or_invalid",
                 }
             )
     return rows

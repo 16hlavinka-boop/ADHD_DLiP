@@ -21,6 +21,7 @@ def _settings(record: APIResponse) -> dict[str, Any]:
         for key in (
             "schema_version",
             "provider",
+            "proxy_url",
             "model",
             "prompt",
             "dataset_id",
@@ -28,8 +29,7 @@ def _settings(record: APIResponse) -> dict[str, Any]:
             "outer_folds",
             "random_state",
             "references_per_group",
-            "api_revision",
-            "max_output_tokens",
+            "api_protocol",
         )
     }
     encodings = [
