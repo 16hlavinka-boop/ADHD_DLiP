@@ -57,8 +57,9 @@ trial in dataset order and columns representing sample positions. It contains
 no titles, axes, ticks, labels, colorbar, or other annotations. Each source sample
 maps to one square pixel: image width is samples per trial, and height is trial
 count. Colors range from
-purple (low) to yellow (high), scaled to the participant's observed minimum and
-maximum; gray marks missing values. Trials are not averaged, standardized, or
+purple (−4) to yellow (+4), using the same fixed scale for the supplied pupil
+z-scores in every participant. Values outside the range saturate at the endpoint
+colors; source values are unchanged. Gray marks missing values. Trials are not averaged, standardized, or
 interpolated. The prompt explains the encoding; sample positions do not imply
 aligned elapsed timestamps.
 
@@ -74,7 +75,7 @@ Matching data, image, model, prompt, and request settings restore the latest
 response, also after restarting. Completed responses are reused by the library;
 **Run again** saves a fresh response. Incomplete responses are retained for
 inspection but are not reused as completed results. The JSON record includes
-source and dataset fingerprints, participant ID (local only), heatmap settings and value range,
+source and dataset fingerprints, participant ID (local only), heatmap settings, value range, and saturation fraction,
 API revision, token limit, timestamps, and the full provider response including
 any usage information. Keys are never saved. Response records are exploratory
 outputs, separate from nested-CV scores and the Compare tab.

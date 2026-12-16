@@ -11,6 +11,7 @@ import pyarrow.parquet as pq
 
 from adhd_dlip.services.data import load_trial_data
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
+from adhd_dlip.services.modeling.api.config import HEATMAP_RANGE
 
 
 @dataclass(frozen=True)
@@ -38,8 +39,8 @@ def available_participants(input_dir: Path) -> list[int]:
 def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantImage:
     """Render separate trials as an annotation-free heatmap in metadata order.
 
-    Columns retain sample positions. Colors use this participant's observed
-    minimum and maximum; missing observations are gray. No averaging,
+    Columns retain sample positions. Colors use the shared fixed z-score range;
+    missing observations are gray. No averaging,
     standardization, time interpolation, or zero filling is applied. Each
     source sample maps to one square pixel: width is samples, height is trials.
     """
@@ -58,7 +59,11 @@ def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantIm
         raise ValueError("Pupil signals must not contain infinities.")
     if not np.isfinite(signals).any():
         raise ValueError("The selected participant has no observed samples.")
-    minimum, maximum = float(np.nanmin(signals)), float(np.nanmax(signals))
+    minimum, maximum = HEATMAP_RANGE
+    saturation_fraction = float(
+        np.count_nonzero((signals < minimum) | (signals > maximum))
+        / np.count_nonzero(np.isfinite(signals))
+    )
     height, width = signals.shape
     cmap_name, missing_color = "viridis", "#dedede"
     color_map = colormaps[cmap_name].copy()
@@ -90,6 +95,7 @@ def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantIm
             "colormap": cmap_name,
             "missing_color": missing_color,
             "value_range": [minimum, maximum],
+            "saturation_fraction": saturation_fraction,
             "size": [width, height],
             "interpolation": "none",
         },
