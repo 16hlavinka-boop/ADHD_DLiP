@@ -31,7 +31,7 @@ from adhd_dlip.services.modeling.keras.inputs import (
     make_subject_bags,
     prepare_sequence_inputs,
 )
-from adhd_dlip.services.modeling.split import split_subjects_cv
+from adhd_dlip.services.modeling.split import nested_folds
 
 if TYPE_CHECKING:
     import keras
@@ -58,32 +58,25 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     source_id = read_source_id(input_dir / "trials.parquet")
     X, y, groups = load_sequence_data(input_dir)
     config = replace(config, input_length=X.shape[1])
-    outer_partitions = split_subjects_cv(
-        y, groups, outer_folds, random_state=config.random_state
+    outer_partitions = nested_folds(
+        y,
+        groups,
+        outer_folds=outer_folds,
+        inner_folds=inner_folds,
+        random_state=config.random_state,
     )
-    inner_partitions_by_outer = []
-    for outer_index, (outer_train_subjects, _) in enumerate(outer_partitions):
-        rows = np.isin(groups, outer_train_subjects)
-        inner_partitions_by_outer.append(
-            split_subjects_cv(
-                y[rows],
-                groups[rows],
-                inner_folds,
-                random_state=(config.random_state + outer_index + 1) % 2**32,
-            )
-        )
     results = []
 
-    for outer_index, (outer_train_subjects, outer_test_subjects) in enumerate(
-        outer_partitions
-    ):
+    for outer_index, partition in enumerate(outer_partitions):
+        outer_train_subjects = partition.train_subjects
+        outer_test_subjects = partition.test_subjects
         outer_train_mask = np.isin(groups, outer_train_subjects)
         X_outer, y_outer, groups_outer = (
             X[outer_train_mask],
             y[outer_train_mask],
             groups[outer_train_mask],
         )
-        inner_partitions = inner_partitions_by_outer[outer_index]
+        inner_partitions = partition.inner_partitions
         epochs_by_trial: list[list[int]] = []
 
         def score(

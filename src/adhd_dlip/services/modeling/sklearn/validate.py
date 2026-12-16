@@ -35,7 +35,7 @@ from adhd_dlip.services.modeling.sklearn.tune import (
     baseline_search_space,
     tune_parameters,
 )
-from adhd_dlip.services.modeling.split import split_subjects_cv
+from adhd_dlip.services.modeling.split import nested_folds
 
 
 def run_nested_baseline_models(
@@ -48,8 +48,6 @@ def run_nested_baseline_models(
     parameter_grids: dict[str, BaselineGrid] | None = None,
 ) -> dict[str, NestedCVRunResult]:
     """Tune selected baselines on inner folds and evaluate outer participant folds."""
-    if outer_folds < 2 or inner_folds < 2:
-        raise ValueError("Nested CV requires at least two inner and outer folds.")
     selected = validate_classifiers(classifiers)
     if parameter_grids and not set(parameter_grids) <= BASELINE_CLASSIFIERS.keys():
         raise ValueError(
@@ -58,8 +56,12 @@ def run_nested_baseline_models(
     dataset_id = feature_dataset_fingerprint(input_dir)
     feature_data = load_feature_dataset(input_dir)
     X, y, groups = aggregate_feature_data(feature_data)
-    outer_partitions = split_subjects_cv(
-        y, groups, outer_folds, random_state=random_state
+    outer_partitions = nested_folds(
+        y,
+        groups,
+        outer_folds=outer_folds,
+        inner_folds=inner_folds,
+        random_state=random_state,
     )
     results: dict[str, NestedCVRunResult] = {}
 
@@ -69,20 +71,15 @@ def run_nested_baseline_models(
             classifier, grid=(parameter_grids or {}).get(classifier)
         )
         folds = []
-        for outer_index, (outer_train_ids, outer_test_ids) in enumerate(
-            outer_partitions
-        ):
+        for outer_index, partition in enumerate(outer_partitions):
+            outer_train_ids = partition.train_subjects
+            outer_test_ids = partition.test_subjects
             outer_train_mask = np.isin(groups, outer_train_ids)
             outer_test_mask = np.isin(groups, outer_test_ids)
             X_outer = X[outer_train_mask]
             y_outer = y[outer_train_mask]
             groups_outer = groups[outer_train_mask]
-            inner_partitions = split_subjects_cv(
-                y_outer,
-                groups_outer,
-                inner_folds,
-                random_state=(random_state + outer_index + 1) % 2**32,
-            )
+            inner_partitions = partition.inner_partitions
 
             def score_parameters(
                 parameters: dict[str, Any],

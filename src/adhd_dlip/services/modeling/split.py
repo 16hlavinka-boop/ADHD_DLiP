@@ -1,10 +1,16 @@
 """Participant partitions shared by sequence models and classical baselines."""
 
+from dataclasses import dataclass
+
 import numpy as np
 from numpy.typing import NDArray
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
-from adhd_dlip.services.modeling.config import DEFAULT_RANDOM_STATE
+from adhd_dlip.services.modeling.config import (
+    DEFAULT_INNER_FOLDS,
+    DEFAULT_OUTER_FOLDS,
+    DEFAULT_RANDOM_STATE,
+)
 
 
 def split_subjects(
@@ -64,3 +70,37 @@ def split_subjects_cv(
         (subjects[train_indices], subjects[test_indices])
         for train_indices, test_indices in splitter.split(subjects, subject_labels)
     ]
+
+
+@dataclass(frozen=True)
+class NestedFold:
+    """One outer participant partition and its independent inner partitions."""
+
+    train_subjects: NDArray[np.int64]
+    test_subjects: NDArray[np.int64]
+    inner_partitions: list[tuple[NDArray[np.int64], NDArray[np.int64]]]
+
+
+def nested_folds(
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    *,
+    outer_folds: int = DEFAULT_OUTER_FOLDS,
+    inner_folds: int = DEFAULT_INNER_FOLDS,
+    random_state: int = DEFAULT_RANDOM_STATE,
+) -> list[NestedFold]:
+    """Create the shared stratified participant folds before any model fitting."""
+    if outer_folds < 2 or inner_folds < 2:
+        raise ValueError("Nested CV requires at least two inner and outer folds.")
+    partitions = split_subjects_cv(y, groups, outer_folds, random_state)
+    folds = []
+    for index, (train, test) in enumerate(partitions):
+        rows = np.isin(groups, train)
+        inner = split_subjects_cv(
+            y[rows],
+            groups[rows],
+            inner_folds,
+            random_state=(random_state + index + 1) % 2**32,
+        )
+        folds.append(NestedFold(train, test, inner))
+    return folds
