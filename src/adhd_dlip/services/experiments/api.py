@@ -47,12 +47,19 @@ class APIResponse:
     def predictions(self) -> dict[str, dict[str, Any]]:
         """Validate complete held-out coverage, IDs, labels, and uncalibrated scores."""
         try:
-            text = self.text
+            text = self.text.strip()
             if (
                 self.response.get("model") != self.request["model"]
                 or self.response["choices"][0].get("finish_reason") != "stop"
             ):
                 return {}
+            lines = text.splitlines()
+            if (
+                len(lines) >= 3
+                and lines[0].strip().lower() in {"```", "```json"}
+                and lines[-1].strip() == "```"
+            ):
+                text = "\n".join(lines[1:-1])
             payload = json.loads(text)
         except (ValueError, TypeError, KeyError):
             return {}
