@@ -47,7 +47,7 @@ def generate_response(png: bytes, config: APIConfig) -> dict[str, Any]:
             result = json.load(response)
     except HTTPError as error:
         message = (
-            "Free quota exhausted; wait before trying again."
+            "Rate or quota limit reached; wait before trying again."
             if error.code == 429
             else "Check the API key, model access, and free-tier project settings."
         )
