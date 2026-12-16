@@ -5,7 +5,11 @@ from adhd_dlip.services.modeling.api.inputs import (
     APIFold,
     prepare_api_folds,
 )
-from adhd_dlip.services.modeling.api.run import run_api_batch, run_api_experiment
+from adhd_dlip.services.modeling.api.run import (
+    run_api_batch,
+    run_api_experiment,
+    run_api_row_order_check,
+)
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
     ImageCNNConfig,
@@ -25,6 +29,7 @@ __all__ = [
     "prepare_api_folds",
     "run_api_experiment",
     "run_api_batch",
+    "run_api_row_order_check",
     "CNNConfig",
     "LSTMConfig",
     "ImageCNNConfig",
