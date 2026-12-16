@@ -54,7 +54,9 @@ the loss histories so **Learning curves** can redraw the loss chart per fold.
 In **Exp: LLM**, choose a pupil dataset and participant, edit **Model** and
 **Prompt**, then click **Preview image**. The image is a heatmap with one row per
 trial in dataset order and columns representing sample positions. It contains
-no titles, axes, ticks, labels, colorbar, or other annotations. Colors range from
+no titles, axes, ticks, labels, colorbar, or other annotations. Each source sample
+maps to one square pixel: image width is samples per trial, and height is trial
+count. Colors range from
 purple (low) to yellow (high), scaled to the participant's observed minimum and
 maximum; gray marks missing values. Trials are not averaged, standardized, or
 interpolated. The prompt explains the encoding; sample positions do not imply

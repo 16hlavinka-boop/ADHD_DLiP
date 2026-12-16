@@ -40,11 +40,11 @@ def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantIm
 
     Columns retain sample positions. Colors use this participant's observed
     minimum and maximum; missing observations are gray. No averaging,
-    standardization, time interpolation, or zero filling is applied.
+    standardization, time interpolation, or zero filling is applied. Each
+    source sample maps to one square pixel: width is samples, height is trials.
     """
     from matplotlib import colormaps
-    from matplotlib.backends.backend_agg import FigureCanvasAgg
-    from matplotlib.figure import Figure
+    from matplotlib.image import imsave
 
     fingerprint = dataset_fingerprint(input_dir)
     signals, metadata = load_trial_data(
@@ -59,25 +59,20 @@ def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantIm
     if not np.isfinite(signals).any():
         raise ValueError("The selected participant has no observed samples.")
     minimum, maximum = float(np.nanmin(signals)), float(np.nanmax(signals))
-    width, height = 1000, max(450, len(signals))
+    height, width = signals.shape
     cmap_name, missing_color = "viridis", "#dedede"
     color_map = colormaps[cmap_name].copy()
     color_map.set_bad(missing_color)
-    figure = Figure(figsize=(width / 100, height / 100), dpi=100)
-    FigureCanvasAgg(figure)
-    axes = figure.add_axes((0, 0, 1, 1))
-    axes.set_axis_off()
-    axes.imshow(
+    buffer = BytesIO()
+    imsave(
+        buffer,
         np.ma.masked_invalid(signals),
-        aspect="auto",
         origin="upper",
-        interpolation="nearest",
         cmap=color_map,
         vmin=minimum,
         vmax=maximum,
+        format="png",
     )
-    buffer = BytesIO()
-    figure.savefig(buffer, format="png", bbox_inches=None, pad_inches=0)
     source_id = read_source_id(input_dir / "trials.parquet")
     if dataset_fingerprint(input_dir) != fingerprint:
         raise ValueError("Dataset changed while preparing the image; try again.")
@@ -96,6 +91,6 @@ def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantIm
             "missing_color": missing_color,
             "value_range": [minimum, maximum],
             "size": [width, height],
-            "interpolation": "nearest",
+            "interpolation": "none",
         },
     )
