@@ -416,7 +416,7 @@ the three baselines, and shows the dashboard's tables and charts. Everything, tu
 and each model has its own section; click a split to see its folds and parameters.
 
 Open the notebook in Jupyter and choose **Run → Run All Cells** to follow the training
-live below the experiments cell: finished runs and their scores.
+live below the experiments cell: finished runs and their scores. The data cell shows the download and preparation the same way.
 
 ```bash
 caffeinate -i uv run --with jupyterlab jupyter lab notebooks/experiments.ipynb

@@ -5,7 +5,7 @@ from dataclasses import KW_ONLY, dataclass
 from functools import partial
 from pathlib import Path
 
-from adhd_dlip.adapters.notebook.live import LiveView
+from adhd_dlip.adapters.notebook.live import LiveView, LoadingView
 from adhd_dlip.services.artifacts import atomic_directory
 from adhd_dlip.services.data import clean_dataset, prepare_dataset
 from adhd_dlip.services.data.provenance import feature_dataset_fingerprint
@@ -25,12 +25,17 @@ from adhd_dlip.services.modeling.sklearn.config import (
 
 def load_data(data_dir: Path) -> tuple[Path, Path, Path]:
     """Prepared, cleaned, and feature datasets, creating only the missing ones."""
-    prepared = prepare_dataset(data_dir=data_dir)
+    view = LoadingView()
+    prepared = prepare_dataset(data_dir=data_dir, on_progress=view.update)
     cleaned, features = data_dir / "cleaned", data_dir / "feature_engineered"
     if not cleaned.exists():
+        view.update("cleaning")
         atomic_directory(cleaned, partial(clean_dataset, prepared))
     if not (features / FEATURE_DATA_FILENAME).is_file():
-        prepare_feature_dataset(prepared, features)
+        prepare_feature_dataset(
+            prepared, features, progress_callback=partial(view.update, "features")
+        )
+    view.clear()
     return prepared, cleaned, features
 
 

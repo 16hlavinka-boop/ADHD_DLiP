@@ -30,6 +30,40 @@ class _LiveOutput:
             self.show(part, "")
 
 
+class LoadingView(_LiveOutput):
+    """Progress of the data steps that still have to be done."""
+
+    STEPS = {
+        "download": ("Downloading the data", "MB"),
+        "conversion": ("Converting the recordings", "sessions"),
+        "selection": ("Selecting the trials", "trials"),
+        "cleaning": ("Cleaning the signals", ""),
+        "features": ("Extracting the features", "trials"),
+    }
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.step = ""
+
+    def update(self, step: str, done: int = 0, total: int = 0) -> None:
+        now = time.monotonic()
+        if step != self.step:
+            self.step, self.start, self.first, self.next = step, now, done, 0.0
+        if now < self.next and done < total:
+            return
+        self.next = now + 0.5
+        title, unit = self.STEPS[step]
+        parts = [f"Step {list(self.STEPS).index(step) + 1}/{len(self.STEPS)}: {title}"]
+        if total:
+            scale = 1_000_000 if unit == "MB" else 1
+            parts.append(f"{done // scale:,} of {total // scale:,} {unit}")
+            elapsed = now - self.start
+            if elapsed > 3 and self.first < done < total:
+                left = elapsed / (done - self.first) * (total - done)
+                parts.append(f"{duration(left)} left")
+        self.show("status", html.bar(" · ".join(parts), done / total if total else 0))
+
+
 class LiveView(_LiveOutput):
     """A table of all runs."""
 

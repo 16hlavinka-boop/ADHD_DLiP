@@ -10,6 +10,8 @@ import plotly.graph_objects as go
 from IPython.display import HTML, display
 from plotly.offline import get_plotlyjs
 
+from adhd_dlip.services.experiments import reports
+
 RESIZE = "window.dispatchEvent(new Event('resize'))"
 """Charts measure their width too early in closed sections."""
 
@@ -71,6 +73,14 @@ def table(
         index=index, escape=False, border=0
     )
     return f'<div class="scroll{" wrap" if wrap else ""}">{html}</div>'
+
+
+def bar(text: str, share: float) -> str:
+    return (
+        f'<div>{escape(text)}</div><div class="bar">'
+        f'<div style="width:{share:.1%};background:{reports.chart_colors()[1]}"></div>'
+        "</div>"
+    )
 
 
 def caption(text: str) -> str:
