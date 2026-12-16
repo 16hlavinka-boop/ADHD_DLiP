@@ -87,24 +87,35 @@ def find_api_response(
     output_dir: Path,
     *,
     completed_only: bool = False,
-) -> APIResponse | None:
-    """Find the latest matching attempt, optionally restricted to completed outputs."""
+) -> tuple[APIResponse | None, list[str]]:
+    """Find the latest matching response and report unreadable saved records."""
     expected = _request_metadata(image, config)
     directory = output_dir / "api" / _request_id(expected)
     records = []
+    errors = []
     for path in directory.glob("*.json"):
-        record = APIResponse(**json.loads(path.read_text(encoding="utf-8")))
-        if not isinstance(record.response, dict):
-            raise ValueError(f"Invalid saved provider response: {path.name}")
-        if record.request != expected:
-            raise ValueError(f"Saved request metadata does not match: {path.name}")
-        if (directory / "input.png").read_bytes() != image.png:
-            raise ValueError("Saved input image does not match this request.")
-        if not completed_only or record.complete:
-            records.append(record)
-    return max(
+        try:
+            record = APIResponse(**json.loads(path.read_text(encoding="utf-8")))
+            if not isinstance(record.response, dict):
+                raise ValueError("Invalid saved provider response.")
+            response_text(record.response)
+            if record.request != expected:
+                raise ValueError("Saved request metadata does not match.")
+            if not isinstance(record.run_id, str) or not isinstance(
+                record.created_at, str
+            ):
+                raise ValueError("Invalid response identifier or timestamp.")
+            datetime.fromisoformat(record.created_at)
+            if (directory / "input.png").read_bytes() != image.png:
+                raise ValueError("Saved input image does not match this request.")
+            if not completed_only or record.complete:
+                records.append(record)
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            errors.append(f"{path.name}: {error}")
+    latest = max(
         records, key=lambda record: (record.created_at, record.run_id), default=None
     )
+    return latest, errors
 
 
 def prepare_api_response_directory(

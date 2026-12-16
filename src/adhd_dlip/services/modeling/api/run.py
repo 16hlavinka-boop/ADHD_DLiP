@@ -1,5 +1,6 @@
 """Coordinate one image-and-prompt request with local response reuse."""
 
+import warnings
 from pathlib import Path
 
 from adhd_dlip.services.experiments.api import (
@@ -26,7 +27,13 @@ def run_api_experiment(
     Provider refusals and incomplete outputs are saved and are not cache hits.
     """
     if not rerun:
-        saved = find_api_response(image, config, output_dir, completed_only=True)
+        saved, errors = find_api_response(
+            image, config, output_dir, completed_only=True
+        )
+        if errors:
+            warnings.warn(
+                "Skipped unreadable API responses: " + "; ".join(errors), stacklevel=2
+            )
         if saved is not None:
             return saved
     prepare_api_response_directory(image, config, output_dir)

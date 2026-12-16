@@ -58,15 +58,29 @@ def generate_response(png: bytes, config: APIConfig) -> dict[str, Any]:
         raise ValueError("Cannot reach Gemini; check your connection.") from None
     if not isinstance(result, dict):
         raise ValueError("Gemini returned an invalid response.")
+    response_text(result)
     return result
 
 
 def response_text(response: dict[str, Any]) -> str:
     """Read visible model text, excluding thinking and non-text output."""
-    return "\n".join(
-        content["text"]
-        for step in response.get("steps", [])
-        if step.get("type") == "model_output"
-        for content in step.get("content", [])
-        if content.get("type") == "text" and isinstance(content.get("text"), str)
-    )
+    steps = response.get("steps")
+    if not isinstance(response.get("status"), str) or not isinstance(steps, list):
+        raise ValueError("Invalid Gemini response: expected status and steps.")
+    texts = []
+    for step in steps:
+        if not isinstance(step, dict):
+            raise ValueError("Invalid Gemini response step.")
+        if step.get("type") != "model_output":
+            continue
+        content = step.get("content")
+        if not isinstance(content, list):
+            raise ValueError("Invalid Gemini model output.")
+        for part in content:
+            if not isinstance(part, dict):
+                raise ValueError("Invalid Gemini output content.")
+            if part.get("type") == "text":
+                if not isinstance(part.get("text"), str):
+                    raise ValueError("Invalid Gemini output text.")
+                texts.append(part["text"])
+    return "\n".join(texts)

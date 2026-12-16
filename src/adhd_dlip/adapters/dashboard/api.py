@@ -56,7 +56,9 @@ def render_api_experiment(input_dir: Path) -> None:
             "Gray marks missing bins. "
             "Only this PNG and the prompt are sent, without participant IDs or labels."
         )
-        record = find_api_response(image, config, output_dir)
+        record, errors = find_api_response(image, config, output_dir)
+        for error in errors:
+            st.warning(f"Skipped unreadable API response: {error}")
         has_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
         if not has_key:
             st.info(
