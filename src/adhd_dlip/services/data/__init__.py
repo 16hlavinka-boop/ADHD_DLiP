@@ -1,5 +1,6 @@
 """Download, prepare, inspect, clean, and load pupil datasets."""
 
+from adhd_dlip.services.data.heatmaps import PupilHeatmap, prepare_pupil_heatmap
 from adhd_dlip.services.data.images import load_image_dataset, prepare_image_dataset
 from adhd_dlip.services.data.ingestion.download import DatasetSource, download_dataset
 from adhd_dlip.services.data.ingestion.matlab import convert_dataset
@@ -15,6 +16,7 @@ from adhd_dlip.services.data.preprocessing.cleaning import clean_dataset, clean_
 __all__ = [
     "DatasetSource",
     "InspectionReport",
+    "PupilHeatmap",
     "clean_dataset",
     "clean_trials",
     "convert_dataset",
@@ -25,4 +27,5 @@ __all__ = [
     "plot_inspection",
     "prepare_dataset",
     "prepare_image_dataset",
+    "prepare_pupil_heatmap",
 ]

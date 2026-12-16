@@ -4,11 +4,11 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from adhd_dlip.services.data.images import (
+from adhd_dlip.services.data.heatmaps import (
     HEATMAP_BIN_SIZE,
     HEATMAP_RANGE,
-    HEATMAP_ROW_HEIGHT,
 )
+from adhd_dlip.services.data.images import HEATMAP_ROW_HEIGHT
 from adhd_dlip.services.modeling.config import DEFAULT_OUTER_FOLDS, DEFAULT_RANDOM_STATE
 
 

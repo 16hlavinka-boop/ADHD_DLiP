@@ -12,12 +12,14 @@ import numpy as np
 import pyarrow.parquet as pq
 
 from adhd_dlip.services.artifacts import atomic_write
+from adhd_dlip.services.data.heatmaps import (
+    HEATMAP_BIN_SIZE,
+    HEATMAP_RANGE,
+    prepare_pupil_heatmap,
+)
 from adhd_dlip.services.data.loading import load_trial_data
-from adhd_dlip.services.data.preprocessing.transforms import subsample_trials
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
 
-HEATMAP_RANGE = (-4.0, 4.0)
-HEATMAP_BIN_SIZE = 8
 HEATMAP_ROW_HEIGHT = 4
 IMAGE_MANIFEST = "manifest.json"
 IMAGE_SETTINGS = {
@@ -192,12 +194,9 @@ def _prepare_participant_image(
         raise ValueError("Pupil signals must not contain infinities.")
     if not np.isfinite(signals).any():
         raise ValueError("The selected participant has no observed samples.")
-    signals = subsample_trials(signals, factor=HEATMAP_BIN_SIZE)
+    heatmap = prepare_pupil_heatmap(signals)
+    signals = heatmap.values
     minimum, maximum = HEATMAP_RANGE
-    saturation_fraction = float(
-        np.count_nonzero((signals < minimum) | (signals > maximum))
-        / np.count_nonzero(np.isfinite(signals))
-    )
     height, width = len(signals) * HEATMAP_ROW_HEIGHT, signals.shape[1]
     cmap_name = str(IMAGE_SETTINGS["colormap"])
     missing_color = str(IMAGE_SETTINGS["missing_color"])
@@ -221,7 +220,7 @@ def _prepare_participant_image(
         n_trials=len(signals),
         representation={
             **IMAGE_SETTINGS,
-            "saturation_fraction": saturation_fraction,
+            "saturation_fraction": heatmap.saturation_fraction,
             "size": [width, height],
         },
     )
