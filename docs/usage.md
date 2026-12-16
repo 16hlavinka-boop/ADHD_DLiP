@@ -88,8 +88,32 @@ Library imports do not load `.env`; notebooks can use an exported key or call
 need no key. The default model is
 `gemini-4-hydrogen`; model availability and quotas depend on the project. Keep
 billing disabled to stay on the free tier. The app does not check billing status.
-Only **Send to Gemini** or **Run again** makes an API request. It sends exactly
-the previewed PNG and prompt, with no automatic retries or model fallback.
+Requests start only through **Send to Gemini**, **Run again**, or **Run all
+participants**. Each request sends one participant's generated PNG and the
+configured prompt, with no automatic retries or model fallback.
+
+Select **All participants** under **Run for** to process the whole dataset.
+The preview shows one selected participant; every participant uses the same
+image settings and prompt in a separate, independent request. **Run all
+participants** reports progress and saves each response immediately. Completed
+matching responses are reused unless **Rerun completed participants** is checked.
+The first error, including a quota limit, stops the batch while keeping completed
+responses. Run it again to resume through saved matches. Cached batches can be
+read without a key; an uncached participant requires one.
+
+The participant table attaches IDs locally and reads `predicted_group` from the
+response JSON (ADHD = 1, non-ADHD = 0). Blank predictions mean abstention,
+incomplete output, or a custom response without a valid JSON group. Raw responses
+remain available under **Inspect a response**. Editing controls never starts a
+request.
+
+The default prompt describes the exact heatmap encoding and requests JSON with
+`predicted_group`, an uncalibrated `adhd_score`, and a brief `explanation`. This is
+an exploratory, zero-shot research task, not a clinical assessment. No labeled
+reference images or participant labels are sent. The prompt forbids inventing
+reference evidence, inferring eye movements from pupil fluctuations, or making
+unsupported precise measurements, and allows abstention when evidence is
+insufficient. These responses are not diagnoses.
 
 Responses and the input PNG are saved under `results/api/<request-id>/`.
 Matching data, image, model, prompt, and request settings restore the latest
@@ -116,6 +140,15 @@ from adhd_dlip.services.modeling import (
 image = prepare_participant_image(Path("data/cleaned"), subject_id=1)
 response = run_api_experiment(image, config=APIConfig())
 print(response.text)
+
+# Save or reuse one response at a time for every participant.
+from adhd_dlip.services.modeling import run_api_batch
+from adhd_dlip.services.experiments.api import api_response_rows
+
+responses = []
+for response in run_api_batch(Path("data/cleaned"), config=APIConfig()):
+    responses.append(response)
+print(api_response_rows(responses))
 ```
 
 ## Use the library
