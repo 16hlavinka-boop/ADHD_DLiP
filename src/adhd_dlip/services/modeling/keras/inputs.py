@@ -157,7 +157,7 @@ def select_participants(
         )
 
         rows, labels = _participant_rows(X, y, groups, subjects)
-        images, mask = make_participant_images(X, rows, config)
+        images, mask = make_participant_images(X, rows, subjects, config)
         return (images, mask), labels
     bags, mask, labels = make_subject_bags(X, y, groups, subjects)
     return (bags, mask), labels

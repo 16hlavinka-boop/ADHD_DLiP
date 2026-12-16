@@ -275,15 +275,8 @@ def resolve_search_space(config: KerasConfig, space: SearchSpace | None) -> Sear
             "subsample_factor",
         }.isdisjoint(resolved):
             length = (
-                min(
-                    config.input_height,
-                    (config.input_length + config.subsample_factor - 1)
-                    // config.subsample_factor,
-                )
-                if isinstance(config, ImageCNNConfig)
-                else (config.input_length + config.subsample_factor - 1)
-                // config.subsample_factor
-            )
+                config.input_length + config.subsample_factor - 1
+            ) // config.subsample_factor
             if config.pool_size**config.n_layers > length:
                 raise ValueError("CNN pooling must fit the subsampled input.")
     return resolved
@@ -329,12 +322,7 @@ def make_candidate[Config: KerasConfig](
     candidate = replace(config, **parameters)
     if isinstance(candidate, (CNNConfig, ImageCNNConfig)) and (
         candidate.n_layers > min(len(candidate.filters), len(candidate.kernel_sizes))
-        or candidate.pool_size**candidate.n_layers
-        > (
-            min(candidate.input_height, candidate.input_length)
-            if isinstance(candidate, ImageCNNConfig)
-            else candidate.input_length
-        )
+        or candidate.pool_size**candidate.n_layers > candidate.input_length
     ):
         raise ValueError("CNN layers and pooling must fit the input and profiles.")
     return candidate

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from numpy.typing import NDArray
 
+from adhd_dlip.services.data.heatmaps import HEATMAP_ROW_SEED
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
 from adhd_dlip.services.experiments.compatibility import (
     implementation_fingerprint,
@@ -383,6 +384,9 @@ def run_nested_keras_cv[Config: KerasConfig](
                 "input_representation": "Numeric heatmap + missingness mask",
                 "pixel_scale": "clipped [-4, 4] / 4",
                 "trial_padding": "missing",
+                "trial_order": "seeded_shuffle",
+                "row_order_seed": HEATMAP_ROW_SEED,
+                "trial_aggregation": "masked_mean",
             }
         )
     result = NestedCVRunResult(

@@ -38,15 +38,8 @@ def sample_parameters(
             and isinstance(config, (CNNConfig, ImageCNNConfig))
         ):
             parameters = asdict(config) | values
-            if isinstance(config, ImageCNNConfig):
-                length = min(
-                    config.input_height,
-                    (config.input_length + parameters["subsample_factor"] - 1)
-                    // parameters["subsample_factor"],
-                )
-            else:
-                factor = parameters["subsample_factor"]
-                length = (config.input_length + factor - 1) // factor
+            factor = parameters["subsample_factor"]
+            length = (config.input_length + factor - 1) // factor
             depth = len(parameters["kernel_sizes"])
             if "base_filters" not in values:
                 depth = min(depth, len(parameters["filters"]))
