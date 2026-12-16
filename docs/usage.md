@@ -351,6 +351,10 @@ CNN and LSTM enable the missingness mask and use mean trial pooling.
 | LSTM | 2, 32 units | 80 | 0.003 |
 | Image CNN | 3, ReLU, widths 8/16/32 | 16 | 0.001 |
 
+Each fold's winner is trained once by default. `run_nested_experiment(..., refits=10)`
+trains it ten times with different seeds and averages the predictions, which makes
+scores less dependent on one random start.
+
 The default search budget is 30 trials per outer fold. Searches include zero
 dropout, participant batches 1/2/4/8, and model-specific sampling and depth
 ranges. CNN widths include 8/16/32/64 and LSTM units include 16/32/64/128.

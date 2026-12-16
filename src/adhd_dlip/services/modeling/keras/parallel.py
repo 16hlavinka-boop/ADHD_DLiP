@@ -71,6 +71,7 @@ def _run_fold[Config: KerasConfig](
     outer_folds: int,
     inner_folds: int,
     n_trials: int,
+    refits: int,
     space: SearchSpace,
 ) -> NestedCVFoldResult:
     assert _cancelled is not None
@@ -89,6 +90,7 @@ def _run_fold[Config: KerasConfig](
         outer_folds=outer_folds,
         inner_folds=inner_folds,
         n_trials=n_trials,
+        refits=refits,
         space=space,
         on_progress=_report,
     )
@@ -102,6 +104,7 @@ def run_parallel_folds[Config: KerasConfig](
     partitions: list[NestedFold],
     inner_folds: int,
     n_trials: int,
+    refits: int,
     space: SearchSpace,
     workers: int,
     threads: int,
@@ -141,6 +144,7 @@ def run_parallel_folds[Config: KerasConfig](
                             outer_folds=len(partitions),
                             inner_folds=inner_folds,
                             n_trials=n_trials,
+                            refits=refits,
                             space=space,
                         )
                     )

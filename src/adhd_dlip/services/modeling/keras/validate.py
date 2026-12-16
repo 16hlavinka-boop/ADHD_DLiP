@@ -24,6 +24,7 @@ from adhd_dlip.services.experiments.records import (
 from adhd_dlip.services.modeling.config import (
     DEFAULT_INNER_FOLDS,
     DEFAULT_OUTER_FOLDS,
+    DEFAULT_REFITS,
     DEFAULT_TRIALS,
     DEFAULT_WORKERS,
     effective_workers,
@@ -51,6 +52,8 @@ from adhd_dlip.services.modeling.split import NestedFold, nested_folds
 if TYPE_CHECKING:
     import keras
 
+REFIT_SEED_STEP = 1000  # keeps refit seeds apart from the inner fits' seeds
+
 
 def _run_outer_fold[Config: KerasConfig](
     X: NDArray[np.float32],
@@ -64,6 +67,7 @@ def _run_outer_fold[Config: KerasConfig](
     outer_folds: int,
     inner_folds: int,
     n_trials: int,
+    refits: int,
     space: SearchSpace,
     on_progress: ProgressCallback | None = None,
 ) -> NestedCVFoldResult:
@@ -246,37 +250,6 @@ def _run_outer_fold[Config: KerasConfig](
         random_state=(config.random_state + outer_index * inner_folds + inner_folds)
         % 2**32,
     )
-    model, refit_history = fit_model(
-        refit_config,
-        build_model,
-        X_train,
-        y_train,
-        verbose=0,
-        on_epoch=partial(
-            report,
-            outer_index + 1,
-            trial_counts["completed"],
-            "epoch",
-            "Refitting selected configuration",
-            trial=study["best_trial"] + 1,
-        )
-        if on_progress is not None
-        else None,
-    )
-    histories.append(
-        {
-            "trial": study["best_trial"] + 1,
-            "inner_fold": None,
-            "loss": [float(value) for value in refit_history.get("loss", [])],
-            "val_loss": [],
-        }
-    )
-    report(
-        outer_index + 1,
-        trial_counts["completed"],
-        "evaluation",
-        "Evaluating outer test participants",
-    )
     outer_test_mask = np.isin(groups, outer_test_subjects)
     test_inputs = prepare_model_inputs(X[outer_test_mask], selected)
     X_test, y_test = select_participants(
@@ -286,7 +259,48 @@ def _run_outer_fold[Config: KerasConfig](
         outer_test_subjects,
         selected,
     )
-    y_prob = model.predict(X_test, batch_size=selected.batch_size, verbose=0).ravel()
+    refit_probs = []
+    for number in range(refits):
+        model, refit_history = fit_model(
+            replace(
+                refit_config,
+                random_state=(refit_config.random_state + number * REFIT_SEED_STEP)
+                % 2**32,
+            ),
+            build_model,
+            X_train,
+            y_train,
+            verbose=0,
+            on_epoch=partial(
+                report,
+                outer_index + 1,
+                trial_counts["completed"],
+                "epoch",
+                "Refitting selected configuration",
+                trial=study["best_trial"] + 1,
+            )
+            if on_progress is not None and number == 0
+            else None,
+        )
+        if number == 0:
+            histories.append(
+                {
+                    "trial": study["best_trial"] + 1,
+                    "inner_fold": None,
+                    "loss": [float(value) for value in refit_history.get("loss", [])],
+                    "val_loss": [],
+                }
+            )
+        refit_probs.append(
+            model.predict(X_test, batch_size=selected.batch_size, verbose=0).ravel()
+        )
+    report(
+        outer_index + 1,
+        trial_counts["completed"],
+        "evaluation",
+        "Evaluating outer test participants",
+    )
+    y_prob = np.mean(refit_probs, axis=0)
     metrics, confusion = evaluate_predictions(y_test, y_prob)
     result = NestedCVFoldResult(
         outer_fold=outer_index + 1,
@@ -298,6 +312,7 @@ def _run_outer_fold[Config: KerasConfig](
         confusion=confusion,
         y_true=y_test.tolist(),
         y_prob=y_prob.tolist(),
+        refit_probs=[scores.tolist() for scores in refit_probs],
         parameters=asdict(refit_config),
         study=study,
         histories=histories,
@@ -323,6 +338,7 @@ def run_nested_keras_cv[Config: KerasConfig](
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     n_trials: int = DEFAULT_TRIALS,
+    refits: int = DEFAULT_REFITS,
     workers: int = DEFAULT_WORKERS,
     search_space: SearchSpace | None = None,
     on_progress: ProgressCallback | None = None,
@@ -331,6 +347,8 @@ def run_nested_keras_cv[Config: KerasConfig](
     worker_count = effective_workers(workers, outer_folds)
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial per outer fold.")
+    if refits < 1:
+        raise ValueError("Each outer fold requires at least one refit.")
     implementation_id = implementation_fingerprint(model_name)
     dataset_id = dataset_fingerprint(input_dir)
     source_id = read_source_id(input_dir / "trials.parquet")
@@ -366,6 +384,7 @@ def run_nested_keras_cv[Config: KerasConfig](
                 outer_folds=outer_folds,
                 inner_folds=inner_folds,
                 n_trials=n_trials,
+                refits=refits,
                 space=space,
                 on_progress=on_progress,
             )
@@ -382,6 +401,7 @@ def run_nested_keras_cv[Config: KerasConfig](
             partitions=outer_partitions,
             inner_folds=inner_folds,
             n_trials=n_trials,
+            refits=refits,
             space=space,
             workers=worker_count,
             threads=threads,
@@ -411,6 +431,7 @@ def run_nested_keras_cv[Config: KerasConfig](
             "n_trials": effective_trials,
             "search_space": space,
             "epoch_selection": "ceil of median best inner-fold epoch",
+            "refits": refits,
             "workers": worker_count,
             "threads_per_worker": threads if worker_count > 1 else None,
         }

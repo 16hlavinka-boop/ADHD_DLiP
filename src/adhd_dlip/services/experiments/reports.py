@@ -186,6 +186,7 @@ _PROTOCOL = {
     "n_trials",
     "search_space",
     "epoch_selection",
+    "refits",
     "input_length",
     "input_height",
     "input_channels",
@@ -236,6 +237,8 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
         "Aggregation": parameters.get("input_representation")
         or parameters.get("feature_aggregation", "participant trial bag"),
     }
+    if "refits" in parameters:
+        settings["Refits averaged"] = parameters["refits"]
     if "workers" in parameters:
         settings["Outer-fold workers"] = parameters["workers"]
         settings["TF threads per worker"] = (
