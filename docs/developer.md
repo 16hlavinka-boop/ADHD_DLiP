@@ -41,8 +41,10 @@ and a separate valid-trial mask. Its fixed trial capacity is set before CV;
 oversized participants fail validation rather than changing the model shape.
 Participant grouping/label validation is shared, with a single allocation of
 the final image tensor. Structural padding is masked through convolution,
-pooling, and final averaging. `services.data.heatmaps` owns the numeric
-representation also used by the API PNG renderer. Input formatting is
+pooling, and final averaging. Convolution/pooling kernels have height one;
+masked averaging over trials makes predictions invariant to row permutation.
+`services.data.heatmaps` owns the numeric representation and seeded trial-row
+ordering also used by the API PNG renderer. Input formatting is
 backend-specific; fold/search logic
 is shared.
 Sklearn models share preprocessing and calibration pipelines.
@@ -93,9 +95,14 @@ URL. Matching includes the ordered images, reference labels, partitions, split
 settings, model, prompt, data identity, proxy URL, and client protocol version. The only extra dependency is
 Matplotlib (`api` extra), used for static PNG rendering without a browser.
 Image preparation saves reusable PNGs and a dataset/settings/hash manifest under
-the input dataset's `images/` folder. Model execution never renders images.
+the input dataset's `images/seed-<seed>/` folder. Model execution never renders
+images.
 The manifest fingerprints the shared heatmap and binning implementation, so code
-changes invalidate cached PNGs as well as CNN runs.
+changes invalidate cached PNGs as well as CNN runs. API settings and saved image
+metadata record the row seed separately from the fold/reference seed.
+`run_api_row_order_check` holds all other request settings fixed and checks one
+fold at three predeclared row seeds. `row_order_stability` reports assignments
+and abstentions without selecting a seed or combining them into a CV run.
 The UvA client uploads named PNGs through `/upload?chat_thread_id=...`, checks
 acknowledgements, then calls `/v1/chat/completions` with the same thread ID and a
 filename-to-role mapping. It avoids inline attachments because the proxy assigns

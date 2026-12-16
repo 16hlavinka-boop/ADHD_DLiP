@@ -35,9 +35,12 @@ trials are never cropped. A separate valid-trial mask excludes structural paddin
 through convolution, pooling, and aggregation. There is no image resizing or
 color decoding.
 
-The default model has three 3×3 convolution blocks with 8/16/32 filters, max
-pooling, global average pooling, dropout, and a binary output. Its default input
-search uses 8/16/32 samples per bin; eight matches the API heatmaps. Parameters
+The default model has three 1×3 convolution blocks with 8/16/32 filters. Kernels
+and max pooling operate only along samples within each trial. A masked mean
+aggregates the trial features before dropout and a binary output, so predictions
+are invariant to trial-row permutations. Numeric inputs use the same seeded
+shuffle as PNG preparation (seed 42). The default input search uses 8/16/32
+samples per bin; eight matches the API heatmaps. Parameters
 can be fixed or tuned using the shared controls. Nested CV, live progress, saved
 runs, and Compare work the same way as for the other Keras classifiers.
 
@@ -69,14 +72,17 @@ the loss histories so **Learning curves** can redraw the loss chart per fold.
 
 First select a pupil dataset under **Data → Prepare LLM images** and click
 **Prepare images**. PNGs and their manifest are saved under that dataset's
-`images/` folder and reused when they match. Preparation reports participant
-progress; experiments load saved images without rendering them again.
+`images/seed-<seed>/` folder and reused when they match. **Row-order seed**
+defaults to 42 and is independent of the validation seed. Preparation reports
+participant progress; experiments load saved images without rendering them again.
 
 In **Exp: LLM**, choose that pupil dataset, edit **Model** and **Prompt**, and set
 outer folds, random seed, and references per group under **Validation**. Click
-**Preview fold** and select an image to inspect. Each image is a heatmap with one row per
-trial in dataset order. Consecutive groups of eight samples are averaged within
-each trial using the shared subsampling transform. Each resulting bin is one
+**Preview fold** and select an image to inspect. Each image is a heatmap with one
+row per trial, shuffled reproducibly per participant. Vertical order and adjacency have
+no temporal meaning; sample order within each trial is preserved. Choose the
+same **Row-order seed** as in Data. Consecutive groups of eight samples are averaged
+within each trial using the shared subsampling transform. Each resulting bin is one
 pixel wide; each trial is four pixels high, repeated without blending adjacent
 trials. An 8,000-sample, 151-trial input produces a 1,000 × 604 PNG. It contains
 no titles, axes, ticks, labels, colorbar, or other annotations. Colors range from
@@ -88,6 +94,16 @@ temporal detail and can obscure short gaps within a bin. Trials are never
 averaged together, and no new standardization or interpolation is applied. The
 saved saturation fraction counts finite bins outside the display range. The
 prompt explains the encoding; sample bins do not imply aligned elapsed timestamps.
+
+To inspect sensitivity, select **Prepare three row orders for a sensitivity check**
+in Data, then **Exp: LLM → Row-order check → Check row orders** after previewing a
+fold. This explicitly sends one request at each of three predeclared seeds
+(default: 42, 43, 44), reusing completed matches. The fold, references, and prompt
+stay fixed. The table shows group agreement, disagreements, and abstentions;
+partial checks stay marked incomplete. Responses are saved normally. This does
+not select a best seed, and model variability can also affect agreement.
+Library users can call `run_api_row_order_check` and report
+`experiments.api_evaluation.row_order_stability` after preparing those seeds.
 
 Start your [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy) in a
 separate terminal. For an existing checkout and virtual environment:
@@ -203,7 +219,7 @@ from adhd_dlip.services.modeling import (
 )
 
 config = APIConfig(outer_folds=5, references_per_group=3, random_state=42)
-prepare_image_dataset(Path("data/cleaned"))
+prepare_image_dataset(Path("data/cleaned"), row_order_seed=config.row_order_seed)
 fold = next(prepare_api_folds(Path("data/cleaned"), config=config, outer_fold=1))
 response = run_api_experiment(fold, config=config)
 print(response.text)

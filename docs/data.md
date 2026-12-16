@@ -33,7 +33,7 @@ stay in `data/processed/`.
 | `data/prepared/trials.parquet` | Matching trial details; `signal_row` maps each trial to a row in `X.npy`. |
 | `data/cleaned/` | Cleaned signals and aligned trial metadata. |
 | `data/feature_engineered/features.parquet` | Per-trial features for baseline classifiers. |
-| `data/cleaned/images/` | Participant heatmap PNGs and a provenance manifest for LLM experiments. |
+| `data/cleaned/images/seed-42/` | Participant heatmap PNGs and a provenance manifest for LLM experiments. |
 
 ## Cleaning and model inputs
 
@@ -65,13 +65,21 @@ for the image CNN and API renderer. It bins within each trial, preserves missing
 positions, clips to −4 to +4, and reports missing bins and saturation before
 clipping. The CNN adds its value/missingness channels; the API renderer adds
 viridis colors and repeated rows for display. Neither path averages trials.
+Both use `trial_row_order` from `services.data.heatmaps`: a fixed seeded shuffle
+per participant, determined only by participant ID and seed (default 42).
+It reorders trial rows, preserving samples and missing positions within each row.
+The CNN pools trial features symmetrically; the API prompt describes rows as
+independent and unordered.
 
 Use **Prepare LLM images** in the Data tab, or `prepare_image_dataset(dataset)`.
-It saves one PNG per participant and `images/manifest.json` under that dataset.
+It saves one PNG per participant and `images/seed-42/manifest.json` under that
+dataset. Set `row_order_seed` on preparation/loading to use another order;
+each seed has its own directory.
 Images preserve separate trials, with eight-sample bins, four-pixel trial rows,
 and a fixed −4 to +4 viridis scale without annotations. Missing bins are gray.
 The manifest records dataset/source fingerprints, participant IDs, trial counts,
-image settings, PNG hashes, and a fingerprint of the shared heatmap/binning code.
+image settings (including row-order policy and seed), PNG hashes, and a fingerprint
+of the shared heatmap/binning code.
 Labels are not embedded in the images or manifest.
 
 Matching images are reused. Changes to the shared numeric implementation invalidate
