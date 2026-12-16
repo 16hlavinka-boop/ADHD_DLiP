@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -38,6 +39,20 @@ class APIResponse:
     @property
     def complete(self) -> bool:
         return self.response.get("status") == "completed" and bool(self.text.strip())
+
+    @property
+    def predicted_group(self) -> int | None:
+        """Read an optional JSON research-group prediction; never infer a label."""
+        if not self.complete:
+            return None
+        try:
+            prediction = json.loads(self.text)
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(prediction, dict):
+            return None
+        group = prediction.get("predicted_group")
+        return group if type(group) is int and group in (0, 1) else None
 
     @property
     def request_id(self) -> str:
@@ -147,3 +162,19 @@ def save_api_response(
     directory = prepare_api_response_directory(image, config, output_dir)
     _atomic_write(directory / f"{record.run_id}.json", record.to_json().encode("utf-8"))
     return record
+
+
+def api_response_rows(records: Sequence[APIResponse]) -> list[dict[str, Any]]:
+    """Summarize research predictions with participant IDs attached locally.
+
+    Missing/invalid predictions, abstentions, and incomplete outputs have no
+    predicted group. Raw responses remain available in the original records.
+    """
+    return [
+        {
+            "participant_id": record.request["subject_id"],
+            "predicted_group": record.predicted_group,
+            "status": record.response["status"],
+        }
+        for record in records
+    ]
