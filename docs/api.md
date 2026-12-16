@@ -12,7 +12,7 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ::: adhd_dlip.services.features
 
-## Model configuration
+## Modeling API
 
 ::: adhd_dlip.services.modeling
 

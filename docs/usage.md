@@ -31,8 +31,7 @@ Cleaning writes a new directory. Feature tables are saved separately from pupil
 signals. Both carry the prepared dataset's source identity for model comparison.
 
 ```python
-from adhd_dlip.services.modeling import CNNConfig
-from adhd_dlip.services.modeling import run_nested_experiment
+from adhd_dlip.services.modeling import CNNConfig, run_nested_experiment
 from adhd_dlip.services.experiments import save_nested_cv_run
 
 run = run_nested_experiment(
@@ -65,9 +64,9 @@ See the [Python API reference](api.md) for configurations and functions, and the
 ## Parameter defaults and overrides
 
 `CNNConfig` and `LSTMConfig` share input and fitting defaults, including early
-stopping `patience`. The dashboard reads these defaults too. Search ranges and
-trial/fold defaults live in `services.modeling.keras.config`; model defaults and search
-bounds are separate settings.
+stopping `patience`. The dashboard reads these defaults too. Model and search
+settings live in `services.modeling.keras.config`; shared trial/fold defaults
+live in `services.modeling.config`.
 
 Override only the search settings needed for an experiment:
 

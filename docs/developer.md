@@ -14,51 +14,45 @@ uv run zensical build --strict
 
 ## Architecture
 
-Model definitions and feature formulas are domain code. Services coordinate
-data preparation, training, and experiment records. The Streamlit adapter calls
-services and handles controls and presentation.
+Services own data preparation, modeling, and experiment records. Adapters handle
+controls and presentation. Services do not import adapters.
 
 | Package | Responsibility |
 | --- | --- |
-| `adhd_dlip.services.data` | Downloading, conversion, generic trial loading, inspection, cleaning, shared array transforms, and source identity. |
-| `adhd_dlip.features` | Feature formulas for individual pupil traces. |
-| `adhd_dlip.services.features` | Feature-dataset preparation and storage. |
-| `adhd_dlip.services.modeling` | Neural and classical model definitions, participant pooling, and configurations. |
-| `adhd_dlip.services.modeling` | Shared fitting, participant splits, nested validation, and Optuna objectives. |
-| `adhd_dlip.services.experiments` | Experiment entry points, validated records, persistence, tuning reuse, and comparisons. |
-| `adhd_dlip.adapters.dashboard` | Data preparation and experiment controls, results, and comparison views. |
+| `services.data.ingestion` | Download, convert MATLAB, and export prepared arrays. |
+| `services.data.preprocessing` | Clean datasets and transform signal arrays. |
+| `services.data` | Generic loading, inspection, and source identity. |
+| `adhd_dlip.features` | Per-trial feature formulas. |
+| `services.features` | Feature-dataset preparation and storage. |
+| `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
+| `services.modeling.keras` | CNN/LSTM inputs, fitting, Optuna search, and refitting. |
+| `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
+| `services.experiments` | Record validation, persistence, tuning compatibility, and comparisons. |
+| `adapters.dashboard` | Data controls, experiment controls, and result views. |
 
-Data responsibilities are separated by stage:
+Each modeling backend has a `models/` subpackage for model construction.
+The remaining module conventions are `config`, `inputs`, `fit`, `tune`, and
+`validate`. These contain backend-specific work; they do not copy shared workflow
+logic. Keras models share participant pooling and fitting across CNN and LSTM.
+Sklearn models share preprocessing and calibration pipelines.
 
-| Module | Responsibility |
-| --- | --- |
-| `services.data.ingestion` | Download source data, convert MATLAB, and export prepared arrays. |
-| `services.data.loading` | Load signals aligned with trial metadata. |
-| `services.data.preprocessing.cleaning` | Remove empty trials, interpolate gaps, and save cleaned datasets. |
-| `services.data.preprocessing.transforms` | Average or standardize arrays without reading or writing files. |
-| `services.modeling.keras.inputs` | Prepare neural inputs and pad participant trial bags. |
-| `services.modeling.split` | Participant holdout and cross-validation partitions. |
-| `services.features` | Prepare feature-specific trials, extract features, and store feature tables. |
+`modeling.config` owns common run defaults. `modeling.split` constructs participant
+partitions, including the complete nested-fold plan used by both backends.
+Metrics, result validation, persistence, and comparisons remain shared in
+`services.experiments`. Backend validation keeps its own parameter-selection and
+refitting rules. Tuning accepts a validation scorer and never evaluates test data.
 
-Domain modules do not import services or adapters. Services do not import
-adapters; adapters do not fit models or construct experiment metadata. Data and
-feature preparation can be used without Streamlit or importing neural models.
-CNN and LSTM share sequence training and validation; baseline estimators use
-sklearn pipelines. Baseline imputation and scaling are fitted within training
-folds, including SVM calibration folds.
-
-Model defaults share `services.modeling.keras.config.SequenceConfig`; model-specific settings stay
-in `CNNConfig` and `LSTMConfig`. Search spaces and experiment budgets are declared
-in `services.modeling.keras.config`. Sampling, artifact validation, and dashboard
-controls reuse these definitions. Custom search spaces are saved with studies.
+Model and search settings live in each backend's `config.py`. Shared entry points
+are exported from `services.modeling`; backend model construction and fitting can
+also be imported directly for reports. Data and feature preparation do not import
+neural models or Streamlit.
 
 Evaluated records in `results/` and reusable tuning artifacts in `tuning/` are
 separate. Saved tuning requires matching data, participant splits, fixed settings,
 implementation, and runtime. `services.experiments.compatibility` owns those
-checks; both dashboard selection and training use them. Record validation and
-JSON serialization are shared by storage and dashboard downloads. Source identity
-connects derived signal and feature datasets, while each record also fingerprints
-its actual input artifact.
+checks; dashboard selection and training use them. Storage and downloads share
+validated JSON serialization. Source identity connects derived datasets, while
+each record also fingerprints its actual input artifact.
 
 See the [Python API](api.md), [documentation setup](documentation.md), and
 [contribution policy](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/CONTRIBUTING.md).
