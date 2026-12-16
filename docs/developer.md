@@ -29,7 +29,7 @@ controls and presentation. Services do not import adapters.
 | `services.modeling.api` | Reference/assessment fold images and isolated UvA proxy requests; provider code lives in `models/`. |
 | `services.modeling.timee` | Weights download, tuning, and evaluation of the pretrained TimEE, which is not trained here and gets the networks' trial inputs. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
-| `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
+| `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. `derived` joins repeated splits. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
 | `adapters.notebook` | What the report notebook shows: `run` loads the data, and `report` draws the finished results from the pieces in `html`. |
 
