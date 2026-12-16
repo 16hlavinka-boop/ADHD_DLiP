@@ -8,6 +8,8 @@ uv run adhd-dlip-dashboard
 ```
 
 The Data tab prepares and cleans pupil signals and extracts baseline features.
+A ready feature dataset is summarized with participant, class, trial, and
+feature counts (also available as `summarize_feature_dataset`).
 CNN, LSTM, and baseline experiments have separate tabs and use nested
 cross-validation. Saved results are available in Compare when their source data
 and outer participant folds match.

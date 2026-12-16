@@ -146,3 +146,22 @@ def load_feature_dataset(
     if source_id is not None:
         result.attrs["source_id"] = source_id
     return result
+
+
+def summarize_feature_dataset(
+    input_dir: Path = DEFAULT_FEATURE_DATASET_DIR,
+) -> dict[str, int]:
+    """Count participants, classes, trials, and features in a feature dataset."""
+    data = load_feature_dataset(input_dir)
+    labels = data.groupby("subject_id")["adhd_label"].first()
+    features = data.drop(
+        columns=[c for c in ("subject_id", "adhd_label", "signal_row") if c in data]
+    )
+    return {
+        "Participants": int(labels.size),
+        "ADHD participants": int((labels == 1).sum()),
+        "Control participants": int((labels == 0).sum()),
+        "Trials": len(data),
+        "Features": features.shape[1],
+        "Features with missing values": int(features.isna().any().sum()),
+    }

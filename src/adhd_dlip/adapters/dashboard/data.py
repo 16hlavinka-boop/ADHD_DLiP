@@ -13,12 +13,20 @@ from adhd_dlip.services.data import (
 )
 from adhd_dlip.services.data.provenance import (
     dataset_fingerprint,
+    feature_dataset_fingerprint,
 )
 from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     FEATURE_DATA_FILENAME,
     prepare_feature_dataset,
+    summarize_feature_dataset,
 )
+
+
+@st.cache_data(show_spinner=False)
+def _feature_summary(directory: str, fingerprint: str) -> dict[str, int]:
+    """The content fingerprint invalidates the cached summary when files change."""
+    return summarize_feature_dataset(Path(directory))
 
 
 @st.cache_data(show_spinner=False)
@@ -172,6 +180,14 @@ def render_data() -> Path:
                 st.error(f"Feature extraction failed: {error}")
         if feature_ready:
             st.success(f"Features ready: {feature_output / FEATURE_DATA_FILENAME}")
+            try:
+                summary = _feature_summary(
+                    str(feature_output.resolve()),
+                    feature_dataset_fingerprint(feature_output),
+                )
+                st.table(pd.Series(summary, name="Feature dataset"))
+            except (OSError, ValueError, KeyError) as error:
+                st.error(f"Cannot summarize {feature_output}: {error}")
 
     stages = [
         ("Before cleaning", clean_input, prepared_ready),
