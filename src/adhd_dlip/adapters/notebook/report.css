@@ -1,0 +1,9 @@
+.adhd { background: #fff; color: #1f2430; font: 14px/1.5 system-ui, sans-serif; }
+
+/* Tables scroll inside their frame and keep their header in view. */
+.adhd .scroll { max-height: 420px; overflow: auto; }
+.adhd table { border-collapse: collapse; font-size: 13px; margin: 0; min-width: 100%; }
+.adhd th, .adhd td { border: 0; border-bottom: 1px solid #eef0f3; padding: 5px 10px;
+  text-align: left !important; white-space: nowrap; }
+.adhd th { background: #f7f8fa; position: sticky; top: 0; }
+.adhd .wrap td, .adhd .wrap th { white-space: normal; }

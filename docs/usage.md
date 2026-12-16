@@ -405,6 +405,24 @@ come from sklearn; the logistic regression iteration limit remains explicit.
 The SVM grid compares linear/RBF kernels and unweighted/balanced classes with
 `gamma="scale"`; Gaussian NB and logistic regression include strong regularization.
 
+## Report notebook
+
+`notebooks/experiments.ipynb` loads the data and shows a summary of it.
+
+Open the notebook in Jupyter and choose **Run → Run All Cells**:
+
+```bash
+caffeinate -i uv run --with jupyterlab jupyter lab notebooks/experiments.ipynb
+```
+
+Clear the outputs before committing the notebook.
+
+To save the notebook as one interactive HTML page, run it once with:
+
+```bash
+uv run --with nbconvert jupyter nbconvert --execute --to html notebooks/experiments.ipynb --output-dir results/final
+```
+
 ## Report tables and figures
 
 ```python

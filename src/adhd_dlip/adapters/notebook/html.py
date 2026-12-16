@@ -1,0 +1,53 @@
+"""The HTML pieces that the report is made of."""
+
+from html import escape
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd  # type: ignore[import-untyped]
+from IPython.display import HTML, display
+
+_STYLE = Path(__file__).with_name("report.css").read_text(encoding="utf-8")
+
+
+def page(content: str) -> str:
+    """Content in the report's style."""
+    return f'<style>{_STYLE}</style><div class="adhd">{content}</div>'
+
+
+def show(content: str) -> None:
+    display(HTML(page(content)))  # type: ignore[no-untyped-call]
+
+
+def _cell(value: Any) -> str:
+    if value is None or (isinstance(value, float) and np.isnan(value)):
+        return ""
+    return (
+        f"{value:.4g}"
+        if isinstance(value, float)
+        else (escape(str(value)).replace("\n", "<br>"))
+    )
+
+
+def table(
+    table: pd.DataFrame,
+    formats: dict[str, str] | None = None,
+    *,
+    index: bool = False,
+    wrap: bool = False,
+) -> str:
+    """Scrollable table; ``formats`` overrides the compact number format."""
+    cells = {
+        column: [
+            (formats or {})[column].format(value)
+            if column in (formats or {}) and pd.notna(value)
+            else _cell(value)
+            for value in table[column].astype(object)
+        ]
+        for column in table
+    }
+    html = pd.DataFrame(cells, index=table.index).to_html(
+        index=index, escape=False, border=0
+    )
+    return f'<div class="scroll{" wrap" if wrap else ""}">{html}</div>'

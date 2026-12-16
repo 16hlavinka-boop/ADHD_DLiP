@@ -31,6 +31,7 @@ controls and presentation. Services do not import adapters.
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
 | `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
+| `adapters.notebook` | What the report notebook shows: `run` loads the data, and `report` draws the finished results from the pieces in `html`. |
 
 Each modeling backend has a `models/` subpackage for model construction.
 The remaining module conventions are `config`, `inputs`, `fit`, `tune`, and
