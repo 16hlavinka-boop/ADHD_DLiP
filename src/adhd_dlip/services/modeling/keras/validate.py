@@ -233,13 +233,6 @@ def _run_outer_fold[Config: KerasConfig](
     study["objective"] = "mean_minimum_inner_validation_loss"
     inner_best_epochs = study["trials"][study["best_trial"]]["inner_best_epochs"]
     selected_epochs = max(1, int(np.ceil(np.median(inner_best_epochs))))
-    report(
-        outer_index + 1,
-        trial_counts["completed"],
-        "refit",
-        "Refitting selected configuration",
-        trial=study["best_trial"] + 1,
-    )
     inputs = prepare_model_inputs(X_outer, selected)
     X_train, y_train = select_participants(
         inputs, y_outer, groups_outer, outer_train_subjects, selected
@@ -261,6 +254,14 @@ def _run_outer_fold[Config: KerasConfig](
     )
     refit_probs = []
     for number in range(refits):
+        message = f"Refit {number + 1}/{refits} of the selected configuration"
+        report(
+            outer_index + 1,
+            trial_counts["completed"],
+            "refit",
+            message,
+            trial=study["best_trial"] + 1,
+        )
         model, refit_history = fit_model(
             replace(
                 refit_config,
@@ -276,7 +277,7 @@ def _run_outer_fold[Config: KerasConfig](
                 outer_index + 1,
                 trial_counts["completed"],
                 "epoch",
-                "Refitting selected configuration",
+                message,
                 trial=study["best_trial"] + 1,
             )
             if on_progress is not None and number == 0
