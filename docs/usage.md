@@ -52,10 +52,13 @@ the loss histories so **Learning curves** can redraw the loss chart per fold.
 ## Image-and-prompt API experiment
 
 In **Exp: LLM**, choose a pupil dataset and participant, edit **Model** and
-**Prompt**, then click **Preview image**. The image averages observed values
-at each original sample position. It preserves all-missing positions as gaps;
-it does not interpolate, standardize, or assume timestamps align across trials.
-Participant IDs and labels are excluded from the image.
+**Prompt**, then click **Preview image**. The image is a heatmap with one row per
+trial in dataset order and columns representing sample positions. It contains
+no titles, axes, ticks, labels, colorbar, or other annotations. Colors range from
+purple (low) to yellow (high), scaled to the participant's observed minimum and
+maximum; gray marks missing values. Trials are not averaged, standardized, or
+interpolated. The prompt explains the encoding; sample positions do not imply
+aligned elapsed timestamps.
 
 Use a [Gemini free-tier project](https://aistudio.google.com/api-keys), export its
 key as `GEMINI_API_KEY`, and restart the dashboard. The default model is
@@ -69,7 +72,7 @@ Matching data, image, model, prompt, and request settings restore the latest
 response, also after restarting. Completed responses are reused by the library;
 **Run again** saves a fresh response. Incomplete responses are retained for
 inspection but are not reused as completed results. The JSON record includes
-source and dataset fingerprints, participant ID (local only), aggregation,
+source and dataset fingerprints, participant ID (local only), heatmap settings and value range,
 API revision, token limit, timestamps, and the full provider response including
 any usage information. Keys are never saved. Response records are exploratory
 outputs, separate from nested-CV scores and the Compare tab.
@@ -83,7 +86,7 @@ from adhd_dlip.services.modeling import (
 )
 
 image = prepare_participant_image(Path("data/cleaned"), subject_id=1)
-response = run_api_experiment(image, config=APIConfig(prompt="Describe this trace."))
+response = run_api_experiment(image, config=APIConfig())
 print(response.text)
 ```
 

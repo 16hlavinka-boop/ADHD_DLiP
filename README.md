@@ -37,7 +37,7 @@ Start the dashboard from the repository root:
 uv run adhd-dlip-dashboard
 ```
 
-The **Exp: LLM** tab previews participant images and sends them with an editable
+The **Exp: LLM** tab previews unannotated trial heatmaps and sends them with an editable
 prompt to Gemini (default: `gemini-4-hydrogen`). Use a free-tier project and set
 `GEMINI_API_KEY`. Responses are saved locally; see the [usage guide](docs/usage.md).
 
@@ -81,7 +81,7 @@ note: "Planned: fit and compare 1D CNN and LSTM classification models using pupi
 operation:
 - term: "Classification"
   uri: "http://edamontology.org/operation_2990"
-note: "Planned primary task: assign participant pupil responses to ADHD or control using trained neural networks and compare their predictions with an LLM given averaged, downsampled traces or plots. On-medication versus off-medication classification is an optional extension."
+note: "Planned primary task: assign participant pupil responses to ADHD or control using trained neural networks and compare their predictions with an LLM given unannotated heatmaps of individual trials. On-medication versus off-medication classification is an optional extension."
 ```
 
 </details>
