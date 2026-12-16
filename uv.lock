@@ -46,6 +46,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+api = [
+    { name = "matplotlib" },
+]
 dashboard = [
     { name = "streamlit" },
 ]
@@ -72,6 +75,7 @@ requires-dist = [
     { name = "h5py", specifier = ">=3.14.0" },
     { name = "kaleido", specifier = ">=1" },
     { name = "keras", specifier = ">=3.16.0" },
+    { name = "matplotlib", marker = "extra == 'api'", specifier = ">=3.10" },
     { name = "mkdocstrings", extras = ["python"], marker = "extra == 'docs'" },
     { name = "mypy", marker = "extra == 'quality'" },
     { name = "numpy", specifier = ">=2.5.5" },
@@ -89,7 +93,7 @@ requires-dist = [
     { name = "tensorflow", specifier = ">=2.22.0" },
     { name = "zensical", marker = "extra == 'docs'" },
 ]
-provides-extras = ["test", "quality", "docs", "dashboard"]
+provides-extras = ["api", "test", "quality", "docs", "dashboard"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "ipykernel", specifier = ">=7.4.0" }]
