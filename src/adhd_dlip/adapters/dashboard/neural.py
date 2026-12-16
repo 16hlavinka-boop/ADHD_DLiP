@@ -1,14 +1,13 @@
-"""Sequence views for the research dashboard."""
+"""Shared Keras experiment controls for the research dashboard."""
 
-from dataclasses import replace
 from pathlib import Path
 
-import numpy as np
 import streamlit as st
 
 from adhd_dlip.adapters.dashboard.data import _fingerprint
 from adhd_dlip.adapters.dashboard.monitor import TrainingMonitor
 from adhd_dlip.adapters.dashboard.parameters import (
+    CONFIG_TYPES,
     parameter_controls,
     selected_parameters,
 )
@@ -29,19 +28,26 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_TRIALS,
 )
 from adhd_dlip.services.modeling.keras.config import (
-    CNNConfig,
-    LSTMConfig,
+    KerasConfig,
     SearchSpace,
+    model_name,
     resolve_search_space,
 )
-from adhd_dlip.services.modeling.keras.inputs import validate_cleaned_data
+from adhd_dlip.services.modeling.keras.inputs import (
+    configure_input_shape,
+    validate_cleaned_data,
+)
 
 
 def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
-    """Select and validate a sequence dataset without repeating data statistics."""
+    """Select and validate cleaned trial data without repeating its statistics."""
     st.subheader("Dataset")
     input_dir = Path(
-        st.text_input("Cleaned dataset", str(input_dir), key=f"{key}_dataset")
+        st.text_input(
+            "Cleaned dataset",
+            str(input_dir),
+            key=f"{key}_dataset",
+        )
     ).expanduser()
     if not all((input_dir / name).is_file() for name in ("X.npy", "trials.parquet")):
         st.info(
@@ -51,7 +57,12 @@ def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
         try:
             fingerprint = _fingerprint(input_dir)
             validate_cleaned_data(input_dir)
-            st.caption("Inputs are averaged, standardized per trial, then zero-filled.")
+            st.caption(
+                "Numeric trial × sample heatmaps, fixed −4 to +4 scale, "
+                "and a missingness channel; padded trial rows are marked missing."
+                if key == "image_cnn"
+                else "Inputs are averaged, standardized per trial, then zero-filled."
+            )
             return input_dir, fingerprint
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Cannot use this dataset: {error}")
@@ -60,9 +71,9 @@ def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
 
 def _configuration(
     input_dir: Path, fingerprint: str, *, key: str, prefix: str
-) -> tuple[CNNConfig | LSTMConfig, SearchSpace, int] | None:
+) -> tuple[KerasConfig, SearchSpace, int] | None:
     """One reactive configuration drives record lookup and the next action."""
-    defaults = CNNConfig if key == "cnn" else LSTMConfig
+    defaults = CONFIG_TYPES[key]
     choices = parameter_controls(input_dir if fingerprint else None, key=key)
     controls = st.expander("Run settings").columns(3)
     epochs = controls[0].number_input(
@@ -80,10 +91,7 @@ def _configuration(
         parameters, space = selected_parameters(choices)
         config = defaults(**parameters, epochs=int(epochs), random_state=int(seed))
         if fingerprint:
-            config = replace(
-                config,
-                input_length=np.load(input_dir / "X.npy", mmap_mode="r").shape[1],
-            )
+            config = configure_input_shape(input_dir, config)
         space = resolve_search_space(config, space)
     except (OSError, ValueError, TypeError, KeyError) as error:
         st.error(f"Invalid configuration: {error}")
@@ -106,7 +114,7 @@ def _configuration(
 def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
     """Reuse a matching whole protocol; tune only inside its outer training folds."""
     prefix = f"{key}_nested"
-    model = "1D CNN" if key == "cnn" else "LSTM"
+    model = model_name(CONFIG_TYPES[key]())
     st.subheader("Experiment setup")
     output_dir = _run_storage(key=prefix)
     with st.expander("Validation"):
@@ -190,7 +198,7 @@ def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
             st.error(f"Nested-CV experiment failed: {error}")
 
 
-def render_sequence_experiment(input_dir: Path, *, key: str) -> None:
-    """Shared controls for the CNN and LSTM participant-bag experiments."""
+def render_neural_experiment(input_dir: Path, *, key: str) -> None:
+    """Shared nested-CV controls for Keras participant classifiers."""
     input_dir, fingerprint = _experiment_dataset(input_dir, key=key)
     _nested_experiment(input_dir, fingerprint, key=key)

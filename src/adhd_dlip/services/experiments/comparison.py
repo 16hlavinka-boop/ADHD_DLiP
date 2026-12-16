@@ -39,6 +39,7 @@ def compare_runs(runs: Sequence[ComparisonRun]) -> tuple[pd.DataFrame, go.Figure
                 "Evaluation unit": run.evaluation_unit,
                 "Missingness mask": run.parameters.get("include_missingness_mask"),
                 "Aggregation": run.parameters.get("feature_aggregation")
+                or run.parameters.get("input_representation")
                 or (
                     "labeled references"
                     if run.parameters.get("model_family") == "api"

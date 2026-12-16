@@ -1,21 +1,29 @@
 """Compact fixed-value and search-space controls for both sequence models."""
 
 import json
-from dataclasses import asdict, replace
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 import streamlit as st
 
 from adhd_dlip.services.experiments.reports import parameter_label
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
+    ImageCNNConfig,
+    KerasConfig,
     LSTMConfig,
     SearchSpace,
     TrialPooling,
     default_search_space,
 )
+from adhd_dlip.services.modeling.keras.inputs import configure_input_shape
+
+CONFIG_TYPES: dict[str, type[KerasConfig]] = {
+    "cnn": CNNConfig,
+    "lstm": LSTMConfig,
+    "image_cnn": ImageCNNConfig,
+}
 
 PARAMETER_HELP = {
     "subsample_factor": "Averages every n samples into one, shortening each trial.",
@@ -170,12 +178,9 @@ def _search_control(
 
 def parameter_controls(input_dir: Path | None, *, key: str) -> list[dict[str, Any]]:
     """Edit fixed values and searchable ranges without changing training controls."""
-    config = CNNConfig() if key == "cnn" else LSTMConfig()
+    config = CONFIG_TYPES[key]()
     if input_dir is not None:
-        config = replace(
-            config,
-            input_length=np.load(input_dir / "X.npy", mmap_mode="r").shape[1],
-        )
+        config = configure_input_shape(input_dir, config)
     try:
         space = default_search_space(config)
     except ValueError:
@@ -192,14 +197,24 @@ def parameter_controls(input_dir: Path | None, *, key: str) -> list[dict[str, An
     parameters = {
         name: value
         for name, value in asdict(config).items()
-        if name not in {"input_length", "input_channels", "epochs", "random_state"}
+        if name
+        not in {
+            "input_length",
+            "input_height",
+            "input_channels",
+            "epochs",
+            "random_state",
+        }
     }
-    inputs = {"subsample_factor", "include_missingness_mask"}
+    inputs = {
+        "subsample_factor",
+        "include_missingness_mask",
+    }
     optimization = {"learning_rate", "batch_size", "patience"}
     groups = (
         ("Input preparation", inputs),
         ("Model hyperparameters", parameters.keys() - inputs - optimization),
-        ("Optimization hyperparameters", optimization),
+        ("Optimization hyperparameters", parameters.keys() & optimization),
     )
     rows = []
     for title, names in groups:
