@@ -53,11 +53,11 @@ def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantIm
     from matplotlib.image import imsave
 
     fingerprint = dataset_fingerprint(input_dir)
-    signals, metadata = load_trial_data(
-        input_dir, columns=["signal_row", "adhd_label", "subject_id"]
+    signals, _ = load_trial_data(
+        input_dir,
+        columns=["signal_row", "adhd_label", "subject_id"],
+        subject_id=subject_id,
     )
-    selected = metadata["subject_id"].to_numpy() == subject_id
-    signals = signals[selected]
     if not len(signals):
         raise ValueError("The selected participant has no trials.")
     if np.isinf(signals).any():

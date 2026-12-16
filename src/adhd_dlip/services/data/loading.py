@@ -13,12 +13,14 @@ def load_trial_data(
     input_dir: Path,
     *,
     columns: list[str] | None = None,
+    subject_id: int | None = None,
 ) -> tuple[NDArray[Any], pa.Table]:
     """Load 2D signals aligned with metadata, preserving precision and NaNs.
 
     Requested columns must include signal_row, adhd_label, and subject_id.
     Omit columns to retain all metadata, including timestamps. Cleaning and
-    model-specific transforms belong to the caller.
+    model-specific transforms belong to the caller. Optional participant filtering
+    happens before signal rows are copied; an absent participant returns no rows.
     """
     signals = np.load(input_dir / "X.npy", mmap_mode="r", allow_pickle=False)
     trials = pq.read_table(input_dir / "trials.parquet", columns=columns)
@@ -49,4 +51,8 @@ def load_trial_data(
         if np.unique(y[groups == subject]).size != 1:
             raise ValueError(f"Subject {subject} has conflicting ADHD labels.")
 
+    if subject_id is not None:
+        selected = groups == subject_id
+        rows = rows[selected]
+        trials = trials.filter(pa.array(selected))
     return signals[rows], trials
