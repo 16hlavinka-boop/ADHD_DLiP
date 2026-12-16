@@ -26,8 +26,8 @@ def run_api_experiment(
     Provider refusals and incomplete outputs are saved and are not cache hits.
     """
     if not rerun:
-        saved = find_api_response(image, config, output_dir)
-        if saved is not None and saved.complete:
+        saved = find_api_response(image, config, output_dir, completed_only=True)
+        if saved is not None:
             return saved
     prepare_api_response_directory(image, config, output_dir)
     response = generate_response(image.png, config)

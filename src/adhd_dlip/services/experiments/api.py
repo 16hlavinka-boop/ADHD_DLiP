@@ -82,9 +82,13 @@ def _request_metadata(image: ParticipantImage, config: APIConfig) -> dict[str, A
 
 
 def find_api_response(
-    image: ParticipantImage, config: APIConfig, output_dir: Path
+    image: ParticipantImage,
+    config: APIConfig,
+    output_dir: Path,
+    *,
+    completed_only: bool = False,
 ) -> APIResponse | None:
-    """Find the latest response matching data, PNG, prompt and model."""
+    """Find the latest matching attempt, optionally restricted to completed outputs."""
     expected = _request_metadata(image, config)
     directory = output_dir / "api" / _request_id(expected)
     records = []
@@ -96,7 +100,8 @@ def find_api_response(
             raise ValueError(f"Saved request metadata does not match: {path.name}")
         if (directory / "input.png").read_bytes() != image.png:
             raise ValueError("Saved input image does not match this request.")
-        records.append(record)
+        if not completed_only or record.complete:
+            records.append(record)
     return max(
         records, key=lambda record: (record.created_at, record.run_id), default=None
     )
