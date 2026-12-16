@@ -411,7 +411,8 @@ The SVM grid compares linear/RBF kernels and unweighted/balanced classes with
 
 ## Report notebook
 
-`notebooks/experiments.ipynb` loads the data and shows a summary of it.
+`notebooks/experiments.ipynb` is the final experiment setup. It loads the data, tunes
+the three baselines, and shows a summary of the data. Everything, tuning included, is repeated on three splits of the participants.
 
 Open the notebook in Jupyter and choose **Run → Run All Cells**:
 
@@ -426,6 +427,12 @@ To save the notebook as one interactive HTML page, run it once with:
 ```bash
 uv run --with nbconvert jupyter nbconvert --execute --to html notebooks/experiments.ipynb --output-dir results/final
 ```
+
+Runs are saved in `results/final/nested-cv/`. Saved runs that match the
+notebook's data, settings, and code are reused; anything else is run again.
+
+To continue after an interruption, run all cells again. A stopped download continues
+where it was, and finished runs are reused.
 
 ## Report tables and figures
 
