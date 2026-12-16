@@ -3,7 +3,7 @@
 import hashlib
 import json
 import logging
-import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -77,11 +77,13 @@ def download_dataset(
     output_dir: Path = Path("data/raw"),
     *,
     source: DatasetSource = DEFAULT_SOURCE,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> Path:
     """Download (or resume) the source file and verify its size and checksum.
 
     URLs and identifiers come from ``source``. Source metadata are saved next
     to the file as JSON. Existing downloads are verified and reused.
+    ``progress_callback`` receives the downloaded and total bytes.
     """
     file = _dataset_file(source)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -122,7 +124,11 @@ def download_dataset(
             else:
                 raise ValueError(f"Unexpected download status: {response.status}")
             with partial.open("ab" if offset else "wb") as stream:
-                shutil.copyfileobj(response, stream, length=1024 * 1024)
+                while chunk := response.read(1024 * 1024):
+                    stream.write(chunk)
+                    offset += len(chunk)
+                    if progress_callback is not None:
+                        progress_callback(offset, file["size"])
 
     _verify(partial, file)
     partial.replace(destination)

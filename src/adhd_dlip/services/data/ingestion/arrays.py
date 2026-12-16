@@ -1,6 +1,7 @@
 """Export pupil traces as a NumPy matrix with matching Parquet metadata."""
 
 import logging
+from collections.abc import Callable
 from itertools import chain
 from pathlib import Path
 
@@ -16,12 +17,14 @@ def export_arrays(
     output_dir: Path = Path("data/prepared"),
     *,
     source_metadata: dict[bytes, bytes] | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> Path:
     """Write control/off-medication ADHD arrays with matching metadata.
 
     Preserve precision, timestamps and NaNs. ``signal_row`` maps each metadata
     row to its signal. Include controls and ADHD trials with
     ``on_medication=False``. Optional schema metadata records the selected source.
+    ``progress_callback`` receives the checked and total source trials.
     """
     source = pq.ParquetFile(input_path)
     required = {"pupil_z", "subject_id", "adhd_label", "on_medication"}
@@ -58,7 +61,7 @@ def export_arrays(
         dtype=first_signals.dtype,
         shape=shape,
     )
-    start = 0
+    start = checked = 0
     with pq.ParquetWriter(
         output_dir / "trials.parquet", metadata_schema, compression="zstd"
     ) as writer:
@@ -77,6 +80,9 @@ def export_arrays(
                 )
                 writer.write_table(metadata)
                 start = stop
+            checked += batch.num_rows
+            if progress_callback is not None:
+                progress_callback(checked, source.metadata.num_rows)
     signals.flush()
     del signals
     logger.info(

@@ -3,6 +3,7 @@
 import json
 import logging
 from collections import Counter
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 from typing import Any
@@ -170,12 +171,14 @@ def convert_dataset(
     max_sessions: int | None = None,
     *,
     source_config: dict[str, str | int] | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> Path:
     """Convert a local MATLAB file to a new Parquet directory, session by session.
 
     Preserve precision, NaNs and sampling. ``max_sessions`` optionally limits
     the conversion. ``source_config`` records the source selected by preparation;
-    it is optional and never triggers a network request.
+    it is optional and never triggers a network request. ``progress_callback``
+    receives the converted and total sessions.
     """
     if max_sessions is not None and max_sessions < 1:
         raise ValueError("max_sessions must be positive.")
@@ -264,6 +267,8 @@ def convert_dataset(
                 session["subject_id"],
                 group,
             )
+            if progress_callback is not None:
+                progress_callback(index + 1, count)
 
     session_table = pa.Table.from_pylist(sessions)
     pq.write_table(session_table, output_dir / "sessions.parquet", compression="zstd")
