@@ -21,9 +21,15 @@ under **Validation**; epochs, seed, and trial budget are under **Run settings**.
 A saved run is shown when the whole configuration matches, including the
 implementation and runtime versions. Otherwise the tab offers **Tune and run
 nested CV**, or **Run nested CV** when every parameter is fixed. Reruns are
-explicit and save a fresh record; editing settings never starts training. During
-a run, progress bars track outer folds and trials, and live charts show
-per-epoch losses and each candidate's mean inner validation loss.
+explicit and save a fresh record; editing settings never starts training.
+
+During a run, progress bars track outer folds and trials. The loss chart adds a
+line for every inner-fold fit and the refit of the current outer fold (solid:
+validation, dotted: training; one color per trial). The search chart adds a line
+per outer fold with each candidate's mean inner validation loss and the best so
+far. A summary table lists each scored candidate's searched values and loss,
+marks the selected one, and adds its outer test scores. Saved runs show the same
+table, including pruned candidates, under **Candidates per fold**.
 
 ## Use the library
 

@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
 
 type TrialState = Literal["running", "complete", "pruned"]
 type TrialCallback = Callable[[int, TrialState], None]
@@ -21,7 +21,13 @@ type ProgressPhase = Literal[
 
 @dataclass(frozen=True)
 class TrainingProgress:
-    """One-based current fold and completed counts; pruned trials count as finished."""
+    """One-based current fold and completed counts; pruned trials count as finished.
+
+    ``trial`` and ``inner_fold`` identify the fit behind epoch updates; refit
+    updates carry the selected trial and no inner fold. ``parameters`` holds a
+    scored candidate's searched values, and fold-complete updates carry the
+    outer test ``metrics``.
+    """
 
     outer_fold: int
     outer_folds: int
@@ -32,7 +38,9 @@ class TrainingProgress:
     message: str
     epoch: int | None = None
     trial: int | None = None
+    inner_fold: int | None = None
     metrics: dict[str, float] = field(default_factory=dict)
+    parameters: dict[str, Any] = field(default_factory=dict)
 
 
 type ProgressCallback = Callable[[TrainingProgress], None]

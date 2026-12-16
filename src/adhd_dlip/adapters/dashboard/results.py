@@ -5,12 +5,42 @@ from pathlib import Path
 import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
 
+from adhd_dlip.adapters.dashboard.monitor import _cell, _searched_cells
 from adhd_dlip.services.experiments import (
     NestedCVRunResult,
     load_nested_cv_runs,
     record_json,
 )
 from adhd_dlip.services.modeling.sklearn.config import BASELINE_CLASSIFIERS
+
+
+def _candidate_rows(run: NestedCVRunResult) -> list[dict[str, object]]:
+    """Every evaluated candidate with its searched values, matching the live table."""
+    searched = run.parameters["search_space"]
+    unit = "Trial" if searched else "Configuration"
+    rows = []
+    for fold in run.folds:
+        for trial in fold.study["trials"]:
+            selected = trial["trial"] == fold.study["best_trial"]
+            rows.append(
+                {
+                    "Outer fold": fold.outer_fold,
+                    unit: trial["trial"] + 1,
+                    "State": trial["state"].capitalize(),
+                    **_searched_cells(
+                        {name: trial.get(name) for name in searched},
+                        run.parameters["n_layers"],
+                    ),
+                    "Mean inner validation loss": trial["validation_loss"],
+                    "Inner best epochs": _cell(trial.get("inner_best_epochs", "")),
+                    "Selected": "✓" if selected else "",
+                    **{
+                        f"Outer test {name}": value if selected else None
+                        for name, value in fold.metrics.items()
+                    },
+                }
+            )
+    return rows
 
 
 def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
@@ -53,6 +83,13 @@ def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
         "Mean ± sample standard deviation across outer folds. "
         "Metrics are participant-level; each participant is held out once."
     )
+    if run.parameters.get("model_family") != "baseline":
+        with st.expander("Candidates per fold"):
+            st.dataframe(pd.DataFrame(_candidate_rows(run)), hide_index=True)
+            st.caption(
+                "✓ marks the configuration each outer fold refitted and tested. "
+                "Pruned candidates were invalid combinations and were not fitted."
+            )
     with st.expander("Selected parameters per fold"):
         for fold in run.folds:
             st.markdown(f"**Outer fold {fold.outer_fold}**")

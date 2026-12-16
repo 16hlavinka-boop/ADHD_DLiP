@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import asdict, replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from numpy.typing import NDArray
@@ -92,6 +92,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
         *,
         completed_folds: int | None = None,
         trial: int | None = None,
+        inner_fold: int | None = None,
+        parameters: dict[str, Any] | None = None,
     ) -> None:
         if on_progress is not None:
             on_progress(
@@ -107,7 +109,9 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                     message=message,
                     epoch=epoch,
                     trial=trial,
+                    inner_fold=inner_fold,
                     metrics=metrics or {},
+                    parameters=parameters or {},
                 )
             )
 
@@ -177,6 +181,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                     "inner_fold",
                     f"{unit} {trial_counts['current']}/{effective_trials} · "
                     f"Inner fold {inner_index + 1}/{inner_folds}",
+                    trial=trial_counts["current"],
+                    inner_fold=inner_index + 1,
                 )
                 _, history = fit_sequence_model(
                     replace(
@@ -201,6 +207,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                         "epoch",
                         f"{unit} {trial_counts['current']} · "
                         f"Inner fold {inner_index + 1}",
+                        trial=trial_counts["current"],
+                        inner_fold=inner_index + 1,
                     )
                     if on_progress is not None
                     else None,
@@ -215,6 +223,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                 best_epochs.append(best_epoch + 1)
             epochs_by_trial.append(best_epochs)
             value = float(np.mean(losses))
+            values = asdict(candidate)
             report(
                 outer_index + 1,
                 trial_counts["completed"],
@@ -223,6 +232,10 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                 f"Mean inner validation loss: {value:.4f}",
                 trial=trial_counts["current"],
                 metrics={"validation_loss": value},
+                parameters={
+                    name: values["filters" if name == "base_filters" else name]
+                    for name in space
+                },
             )
             return value
 
@@ -245,6 +258,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             trial_counts["completed"],
             "refit",
             "Refitting selected configuration",
+            trial=study["best_trial"] + 1,
         )
         inputs = prepare_sequence_inputs(
             X_outer,
@@ -272,6 +286,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                 trial_counts["completed"],
                 "epoch",
                 "Refitting selected configuration",
+                trial=study["best_trial"] + 1,
             )
             if on_progress is not None
             else None,
@@ -318,6 +333,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             trial_counts["completed"],
             "fold",
             "Outer fold complete",
+            metrics=metrics,
             completed_folds=outer_index + 1,
         )
 

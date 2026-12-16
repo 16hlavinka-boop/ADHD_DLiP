@@ -4,10 +4,10 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
-import pandas as pd  # type: ignore[import-untyped]
 import streamlit as st
 
 from adhd_dlip.adapters.dashboard.data import _fingerprint
+from adhd_dlip.adapters.dashboard.monitor import TrainingMonitor
 from adhd_dlip.adapters.dashboard.parameters import (
     parameter_controls,
     selected_parameters,
@@ -34,7 +34,6 @@ from adhd_dlip.services.modeling.keras.config import (
     resolve_search_space,
 )
 from adhd_dlip.services.modeling.keras.inputs import validate_cleaned_data
-from adhd_dlip.services.modeling.progress import TrainingProgress
 
 
 def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
@@ -160,91 +159,7 @@ def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
         st.info("No saved nested-CV run matches this configuration.")
         label = "Tune and run nested CV" if space else "Run nested CV"
     if st.button(label, key=f"run_{prefix}"):
-        progress = st.empty()
-        with progress.container():
-            fold_bar = st.progress(0.0, text="Preparing run…")
-            trial_bar = st.progress(0.0, text="Waiting for parameter evaluation…")
-            fit_caption = st.empty()
-            fit_chart = st.empty()
-            search_caption = st.empty()
-            search_chart = st.empty()
-        fit_losses: list[dict[str, float]] = []
-        trial_losses: list[dict[str, float]] = []
-
-        def show_progress(event: TrainingProgress) -> None:
-            fold_bar.progress(
-                event.completed_folds / event.outer_folds,
-                text=(
-                    f"Outer fold {event.outer_fold}/{event.outer_folds} · "
-                    f"{event.message}"
-                    + (f" · Epoch {event.epoch}" if event.epoch is not None else "")
-                ),
-            )
-            unit = "Trials" if space else "Configurations"
-            trial_bar.progress(
-                event.completed_trials / event.trials,
-                text=f"{unit} finished: {event.completed_trials}/{event.trials}",
-            )
-            if event.phase == "fold" and event.completed_folds < event.outer_fold:
-                fit_losses.clear()
-                fit_chart.empty()
-                fit_caption.empty()
-                trial_losses.clear()
-                search_chart.empty()
-                search_caption.empty()
-            if event.phase in {"inner_fold", "refit"}:
-                fit_losses.clear()
-                fit_chart.empty()
-                fit_caption.caption(
-                    f"Outer fold {event.outer_fold} · {event.message} · Loss per epoch"
-                )
-            if event.phase == "epoch" and event.epoch is not None:
-                fit_losses.append(
-                    {
-                        "Epoch": event.epoch,
-                        "Training loss": event.metrics["loss"],
-                        **(
-                            {"Validation loss": event.metrics["val_loss"]}
-                            if "val_loss" in event.metrics
-                            else {}
-                        ),
-                    }
-                )
-                chart = (
-                    fit_chart.scatter_chart
-                    if len(fit_losses) == 1
-                    else fit_chart.line_chart
-                )
-                chart(
-                    pd.DataFrame(fit_losses), x="Epoch", y_label="Binary cross-entropy"
-                )
-            if event.phase == "trial_result" and event.trial is not None:
-                loss = event.metrics["validation_loss"]
-                candidate_axis = "Trial" if space else "Configuration"
-                trial_losses.append(
-                    {
-                        candidate_axis: event.trial,
-                        "Validation loss": loss,
-                        "Best so far": min(loss, trial_losses[-1]["Best so far"])
-                        if trial_losses
-                        else loss,
-                    }
-                )
-                search_caption.caption(
-                    f"Outer fold {event.outer_fold} · Mean inner validation loss "
-                    "per candidate (lower is better). Pruned candidates have no score."
-                )
-                chart = (
-                    search_chart.scatter_chart
-                    if len(trial_losses) == 1
-                    else search_chart.line_chart
-                )
-                chart(
-                    pd.DataFrame(trial_losses),
-                    x=candidate_axis,
-                    y_label="Binary cross-entropy",
-                )
-
+        monitor = TrainingMonitor(tuned=bool(space), n_layers=config.n_layers)
         try:
             with st.spinner("Running nested cross-validation…"):
                 run = run_nested_experiment(
@@ -254,13 +169,13 @@ def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
                     inner_folds=inner_folds,
                     n_trials=trials,
                     search_space=space,
-                    on_progress=show_progress,
+                    on_progress=monitor,
                 )
                 save_nested_cv_run(run, output_dir)
             st.session_state[f"latest_{key}_nested_run"] = run.run_id
             st.rerun()
         except (OSError, ValueError, TypeError, KeyError) as error:
-            progress.empty()
+            monitor.clear()
             st.error(f"Nested-CV experiment failed: {error}")
 
 
