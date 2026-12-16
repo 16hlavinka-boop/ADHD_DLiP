@@ -28,7 +28,8 @@ class TrainingProgress:
     ``trial`` and ``inner_fold`` identify the fit behind epoch updates; refit
     updates carry the selected trial and no inner fold. ``parameters`` holds a
     scored candidate's searched values, and fold-complete updates carry the
-    outer test ``metrics``.
+    outer test ``metrics``. ``skipped_fits`` reports work removed from the run
+    plan when a candidate is pruned before fitting.
     """
 
     outer_fold: int
@@ -41,6 +42,7 @@ class TrainingProgress:
     epoch: int | None = None
     trial: int | None = None
     inner_fold: int | None = None
+    skipped_fits: int = 0
     metrics: dict[str, float] = field(default_factory=dict)
     parameters: dict[str, Any] = field(default_factory=dict)
 

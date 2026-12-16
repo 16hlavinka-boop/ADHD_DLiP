@@ -70,12 +70,15 @@ class TrainingMonitor:
         return text
 
     def __call__(self, event: TrainingProgress) -> None:
+        self.fits -= event.skipped_fits
         if event.phase in {"inner_fold", "refit", "trial_result", "evaluation"}:
             if event.outer_fold in self.active_fits:
                 self.finished_fits += 1
                 self.active_fits.remove(event.outer_fold)
             if event.phase in {"inner_fold", "refit"}:
                 self.active_fits.add(event.outer_fold)
+        if event.phase == "complete":
+            self.fits = self.finished_fits
         self.completed_trials[event.outer_fold] = max(
             self.completed_trials.get(event.outer_fold, 0), event.completed_trials
         )

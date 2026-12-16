@@ -84,6 +84,7 @@ def _run_outer_fold[Config: KerasConfig](
         completed_folds: int | None = None,
         trial: int | None = None,
         inner_fold: int | None = None,
+        skipped_fits: int = 0,
         parameters: dict[str, Any] | None = None,
     ) -> None:
         if on_progress is not None:
@@ -101,6 +102,7 @@ def _run_outer_fold[Config: KerasConfig](
                     epoch=epoch,
                     trial=trial,
                     inner_fold=inner_fold,
+                    skipped_fits=skipped_fits,
                     metrics=metrics or {},
                     parameters=parameters or {},
                 )
@@ -129,6 +131,7 @@ def _run_outer_fold[Config: KerasConfig](
             trial_counts["completed"],
             "trial",
             f"{unit} {number}/{effective_trials} {state}",
+            skipped_fits=inner_folds if state == "pruned" else 0,
         )
 
     def score(candidate: Config) -> float:
