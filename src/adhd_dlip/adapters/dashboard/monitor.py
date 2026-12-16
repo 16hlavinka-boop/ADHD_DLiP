@@ -33,7 +33,10 @@ class TrainingMonitor:
         self.tuned = tuned
         self.n_layers = n_layers
         self.fits = fits
-        self.started_fits = 0
+        self.finished_fits = 0
+        self.active_fits: set[int] = set()
+        self.completed_trials: dict[int, int] = {}
+        self.last_fit_render = 0.0
         self.start = time.monotonic()
         self.unit = "Trial" if tuned else "Configuration"
         self.placeholder = st.empty()
@@ -60,32 +63,39 @@ class TrainingMonitor:
     def _timing(self) -> str:
         elapsed = time.monotonic() - self.start
         text = f"{_duration(elapsed)} elapsed"
-        done = self.started_fits - 1
+        done = self.finished_fits
         if done > 0:
             remaining = elapsed / done * max(self.fits - done, 0)
             text += f" · ~{_duration(remaining)} left"
         return text
 
     def __call__(self, event: TrainingProgress) -> None:
-        if event.phase in {"inner_fold", "refit"}:
-            self.started_fits += 1
+        if event.phase in {"inner_fold", "refit", "trial_result", "evaluation"}:
+            if event.outer_fold in self.active_fits:
+                self.finished_fits += 1
+                self.active_fits.remove(event.outer_fold)
+            if event.phase in {"inner_fold", "refit"}:
+                self.active_fits.add(event.outer_fold)
+        self.completed_trials[event.outer_fold] = max(
+            self.completed_trials.get(event.outer_fold, 0), event.completed_trials
+        )
         self.fold_bar.progress(
             event.completed_folds / event.outer_folds,
             text=(
-                f"Outer fold {event.outer_fold}/{event.outer_folds} · {event.message}"
+                f"Outer folds finished: {event.completed_folds}/{event.outer_folds} · "
+                f"Fold {event.outer_fold}: {event.message}"
                 + (f" · Epoch {event.epoch}" if event.epoch is not None else "")
                 + f" · {self._timing()}"
             ),
         )
         self.trial_bar.progress(
-            event.completed_trials / event.trials,
-            text=f"{self.unit}s finished: {event.completed_trials}/{event.trials}",
+            sum(self.completed_trials.values()) / (event.trials * event.outer_folds),
+            text=(
+                f"{self.unit}s finished: {sum(self.completed_trials.values())}/"
+                f"{event.trials * event.outer_folds} across all outer folds"
+            ),
         )
-        if event.phase == "fold" and event.completed_folds < event.outer_fold:
-            self.fit_rows.clear()
-            self.fit_chart.empty()
-            self.fit_caption.empty()
-        elif event.phase == "epoch" and event.epoch is not None:
+        if event.phase == "epoch" and event.epoch is not None:
             self._add_epoch(event)
         elif event.phase == "trial_result" and event.trial is not None:
             loss = event.metrics["validation_loss"]
@@ -110,6 +120,7 @@ class TrainingMonitor:
                 row["Selected"] = "✓" if row[self.unit] == event.trial else ""
             self._render_table()
         elif event.phase == "fold" and event.metrics:
+            self._render_fit()
             for row in self._fold_rows(event.outer_fold):
                 if row["Selected"]:
                     row.update(
@@ -125,21 +136,24 @@ class TrainingMonitor:
         return f"monitor-{name}-{self.renders}"
 
     def _add_epoch(self, event: TrainingProgress) -> None:
-        self.fit_rows.extend(
-            loss_points(
-                event.trial,
-                event.inner_fold,
-                event.epoch,
-                event.metrics,
-                unit=self.unit,
-            )
-        )
+        for row in loss_points(
+            event.trial, event.inner_fold, event.epoch, event.metrics, unit=self.unit
+        ):
+            row["Fit"] = f"Outer fold {event.outer_fold} · {row['Fit']}"
+            row["Line"] = f"Outer fold {event.outer_fold}"
+            row["Order"] = event.outer_fold
+            self.fit_rows.append(row)
+        # Avoid repeatedly sending the whole chart for simultaneous epoch events.
+        if time.monotonic() - self.last_fit_render >= 0.5:
+            self._render_fit()
+
+    def _render_fit(self) -> None:
+        self.last_fit_render = time.monotonic()
         self.fit_caption.caption(
-            f"Outer fold {event.outer_fold} · Loss per epoch for each inner-fold fit "
-            "and the refit. Solid: validation; dotted: training. "
-            "Lines reset at the next outer fold."
+            "Loss per epoch across outer folds; one color per outer fold. "
+            "Solid: validation; dotted: training; thicker lines: refits. "
+            "Hover a curve for its trial and inner fold."
         )
-        # A fixed spec lets the frontend append rows instead of redrawing.
         self.fit_chart.vega_lite_chart(
             pd.DataFrame(self.fit_rows), loss_chart(self.colors)
         )
