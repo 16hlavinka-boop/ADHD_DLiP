@@ -95,11 +95,13 @@ need no key. The default model is
 `gemini-4-hydrogen`; model availability and quotas depend on the project. Keep
 billing disabled to stay on the free tier. The app does not check billing status.
 Requests start only through **Run fold**, **Run fold again**, or **Run all folds**,
-without model fallback. Temporary HTTP 408, 500, 502, 503, and 504 errors receive
-up to three retries with 2, 4, and 8 second base waits plus 0–2 seconds of jitter.
+without model fallback. Temporary HTTP 408, 500, 502, 503, and 504 errors and
+connection/read timeouts receive up to three retries with 2, 4, and 8 second base
+waits plus 0–2 seconds of jitter.
 Attempt numbers and retry countdowns appear for both single-fold and batch runs.
 Quota (429), authentication, and other client errors stop immediately. Each
-request uses a 120-second network timeout. Each request contains:
+request uses a 120-second network timeout, also shown in its waiting status.
+Each request contains:
 
 - A balanced, seeded sample of labeled **training** participants: three per group
   by default, capped at the smaller available training class.
