@@ -102,15 +102,24 @@ _CONTROLS = {"epochs", "random_state", "input_height"}
 def default_search_space(config: KerasConfig) -> SearchSpace:
     """Return the standard search ranges for this model and source length."""
     space: SearchSpace = {
-        "learning_rate": {"type": "float", "low": 1e-4, "high": 1e-2, "log": True},
-        "dropout": {"type": "float", "low": 0.1, "high": 0.5, "step": 0.1},
-        "batch_size": {"type": "categorical", "choices": [1, 2, 4]},
+        "learning_rate": {
+            "type": "float",
+            "low": 3e-4 if isinstance(config, LSTMConfig) else 1e-4,
+            "high": 1e-2,
+            "log": True,
+        },
+        "dropout": {"type": "float", "low": 0.0, "high": 0.5, "step": 0.1},
+        "batch_size": {"type": "categorical", "choices": [1, 2, 4, 8]},
     }
+    if isinstance(config, ImageCNNConfig):
+        factor_choices = (8, 16, 20, 32, 40)
+    elif isinstance(config, LSTMConfig):
+        factor_choices = (16, 20, 40, 50, 80)
+    else:
+        factor_choices = (5, 16, 20, 40, 80)
     factors = [
         factor
-        for factor in (
-            (8, 16, 32) if isinstance(config, ImageCNNConfig) else (5, 16, 20)
-        )
+        for factor in factor_choices
         if factor <= config.input_length
         and (config.input_length + factor - 1) // factor
         >= (config.pool_size if isinstance(config, (CNNConfig, ImageCNNConfig)) else 1)
@@ -123,17 +132,22 @@ def default_search_space(config: KerasConfig) -> SearchSpace:
             "type": "categorical",
             "choices": [
                 list(cnn_filter_profile(width, len(config.kernel_sizes)))
-                for width in (8, 16, 32)
+                for width in (8, 16, 32, 64)
             ],
         }
         space["n_layers"] = {
             "type": "int",
-            "low": 1,
-            "high": min(10, len(config.kernel_sizes)),
+            "low": min(2, len(config.kernel_sizes))
+            if isinstance(config, CNNConfig)
+            else 1,
+            "high": min(6, len(config.kernel_sizes)),
         }
+        if isinstance(config, CNNConfig):
+            space["activation"] = {"type": "categorical", "choices": ["relu", "elu"]}
+            space["pool_size"] = {"type": "categorical", "choices": [2, 4]}
     else:
-        space["units"] = {"type": "categorical", "choices": [16, 32, 64]}
-        space["n_layers"] = {"type": "int", "low": 1, "high": 5}
+        space["units"] = {"type": "categorical", "choices": [16, 32, 64, 128]}
+        space["n_layers"] = {"type": "int", "low": 1, "high": 4}
     return space
 
 
