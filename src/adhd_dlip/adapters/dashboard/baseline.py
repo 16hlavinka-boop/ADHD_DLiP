@@ -26,14 +26,18 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_OUTER_FOLDS,
     DEFAULT_RANDOM_STATE,
 )
-from adhd_dlip.services.modeling.sklearn.config import BASELINE_CLASSIFIERS
+from adhd_dlip.services.modeling.sklearn.config import (
+    BASELINE_CLASSIFIERS,
+    DEFAULT_BASELINE_GRIDS,
+)
+from adhd_dlip.services.modeling.sklearn.tune import baseline_search_space
 
 
 def _baseline_dataset() -> tuple[Path, str]:
-    st.subheader("Hand-engineered feature dataset")
+    st.subheader("Dataset")
     input_dir = Path(
         st.text_input(
-            "Feature dataset directory",
+            "Feature dataset",
             str(DEFAULT_FEATURE_DATASET_DIR),
             key="baseline_dataset",
         )
@@ -56,7 +60,36 @@ def _baseline_dataset() -> tuple[Path, str]:
 def render_baseline_experiment() -> None:
     """Render nested-CV controls for hand-engineered baselines."""
     input_dir, fingerprint = _baseline_dataset()
-    selected = tuple(
+    _nested_baseline_experiment(input_dir, fingerprint)
+
+
+def _nested_baseline_experiment(input_dir: Path, fingerprint: str) -> None:
+    """Reuse matching protocols; tune each classifier inside outer training folds."""
+    st.subheader("Experiment setup")
+    output_dir = _run_storage(key="baseline_nested")
+    with st.expander("Validation"):
+        st.caption(
+            "Inner folds select classifier hyperparameters by ROC-AUC; outer "
+            "participant folds estimate performance."
+        )
+        controls = st.columns(2)
+        outer_folds = int(
+            controls[0].number_input(
+                "Outer folds",
+                min_value=2,
+                value=DEFAULT_OUTER_FOLDS,
+                key="baseline_nested_outer",
+            )
+        )
+        inner_folds = int(
+            controls[1].number_input(
+                "Inner folds",
+                min_value=2,
+                value=DEFAULT_INNER_FOLDS,
+                key="baseline_nested_inner",
+            )
+        )
+    classifiers = tuple(
         st.multiselect(
             "Classifiers",
             options=list(BASELINE_CLASSIFIERS),
@@ -65,81 +98,74 @@ def render_baseline_experiment() -> None:
             key="baseline_classifiers",
         )
     )
-    if not selected:
+    with st.expander("Run settings"):
+        random_state = int(
+            st.number_input(
+                "Random seed",
+                help="Used for participant splits and classifier fitting.",
+                min_value=0,
+                max_value=2**32 - 1,
+                value=DEFAULT_RANDOM_STATE,
+                key="baseline_nested_seed",
+            )
+        )
+    if not classifiers:
         st.warning("Select at least one classifier.")
         return
-    _nested_baseline_experiment(input_dir, fingerprint, selected)
-
-
-def _nested_baseline_experiment(
-    input_dir: Path,
-    fingerprint: str,
-    classifiers: tuple[str, ...],
-) -> None:
-    st.subheader("Nested cross-validation")
-    st.caption(
-        "Inner folds select classifier hyperparameters by ROC-AUC; outer "
-        "participant folds estimate performance."
+    if not fingerprint:
+        return
+    grids = {
+        classifier: DEFAULT_BASELINE_GRIDS[classifier] for classifier in classifiers
+    }
+    runs, errors = load_nested_cv_runs(output_dir)
+    for problem in errors:
+        st.warning(f"Skipped unreadable nested-CV run: {problem}")
+    matches = {
+        classifier: find_baseline_run(
+            runs,
+            classifier=classifier,
+            dataset_id=fingerprint,
+            outer_folds=outer_folds,
+            inner_folds=inner_folds,
+            random_state=random_state,
+            grid=grids[classifier],
+        )
+        for classifier in classifiers
+    }
+    missing = [BASELINE_CLASSIFIERS[c] for c, run in matches.items() if run is None]
+    if missing:
+        st.info(f"No saved nested-CV run matches this setup for: {', '.join(missing)}.")
+    else:
+        st.info("Showing the saved nested-CV runs for this setup.")
+    candidates = {
+        classifier: len(baseline_search_space(classifier, grid=grids[classifier]))
+        for classifier in classifiers
+    }
+    fits = sum(outer_folds * (count * inner_folds + 1) for count in candidates.values())
+    st.markdown(
+        f"**Run plan:** {len(classifiers)} classifier(s) · {outer_folds} outer folds "
+        f"× {'/'.join(map(str, candidates.values()))} grid candidates × "
+        f"{inner_folds} inner folds, plus one refit per outer fold = {fits} fits."
     )
-    output_dir = _run_storage(key="baseline_nested")
-    with st.form("baseline_nested_training"):
-        fold_controls = st.columns(2)
-        outer_folds = fold_controls[0].number_input(
-            "Outer folds",
-            min_value=2,
-            value=DEFAULT_OUTER_FOLDS,
-            key="baseline_nested_outer",
-        )
-        inner_folds = fold_controls[1].number_input(
-            "Inner folds",
-            min_value=2,
-            value=DEFAULT_INNER_FOLDS,
-            key="baseline_nested_inner",
-        )
-        random_state = st.number_input(
-            "Split seed",
-            min_value=0,
-            max_value=2**32 - 1,
-            value=DEFAULT_RANDOM_STATE,
-            key="baseline_nested_seed",
-        )
-        submitted = st.form_submit_button(
-            "Run nested-CV experiment",
-            disabled=not fingerprint,
-            key="run_baseline_nested",
-        )
-    if submitted:
+    label = "Run nested CV" if missing else "Run nested CV again"
+    if st.button(label, key="run_baseline_nested"):
         try:
             with st.spinner("Tuning on saved features and evaluating outer folds…"):
                 results = run_nested_baseline_experiment(
                     input_dir,
                     classifiers=classifiers,
-                    outer_folds=int(outer_folds),
-                    inner_folds=int(inner_folds),
-                    random_state=int(random_state),
+                    outer_folds=outer_folds,
+                    inner_folds=inner_folds,
+                    random_state=random_state,
+                    parameter_grids=grids,
                 )
                 for run in results.values():
                     save_nested_cv_run(run, output_dir)
-            st.success("Nested-CV experiment completed and saved.")
+            st.rerun()
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Nested-CV experiment failed: {error}")
-
-    if not fingerprint:
-        return
-    runs, errors = load_nested_cv_runs(output_dir)
-    for problem in errors:
-        st.warning(f"Skipped unreadable nested-CV run: {problem}")
-    for classifier in classifiers:
-        name = BASELINE_CLASSIFIERS[classifier]
-        match = find_baseline_run(
-            runs,
-            classifier=classifier,
-            dataset_id=fingerprint,
-            outer_folds=int(outer_folds),
-            inner_folds=int(inner_folds),
-            random_state=int(random_state),
-        )
-        if match is None:
-            st.info(f"{name}: no saved nested-CV run matches this setup.")
-        else:
-            _show_nested_cv_result(match, key=f"baseline-nested-{name}")
+    for classifier, match in matches.items():
+        if match is not None:
+            _show_nested_cv_result(
+                match, key=f"baseline-nested-{BASELINE_CLASSIFIERS[classifier]}"
+            )

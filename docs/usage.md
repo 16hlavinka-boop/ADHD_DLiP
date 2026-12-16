@@ -20,6 +20,10 @@ under **Validation**; epochs, seed, and trial budget are under **Run settings**.
 Hover a parameter name for a short description. The **Run plan** line above
 the run button summarizes what is tuned and how many model fits a run needs.
 
+Exp: Baseline uses the same layout: choose classifiers, set folds under
+**Validation** and the seed under **Run settings**. Saved runs are shown only
+when the folds, seed, and grid match.
+
 A saved run is shown when the whole configuration matches, including the
 implementation and runtime versions. Otherwise the tab offers **Tune and run
 nested CV**, or **Run nested CV** when every parameter is fixed. Reruns are
@@ -168,8 +172,8 @@ from adhd_dlip.services.experiments import reports
 
 runs, _ = load_nested_cv_runs(Path("results"))
 run = runs[0]
-reports.fold_table(run)                # outer-fold scores
-reports.candidate_table(run)           # every candidate, selected marked
+reports.fold_table(run)  # outer-fold scores
+reports.candidate_table(run)  # every candidate, selected marked
 reports.selected_parameter_table(run)  # tuned values per fold
 alt.Chart.from_dict(
     reports.with_data(reports.loss_chart(), reports.learning_curves(run, 1))
