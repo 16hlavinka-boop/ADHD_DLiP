@@ -57,11 +57,15 @@ def generate_response(fold: APIFold, config: APIConfig) -> dict[str, Any]:
         with urlopen(request, timeout=120) as response:
             result = json.load(response)
     except HTTPError as error:
-        message = (
-            "Rate or quota limit reached; wait before trying again."
-            if error.code == 429
-            else "Check the API key, model access, and free-tier project settings."
-        )
+        if error.code == 429:
+            message = "Rate or quota limit reached; wait before trying again."
+        elif error.code >= 500:
+            message = (
+                "Gemini is temporarily unavailable or experiencing a server error. "
+                "Wait and try again; completed fold responses remain saved."
+            )
+        else:
+            message = "Check the API key, model access, and free-tier project settings."
         raise ValueError(
             f"Gemini request failed (HTTP {error.code}). {message}"
         ) from None
