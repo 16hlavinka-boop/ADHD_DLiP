@@ -400,6 +400,8 @@ def chart_colors() -> list[str]:
 def loss_chart(colors: list[str] | None = None) -> dict[str, Any]:
     """Loss per epoch: one line per fit, one color per trial, dotted training."""
     return {
+        # Make room for the legend again whenever the number of trials changes.
+        "autosize": {"type": "fit-x", "contains": "padding", "resize": True},
         "mark": {"type": "line", "point": {"size": 16}},
         "encoding": {
             "x": {
@@ -418,6 +420,8 @@ def loss_chart(colors: list[str] | None = None) -> dict[str, Any]:
                 "type": "nominal",
                 "title": None,
                 "sort": {"field": "Order", "op": "min"},
+                # List every trial: the default legend stops after 30 entries.
+                "legend": {"orient": "bottom", "columns": 10, "symbolLimit": 0},
                 "scale": {"range": colors or chart_colors()},
             },
             "strokeDash": {
