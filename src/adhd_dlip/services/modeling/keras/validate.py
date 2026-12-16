@@ -43,53 +43,33 @@ from adhd_dlip.services.modeling.progress import (
     TrainingProgress,
     TrialState,
 )
-from adhd_dlip.services.modeling.split import nested_folds
+from adhd_dlip.services.modeling.split import NestedFold, nested_folds
 
 if TYPE_CHECKING:
     import keras
 
 
-def run_nested_keras_cv[Config: KerasConfig](
-    input_dir: Path = Path("data/cleaned"),
+def _run_outer_fold[Config: KerasConfig](
+    X: NDArray[np.float32],
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
     *,
+    partition: NestedFold,
+    outer_index: int,
     config: Config,
     build_model: Callable[[Config], "keras.Model"],
-    model_name: str,
-    outer_folds: int = DEFAULT_OUTER_FOLDS,
-    inner_folds: int = DEFAULT_INNER_FOLDS,
-    n_trials: int = DEFAULT_TRIALS,
-    search_space: SearchSpace | None = None,
+    outer_folds: int,
+    inner_folds: int,
+    n_trials: int,
+    space: SearchSpace,
     on_progress: ProgressCallback | None = None,
-) -> NestedCVRunResult:
-    """Tune on inner folds, refit their winner, and score held-out participants."""
+) -> NestedCVFoldResult:
+    """Tune, refit and evaluate one fold with its own sequential Optuna study."""
     from adhd_dlip.services.modeling.keras.fit import fit_model
     from adhd_dlip.services.modeling.keras.tune import tune_parameters
 
-    if n_trials < 1:
-        raise ValueError("Optuna requires at least one trial per outer fold.")
-    implementation_id = implementation_fingerprint(model_name)
-    dataset_id = dataset_fingerprint(input_dir)
-    source_id = read_source_id(input_dir / "trials.parquet")
-    X, y, groups = load_sequence_data(input_dir)
-    config = configure_input_shape(input_dir, config)
-    space = resolve_search_space(config, search_space)
-    if isinstance(config, ImageCNNConfig):
-        _, counts = np.unique(groups, return_counts=True)
-        if counts.max() > config.input_height:
-            raise ValueError(
-                "Participant trials exceed the fixed image trial capacity. "
-                "Choose a sufficient capacity before running validation."
-            )
     effective_trials = n_trials if space else 1
     unit = "Trial" if space else "Configuration"
-    outer_partitions = nested_folds(
-        y,
-        groups,
-        outer_folds=outer_folds,
-        inner_folds=inner_folds,
-        random_state=config.random_state,
-    )
-    results = []
 
     def report(
         outer_fold: int,
@@ -124,245 +104,274 @@ def run_nested_keras_cv[Config: KerasConfig](
                 )
             )
 
-    for outer_index, partition in enumerate(outer_partitions):
-        outer_train_subjects = partition.train_subjects
-        outer_test_subjects = partition.test_subjects
-        outer_train_mask = np.isin(groups, outer_train_subjects)
-        X_outer, y_outer, groups_outer = (
-            X[outer_train_mask],
-            y[outer_train_mask],
-            groups[outer_train_mask],
-        )
-        inner_partitions = partition.inner_partitions
-        epochs_by_trial: list[list[int]] = []
-        histories: list[dict[str, Any]] = []
-        trial_counts = {"current": 0, "completed": 0}
-        report(outer_index + 1, 0, "fold", "Starting outer fold")
+    outer_train_subjects = partition.train_subjects
+    outer_test_subjects = partition.test_subjects
+    outer_train_mask = np.isin(groups, outer_train_subjects)
+    X_outer, y_outer, groups_outer = (
+        X[outer_train_mask],
+        y[outer_train_mask],
+        groups[outer_train_mask],
+    )
+    inner_partitions = partition.inner_partitions
+    epochs_by_trial: list[list[int]] = []
+    histories: list[dict[str, Any]] = []
+    trial_counts = {"current": 0, "completed": 0}
+    report(outer_index + 1, 0, "fold", "Starting outer fold")
 
-        def trial_progress(
-            number: int,
-            state: TrialState,
-            *,
-            outer_index: int = outer_index,
-            counts: dict[str, int] = trial_counts,
-        ) -> None:
-            counts["current"] = number
-            if state != "running":
-                counts["completed"] += 1
+    def trial_progress(number: int, state: TrialState) -> None:
+        trial_counts["current"] = number
+        if state != "running":
+            trial_counts["completed"] += 1
+        report(
+            outer_index + 1,
+            trial_counts["completed"],
+            "trial",
+            f"{unit} {number}/{effective_trials} {state}",
+        )
+
+    def score(candidate: Config) -> float:
+        inputs = prepare_model_inputs(X_outer, candidate)
+        losses = []
+        best_epochs = []
+        for inner_index, (inner_train_subjects, inner_val_subjects) in enumerate(
+            inner_partitions
+        ):
+            X_train, y_train = select_participants(
+                inputs, y_outer, groups_outer, inner_train_subjects, candidate
+            )
+            X_val, y_val = select_participants(
+                inputs, y_outer, groups_outer, inner_val_subjects, candidate
+            )
             report(
                 outer_index + 1,
-                counts["completed"],
-                "trial",
-                f"{unit} {number}/{effective_trials} {state}",
+                trial_counts["completed"],
+                "inner_fold",
+                f"{unit} {trial_counts['current']}/{effective_trials} · "
+                f"Inner fold {inner_index + 1}/{inner_folds}",
+                trial=trial_counts["current"],
+                inner_fold=inner_index + 1,
             )
-
-        def score(
-            candidate: Config,
-            *,
-            X_outer: NDArray[Any] = X_outer,
-            y_outer: NDArray[np.int64] = y_outer,
-            groups_outer: NDArray[np.int64] = groups_outer,
-            inner_partitions: list[
-                tuple[NDArray[np.int64], NDArray[np.int64]]
-            ] = inner_partitions,
-            outer_index: int = outer_index,
-            epochs_by_trial: list[list[int]] = epochs_by_trial,
-            histories: list[dict[str, Any]] = histories,
-            trial_counts: dict[str, int] = trial_counts,
-        ) -> float:
-            inputs = prepare_model_inputs(X_outer, candidate)
-            losses = []
-            best_epochs = []
-            for inner_index, (inner_train_subjects, inner_val_subjects) in enumerate(
-                inner_partitions
-            ):
-                X_train, y_train = select_participants(
-                    inputs, y_outer, groups_outer, inner_train_subjects, candidate
-                )
-                X_val, y_val = select_participants(
-                    inputs, y_outer, groups_outer, inner_val_subjects, candidate
-                )
-                report(
+            _, history = fit_model(
+                replace(
+                    candidate,
+                    random_state=(
+                        config.random_state + outer_index * inner_folds + inner_index
+                    )
+                    % 2**32,
+                ),
+                build_model,
+                X_train,
+                y_train,
+                X_val,
+                y_val,
+                verbose=0,
+                on_epoch=partial(
+                    report,
                     outer_index + 1,
                     trial_counts["completed"],
-                    "inner_fold",
-                    f"{unit} {trial_counts['current']}/{effective_trials} · "
-                    f"Inner fold {inner_index + 1}/{inner_folds}",
+                    "epoch",
+                    f"{unit} {trial_counts['current']} · Inner fold {inner_index + 1}",
                     trial=trial_counts["current"],
                     inner_fold=inner_index + 1,
                 )
-                _, history = fit_model(
-                    replace(
-                        candidate,
-                        random_state=(
-                            config.random_state
-                            + outer_index * inner_folds
-                            + inner_index
-                        )
-                        % 2**32,
-                    ),
-                    build_model,
-                    X_train,
-                    y_train,
-                    X_val,
-                    y_val,
-                    verbose=0,
-                    on_epoch=partial(
-                        report,
-                        outer_index + 1,
-                        trial_counts["completed"],
-                        "epoch",
-                        f"{unit} {trial_counts['current']} · "
-                        f"Inner fold {inner_index + 1}",
-                        trial=trial_counts["current"],
-                        inner_fold=inner_index + 1,
-                    )
-                    if on_progress is not None
-                    else None,
-                )
-                histories.append(
-                    {
-                        "trial": trial_counts["current"],
-                        "inner_fold": inner_index + 1,
-                        "loss": [float(value) for value in history.get("loss", [])],
-                        "val_loss": [
-                            float(value) for value in history.get("val_loss", [])
-                        ],
-                    }
-                )
-                validation_losses = history.get("val_loss", [])
-                if not validation_losses or not np.isfinite(validation_losses).all():
-                    raise ValueError(
-                        "Inner validation did not produce finite loss values."
-                    )
-                best_epoch = int(np.argmin(validation_losses))
-                losses.append(float(validation_losses[best_epoch]))
-                best_epochs.append(best_epoch + 1)
-            epochs_by_trial.append(best_epochs)
-            value = float(np.mean(losses))
-            values = asdict(candidate)
-            report(
-                outer_index + 1,
-                trial_counts["completed"],
-                "trial_result",
-                f"{unit} {trial_counts['current']} · "
-                f"Mean inner validation loss: {value:.4f}",
-                trial=trial_counts["current"],
-                metrics={"validation_loss": value},
-                parameters={
-                    name: values["filters" if name == "base_filters" else name]
-                    for name in space
-                },
+                if on_progress is not None
+                else None,
             )
-            return value
-
-        selected, study = tune_parameters(
-            replace(config, random_state=(config.random_state + outer_index) % 2**32),
-            score,
-            n_trials=n_trials,
-            search_space=space,
-            on_trial=trial_progress,
-        )
-        # tune_parameters evaluates trials sequentially; pruned trials are unscored.
-        completed = [trial for trial in study["trials"] if trial["state"] == "COMPLETE"]
-        for trial, epochs in zip(completed, epochs_by_trial, strict=True):
-            trial["inner_best_epochs"] = epochs
-        study["objective"] = "mean_minimum_inner_validation_loss"
-        inner_best_epochs = study["trials"][study["best_trial"]]["inner_best_epochs"]
-        selected_epochs = max(1, int(np.ceil(np.median(inner_best_epochs))))
+            histories.append(
+                {
+                    "trial": trial_counts["current"],
+                    "inner_fold": inner_index + 1,
+                    "loss": [float(value) for value in history.get("loss", [])],
+                    "val_loss": [float(value) for value in history.get("val_loss", [])],
+                }
+            )
+            validation_losses = history.get("val_loss", [])
+            if not validation_losses or not np.isfinite(validation_losses).all():
+                raise ValueError("Inner validation did not produce finite loss values.")
+            best_epoch = int(np.argmin(validation_losses))
+            losses.append(float(validation_losses[best_epoch]))
+            best_epochs.append(best_epoch + 1)
+        epochs_by_trial.append(best_epochs)
+        value = float(np.mean(losses))
+        values = asdict(candidate)
         report(
             outer_index + 1,
             trial_counts["completed"],
-            "refit",
+            "trial_result",
+            f"{unit} {trial_counts['current']} · "
+            f"Mean inner validation loss: {value:.4f}",
+            trial=trial_counts["current"],
+            metrics={"validation_loss": value},
+            parameters={
+                name: values["filters" if name == "base_filters" else name]
+                for name in space
+            },
+        )
+        return value
+
+    selected, study = tune_parameters(
+        replace(config, random_state=(config.random_state + outer_index) % 2**32),
+        score,
+        n_trials=n_trials,
+        search_space=space,
+        on_trial=trial_progress,
+    )
+    # tune_parameters evaluates trials sequentially; pruned trials are unscored.
+    completed = [trial for trial in study["trials"] if trial["state"] == "COMPLETE"]
+    for trial, epochs in zip(completed, epochs_by_trial, strict=True):
+        trial["inner_best_epochs"] = epochs
+    study["objective"] = "mean_minimum_inner_validation_loss"
+    inner_best_epochs = study["trials"][study["best_trial"]]["inner_best_epochs"]
+    selected_epochs = max(1, int(np.ceil(np.median(inner_best_epochs))))
+    report(
+        outer_index + 1,
+        trial_counts["completed"],
+        "refit",
+        "Refitting selected configuration",
+        trial=study["best_trial"] + 1,
+    )
+    inputs = prepare_model_inputs(X_outer, selected)
+    X_train, y_train = select_participants(
+        inputs, y_outer, groups_outer, outer_train_subjects, selected
+    )
+    refit_config = replace(
+        selected,
+        epochs=selected_epochs,
+        random_state=(config.random_state + outer_index * inner_folds + inner_folds)
+        % 2**32,
+    )
+    model, refit_history = fit_model(
+        refit_config,
+        build_model,
+        X_train,
+        y_train,
+        verbose=0,
+        on_epoch=partial(
+            report,
+            outer_index + 1,
+            trial_counts["completed"],
+            "epoch",
             "Refitting selected configuration",
             trial=study["best_trial"] + 1,
         )
-        inputs = prepare_model_inputs(X_outer, selected)
-        X_train, y_train = select_participants(
-            inputs, y_outer, groups_outer, outer_train_subjects, selected
-        )
-        refit_config = replace(
-            selected,
-            epochs=selected_epochs,
-            random_state=(config.random_state + outer_index * inner_folds + inner_folds)
-            % 2**32,
-        )
-        model, refit_history = fit_model(
-            refit_config,
-            build_model,
-            X_train,
-            y_train,
-            verbose=0,
-            on_epoch=partial(
-                report,
-                outer_index + 1,
-                trial_counts["completed"],
-                "epoch",
-                "Refitting selected configuration",
-                trial=study["best_trial"] + 1,
-            )
-            if on_progress is not None
-            else None,
-        )
-        histories.append(
-            {
-                "trial": study["best_trial"] + 1,
-                "inner_fold": None,
-                "loss": [float(value) for value in refit_history.get("loss", [])],
-                "val_loss": [],
-            }
-        )
-        report(
-            outer_index + 1,
-            trial_counts["completed"],
-            "evaluation",
-            "Evaluating outer test participants",
-        )
-        outer_test_mask = np.isin(groups, outer_test_subjects)
-        test_inputs = prepare_model_inputs(X[outer_test_mask], selected)
-        X_test, y_test = select_participants(
-            test_inputs,
-            y[outer_test_mask],
-            groups[outer_test_mask],
-            outer_test_subjects,
-            selected,
-        )
-        y_prob = model.predict(
-            X_test, batch_size=selected.batch_size, verbose=0
-        ).ravel()
-        metrics, confusion = evaluate_predictions(y_test, y_prob)
-        results.append(
-            NestedCVFoldResult(
-                outer_fold=outer_index + 1,
-                train_subjects=outer_train_subjects.tolist(),
-                test_subjects=outer_test_subjects.tolist(),
-                inner_best_epochs=inner_best_epochs,
-                selected_epochs=selected_epochs,
-                metrics=metrics,
-                confusion=confusion,
-                y_true=y_test.tolist(),
-                y_prob=y_prob.tolist(),
-                parameters=asdict(refit_config),
-                study=study,
-                histories=histories,
-            )
-        )
-        report(
-            outer_index + 1,
-            trial_counts["completed"],
-            "fold",
-            "Outer fold complete",
-            metrics=metrics,
-            completed_folds=outer_index + 1,
-        )
-
-    report(
-        outer_folds,
-        effective_trials,
-        "evaluation",
-        "Checking run integrity",
-        completed_folds=outer_folds,
+        if on_progress is not None
+        else None,
     )
+    histories.append(
+        {
+            "trial": study["best_trial"] + 1,
+            "inner_fold": None,
+            "loss": [float(value) for value in refit_history.get("loss", [])],
+            "val_loss": [],
+        }
+    )
+    report(
+        outer_index + 1,
+        trial_counts["completed"],
+        "evaluation",
+        "Evaluating outer test participants",
+    )
+    outer_test_mask = np.isin(groups, outer_test_subjects)
+    test_inputs = prepare_model_inputs(X[outer_test_mask], selected)
+    X_test, y_test = select_participants(
+        test_inputs,
+        y[outer_test_mask],
+        groups[outer_test_mask],
+        outer_test_subjects,
+        selected,
+    )
+    y_prob = model.predict(X_test, batch_size=selected.batch_size, verbose=0).ravel()
+    metrics, confusion = evaluate_predictions(y_test, y_prob)
+    result = NestedCVFoldResult(
+        outer_fold=outer_index + 1,
+        train_subjects=outer_train_subjects.tolist(),
+        test_subjects=outer_test_subjects.tolist(),
+        inner_best_epochs=inner_best_epochs,
+        selected_epochs=selected_epochs,
+        metrics=metrics,
+        confusion=confusion,
+        y_true=y_test.tolist(),
+        y_prob=y_prob.tolist(),
+        parameters=asdict(refit_config),
+        study=study,
+        histories=histories,
+    )
+    report(
+        outer_index + 1,
+        trial_counts["completed"],
+        "fold",
+        "Outer fold complete",
+        metrics=metrics,
+        completed_folds=outer_index + 1,
+    )
+
+    return result
+
+
+def run_nested_keras_cv[Config: KerasConfig](
+    input_dir: Path = Path("data/cleaned"),
+    *,
+    config: Config,
+    build_model: Callable[[Config], "keras.Model"],
+    model_name: str,
+    outer_folds: int = DEFAULT_OUTER_FOLDS,
+    inner_folds: int = DEFAULT_INNER_FOLDS,
+    n_trials: int = DEFAULT_TRIALS,
+    search_space: SearchSpace | None = None,
+    on_progress: ProgressCallback | None = None,
+) -> NestedCVRunResult:
+    """Tune on inner folds, refit their winner, and score held-out participants."""
+    if n_trials < 1:
+        raise ValueError("Optuna requires at least one trial per outer fold.")
+    implementation_id = implementation_fingerprint(model_name)
+    dataset_id = dataset_fingerprint(input_dir)
+    source_id = read_source_id(input_dir / "trials.parquet")
+    X, y, groups = load_sequence_data(input_dir)
+    config = configure_input_shape(input_dir, config)
+    space = resolve_search_space(config, search_space)
+    if isinstance(config, ImageCNNConfig):
+        _, counts = np.unique(groups, return_counts=True)
+        if counts.max() > config.input_height:
+            raise ValueError(
+                "Participant trials exceed the fixed image trial capacity. "
+                "Choose a sufficient capacity before running validation."
+            )
+    effective_trials = n_trials if space else 1
+    outer_partitions = nested_folds(
+        y,
+        groups,
+        outer_folds=outer_folds,
+        inner_folds=inner_folds,
+        random_state=config.random_state,
+    )
+    results = [
+        _run_outer_fold(
+            X,
+            y,
+            groups,
+            partition=partition,
+            outer_index=index,
+            config=config,
+            build_model=build_model,
+            outer_folds=outer_folds,
+            inner_folds=inner_folds,
+            n_trials=n_trials,
+            space=space,
+            on_progress=on_progress,
+        )
+        for index, partition in enumerate(outer_partitions)
+    ]
+    finished = TrainingProgress(
+        outer_fold=outer_folds,
+        outer_folds=outer_folds,
+        completed_folds=outer_folds,
+        trials=effective_trials,
+        completed_trials=effective_trials,
+        phase="evaluation",
+        message="Checking run integrity",
+    )
+    if on_progress is not None:
+        on_progress(finished)
     if dataset_fingerprint(input_dir) != dataset_id:
         raise ValueError("Dataset files changed during training; run again.")
     if implementation_fingerprint(model_name) != implementation_id:
@@ -399,11 +408,6 @@ def run_nested_keras_cv[Config: KerasConfig](
         versions=package_versions(),
         implementation_id=implementation_id,
     )
-    report(
-        outer_folds,
-        effective_trials,
-        "complete",
-        "Training complete",
-        completed_folds=outer_folds,
-    )
+    if on_progress is not None:
+        on_progress(replace(finished, phase="complete", message="Training complete"))
     return result
