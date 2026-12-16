@@ -9,6 +9,8 @@ from adhd_dlip.services.experiments import (
     folds_paired,
     load_nested_cv_runs,
 )
+from adhd_dlip.services.experiments.api_evaluation import load_api_runs
+from adhd_dlip.services.experiments.comparison import ComparisonRun, prediction_coverage
 from adhd_dlip.services.experiments.reports import (
     differences_table,
     metric_ranking,
@@ -20,11 +22,16 @@ def render_comparison() -> None:
     output_dir = Path(
         st.text_input("Run records directory", "results", key="compare_output")
     ).expanduser()
-    runs, errors = load_nested_cv_runs(output_dir)
+    nested_runs, errors = load_nested_cv_runs(output_dir)
+    api_runs, api_errors = load_api_runs(output_dir)
+    runs: list[ComparisonRun] = sorted(
+        [*nested_runs, *api_runs], key=lambda run: run.created_at, reverse=True
+    )
+    errors.extend(api_errors)
     for error in errors:
         st.warning(f"Skipped unreadable run: {error}")
     if not runs:
-        st.info("Save nested-CV experiments to compare them here.")
+        st.info("Save complete outer-fold experiments to compare them here.")
         return
     groups: dict[str, list[str]] = {}
     for run in runs:
@@ -59,10 +66,20 @@ def render_comparison() -> None:
         "means; SD columns show sample standard deviations. ROC curves pool "
         "out-of-fold predictions."
     )
+    st.caption(
+        "LLM runs use the latest valid response per fold with matching settings. "
+        "All outer folds must be available; references are never scored."
+    )
     if len(selected) < 2:
         st.info("Select at least two saved runs.")
         return
     chosen = [compatible[key] for key in selected]
+    if any(prediction_coverage(run) < 1 for run in chosen):
+        st.warning(
+            "Some LLM predictions are unanswered. Accuracy and balanced accuracy "
+            "count them as failures. ROC-AUC and ROC curves require full coverage; "
+            "rankings omit unavailable metrics."
+        )
     if not folds_paired(chosen):
         st.warning(
             "Outer folds differ between runs, so scores are not paired per fold; "
@@ -78,6 +95,7 @@ def render_comparison() -> None:
                 "Accuracy SD": "{:.1%}",
                 "Balanced accuracy SD": "{:.1%}",
                 "ROC-AUC SD": "{:.3f}",
+                "Coverage": "{:.1%}",
             },
             na_rep="—",
         ),

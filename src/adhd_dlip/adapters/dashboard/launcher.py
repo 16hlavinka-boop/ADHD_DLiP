@@ -4,9 +4,12 @@ import subprocess
 import sys
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 
 def main() -> None:
-    """Start Streamlit and forward any supplied server options."""
+    """Load a local .env, start Streamlit, and forward supplied server options."""
+    load_dotenv(Path.cwd() / ".env", override=False)
     raise SystemExit(
         subprocess.call(
             [

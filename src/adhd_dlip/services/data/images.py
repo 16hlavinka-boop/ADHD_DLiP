@@ -1,0 +1,227 @@
+"""Prepare and persist participant heatmaps independently of model execution."""
+
+import hashlib
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from io import BytesIO
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pyarrow.parquet as pq
+
+from adhd_dlip.services.artifacts import atomic_write
+from adhd_dlip.services.data.loading import load_trial_data
+from adhd_dlip.services.data.preprocessing.transforms import subsample_trials
+from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
+
+HEATMAP_RANGE = (-4.0, 4.0)
+HEATMAP_BIN_SIZE = 8
+HEATMAP_ROW_HEIGHT = 4
+IMAGE_MANIFEST = "manifest.json"
+IMAGE_SETTINGS = {
+    "type": "trial_heatmap",
+    "aggregation": "mean_within_trial",
+    "temporal_bin_size": HEATMAP_BIN_SIZE,
+    "row_height_px": HEATMAP_ROW_HEIGHT,
+    "annotations": False,
+    "trial_order": "metadata",
+    "colormap": "viridis",
+    "missing_color": "#dedede",
+    "value_range": list(HEATMAP_RANGE),
+    "interpolation": "none",
+}
+
+
+@dataclass(frozen=True)
+class ParticipantImage:
+    """The exact PNG to preview and send, with local-only provenance."""
+
+    png: bytes
+    dataset_id: str
+    source_id: str | None
+    subject_id: int
+    n_trials: int
+    representation: dict[str, Any]
+
+    @property
+    def image_id(self) -> str:
+        return hashlib.sha256(self.png).hexdigest()
+
+
+def prepare_image_dataset(
+    input_dir: Path,
+    *,
+    progress_callback: Callable[[int, int], None] | None = None,
+) -> Path:
+    """Save one PNG per participant and a manifest under the dataset's images/.
+
+    Matching complete artifacts are reused. Missing, stale, or damaged images are
+    regenerated. Dataset hashing happens around the batch, not per participant.
+    """
+    fingerprint = dataset_fingerprint(input_dir)
+    directory = input_dir / "images"
+    try:
+        images = _read_images(input_dir, fingerprint)
+    except (OSError, ValueError, TypeError, KeyError):
+        images = {}
+    if images:
+        if progress_callback is not None:
+            progress_callback(len(images), len(images))
+        return directory
+    subjects = sorted(
+        set(
+            pq.read_table(input_dir / "trials.parquet", columns=["subject_id"])[
+                "subject_id"
+            ].to_pylist()
+        )
+    )
+    if not subjects:
+        raise ValueError("The dataset contains no participants.")
+    source_id = read_source_id(input_dir / "trials.parquet")
+    directory.mkdir(parents=True, exist_ok=True)
+    participants = []
+    for done, subject in enumerate(subjects, start=1):
+        image = _prepare_participant_image(
+            input_dir, subject, dataset_id=fingerprint, source_id=source_id
+        )
+        atomic_write(directory / f"{image.subject_id}.png", image.png)
+        participants.append(
+            {
+                "subject_id": image.subject_id,
+                "n_trials": image.n_trials,
+                "representation": image.representation,
+                "image_id": image.image_id,
+            }
+        )
+        if progress_callback is not None:
+            progress_callback(done, len(subjects))
+    if dataset_fingerprint(input_dir) != fingerprint:
+        raise ValueError("Dataset changed while preparing images; prepare them again.")
+    manifest = {
+        "schema_version": 1,
+        "dataset_id": fingerprint,
+        "source_id": source_id,
+        "settings": IMAGE_SETTINGS,
+        "participants": participants,
+    }
+    atomic_write(
+        directory / IMAGE_MANIFEST,
+        json.dumps(manifest, indent=2, allow_nan=False).encode("utf-8"),
+    )
+    return directory
+
+
+def load_image_dataset(input_dir: Path) -> dict[int, ParticipantImage]:
+    """Load prepared PNGs after checking their dataset identity and image hashes."""
+    if not (input_dir / "images" / IMAGE_MANIFEST).is_file():
+        raise FileNotFoundError("Prepare participant images before loading them.")
+    return _read_images(input_dir, dataset_fingerprint(input_dir))
+
+
+def _read_images(input_dir: Path, fingerprint: str) -> dict[int, ParticipantImage]:
+    directory = input_dir / "images"
+    manifest = json.loads((directory / IMAGE_MANIFEST).read_text(encoding="utf-8"))
+    if (
+        manifest["schema_version"] != 1
+        or manifest["dataset_id"] != fingerprint
+        or manifest["source_id"] != read_source_id(input_dir / "trials.parquet")
+        or manifest["settings"] != IMAGE_SETTINGS
+    ):
+        raise ValueError("Saved images are stale; prepare participant images again.")
+    images = {}
+    for entry in manifest["participants"]:
+        subject = entry["subject_id"]
+        if type(subject) is not int or subject in images:
+            raise ValueError("Invalid image participant identifier.")
+        if (
+            type(entry["n_trials"]) is not int
+            or entry["n_trials"] < 1
+            or not isinstance(entry["representation"], dict)
+        ):
+            raise ValueError("Invalid participant image metadata.")
+        png = (directory / f"{subject}.png").read_bytes()
+        image = ParticipantImage(
+            png=png,
+            dataset_id=fingerprint,
+            source_id=manifest["source_id"],
+            subject_id=subject,
+            n_trials=entry["n_trials"],
+            representation=entry["representation"],
+        )
+        if image.image_id != entry["image_id"] or any(
+            image.representation.get(key) != value
+            for key, value in IMAGE_SETTINGS.items()
+        ):
+            raise ValueError(
+                "Saved image is damaged; prepare participant images again."
+            )
+        images[subject] = image
+    subjects = set(
+        pq.read_table(input_dir / "trials.parquet", columns=["subject_id"])[
+            "subject_id"
+        ].to_pylist()
+    )
+    if not images or set(images) != subjects:
+        raise ValueError("Saved images must cover every dataset participant.")
+    return images
+
+
+def _prepare_participant_image(
+    input_dir: Path, subject_id: int, *, dataset_id: str, source_id: str | None
+) -> ParticipantImage:
+    """Render separate trials as an annotation-free heatmap in metadata order.
+
+    Consecutive samples are averaged within each trial using the shared binning
+    transform. Each trial is repeated vertically for visibility, without blending
+    trials. Colors use the shared fixed z-score range; missing bins are gray.
+    No standardization, time interpolation, or zero filling is applied.
+    """
+    from matplotlib import colormaps
+    from matplotlib.image import imsave
+
+    signals, _ = load_trial_data(
+        input_dir,
+        columns=["signal_row", "adhd_label", "subject_id"],
+        subject_id=subject_id,
+    )
+    if not len(signals):
+        raise ValueError("The selected participant has no trials.")
+    if np.isinf(signals).any():
+        raise ValueError("Pupil signals must not contain infinities.")
+    if not np.isfinite(signals).any():
+        raise ValueError("The selected participant has no observed samples.")
+    signals = subsample_trials(signals, factor=HEATMAP_BIN_SIZE)
+    minimum, maximum = HEATMAP_RANGE
+    saturation_fraction = float(
+        np.count_nonzero((signals < minimum) | (signals > maximum))
+        / np.count_nonzero(np.isfinite(signals))
+    )
+    height, width = len(signals) * HEATMAP_ROW_HEIGHT, signals.shape[1]
+    cmap_name = str(IMAGE_SETTINGS["colormap"])
+    missing_color = str(IMAGE_SETTINGS["missing_color"])
+    color_map = colormaps[cmap_name].copy()
+    color_map.set_bad(missing_color)
+    buffer = BytesIO()
+    imsave(
+        buffer,
+        np.ma.masked_invalid(np.repeat(signals, HEATMAP_ROW_HEIGHT, axis=0)),
+        origin="upper",
+        cmap=color_map,
+        vmin=minimum,
+        vmax=maximum,
+        format="png",
+    )
+    return ParticipantImage(
+        png=buffer.getvalue(),
+        dataset_id=dataset_id,
+        source_id=source_id,
+        subject_id=int(subject_id),
+        n_trials=len(signals),
+        representation={
+            **IMAGE_SETTINGS,
+            "saturation_fraction": saturation_fraction,
+            "size": [width, height],
+        },
+    )

@@ -1,5 +1,11 @@
-"""Local model configuration, fitting, tuning, and validation entry points."""
+"""Model configuration, local fitting, and image-and-prompt API entry points."""
 
+from adhd_dlip.services.modeling.api.config import APIConfig
+from adhd_dlip.services.modeling.api.inputs import (
+    APIFold,
+    prepare_api_folds,
+)
+from adhd_dlip.services.modeling.api.run import run_api_batch, run_api_experiment
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
     LSTMConfig,
@@ -13,6 +19,11 @@ from adhd_dlip.services.modeling.run import (
 )
 
 __all__ = [
+    "APIConfig",
+    "APIFold",
+    "prepare_api_folds",
+    "run_api_experiment",
+    "run_api_batch",
     "CNNConfig",
     "LSTMConfig",
     "TrialPooling",

@@ -6,11 +6,14 @@ renderer, for example ``altair.Chart.from_dict(with_data(spec, rows))`` in a
 notebook. The dashboard renders the same tables and specifications.
 """
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
+import plotly.graph_objects as go
 
+from adhd_dlip.services.experiments.evaluation import EvaluationRun
 from adhd_dlip.services.experiments.records import NestedCVRunResult
 
 LOSS_TITLE = "Binary cross-entropy"
@@ -18,6 +21,33 @@ _LABELS = {
     "n_layers": "Layers",
     "include_missingness_mask": "Missingness mask",
 }
+
+
+def confusion_figure(matrix: list[list[int]]) -> go.Figure:
+    """Counts and row percentages; optionally include an unanswered column."""
+    labels = ["Non-ADHD (0)", "ADHD (1)", "Unanswered"]
+    text = [
+        [
+            f"{count}<br>{count / sum(row):.1%}" if sum(row) else "0<br>—"
+            for count in row
+        ]
+        for row in matrix
+    ]
+    figure = go.Figure(
+        go.Heatmap(
+            z=matrix,
+            x=labels[: len(matrix[0])],
+            y=labels[:2],
+            text=text,
+            texttemplate="%{text}",
+            colorscale="Blues",
+            showscale=False,
+            hovertemplate="Actual: %{y}<br>Predicted: %{x}<br>%{text}<extra></extra>",
+        )
+    )
+    figure.update_layout(xaxis_title="Predicted group", yaxis_title="Actual group")
+    figure.update_yaxes(autorange="reversed")
+    return figure
 
 
 def parameter_label(name: str) -> str:
@@ -158,9 +188,22 @@ def _search_summary(spec: dict[str, Any]) -> str:
     return summary
 
 
-def run_settings(run: NestedCVRunResult) -> dict[str, str]:
+def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
     """Protocol, model values, and runtime of a run, as readable text."""
     parameters = run.parameters
+    if isinstance(run, EvaluationRun):
+        return {
+            "Model": run.model,
+            "Input dataset": Path(run.dataset_path).name,
+            "Outer folds": str(parameters["outer_folds"]),
+            "Random seed": str(parameters["random_state"]),
+            "Outer fold split": run.comparison_key[:8],
+            "References per group": str(parameters["references_per_group"]),
+            "Prompt": parameters["prompt"],
+            "Image encoding": str(parameters["image_encoding"]),
+            "Proxy URL": parameters["proxy_url"],
+            "API protocol": parameters["api_protocol"],
+        }
     settings: dict[str, Any] = {
         "Model": run.model,
         "Input dataset": Path(run.dataset_path).name,
@@ -196,7 +239,9 @@ def run_settings(run: NestedCVRunResult) -> dict[str, str]:
     return {name: str(value) for name, value in settings.items()}
 
 
-def differences_table(runs: list[NestedCVRunResult]) -> pd.DataFrame:
+def differences_table(
+    runs: Sequence[NestedCVRunResult | EvaluationRun],
+) -> pd.DataFrame:
     """Settings that differ between runs: one row per setting, one column per run."""
     settings = [run_settings(run) for run in runs]
     names = list(dict.fromkeys(name for values in settings for name in values))
@@ -408,7 +453,9 @@ def search_chart(unit: str, colors: list[str] | None = None) -> dict[str, Any]:
     }
 
 
-def metric_ranking(runs: list[NestedCVRunResult], metric: str) -> pd.DataFrame:
+def metric_ranking(
+    runs: Sequence[NestedCVRunResult | EvaluationRun], metric: str
+) -> pd.DataFrame:
     """Runs ranked by a metric's outer-fold mean, with its sample SD."""
     rows = []
     for run in runs:
@@ -423,7 +470,9 @@ def metric_ranking(runs: list[NestedCVRunResult], metric: str) -> pd.DataFrame:
                 "Outer folds": len(run.folds),
             }
         )
-    table = pd.DataFrame(rows).sort_values("Mean", ascending=False)
+    table = (
+        pd.DataFrame(rows).dropna(subset=["Mean"]).sort_values("Mean", ascending=False)
+    )
     table.insert(0, "Rank", range(1, len(table) + 1))
     return table.reset_index(drop=True)
 

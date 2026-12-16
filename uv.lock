@@ -46,7 +46,11 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+api = [
+    { name = "matplotlib" },
+]
 dashboard = [
+    { name = "python-dotenv" },
     { name = "streamlit" },
 ]
 docs = [
@@ -72,6 +76,7 @@ requires-dist = [
     { name = "h5py", specifier = ">=3.14.0" },
     { name = "kaleido", specifier = ">=1" },
     { name = "keras", specifier = ">=3.16.0" },
+    { name = "matplotlib", marker = "extra == 'api'", specifier = ">=3.10" },
     { name = "mkdocstrings", extras = ["python"], marker = "extra == 'docs'" },
     { name = "mypy", marker = "extra == 'quality'" },
     { name = "numpy", specifier = ">=2.5.5" },
@@ -82,6 +87,7 @@ requires-dist = [
     { name = "pre-commit", marker = "extra == 'quality'" },
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pytest", marker = "extra == 'test'" },
+    { name = "python-dotenv", marker = "extra == 'dashboard'", specifier = ">=1.2" },
     { name = "ruff", marker = "extra == 'quality'" },
     { name = "scikit-learn", specifier = ">=1.9.1" },
     { name = "scipy", specifier = ">=1.18.1" },
@@ -89,7 +95,7 @@ requires-dist = [
     { name = "tensorflow", specifier = ">=2.22.0" },
     { name = "zensical", marker = "extra == 'docs'" },
 ]
-provides-extras = ["test", "quality", "docs", "dashboard"]
+provides-extras = ["api", "test", "quality", "docs", "dashboard"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "ipykernel", specifier = ">=7.4.0" }]
@@ -2146,6 +2152,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/a7/8b/8ba2210506a25f82481d554833e475218d9d36e8bf1bb91649ba7d5ace32/python_discovery-1.9.9.tar.gz", hash = "sha256:6dfa5a9d3bb478eaf4f4e6afe55dc8367ec4bcca61715c7f5542d3c5b2df51e8", size = 153198, upload-time = "2026-11-30T15:50:31.977Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/1c/63/22938d0afd3aff802a052c9d56fd118d305b752ef17f52e49e5d89f493d5/python_discovery-1.9.9-py3-none-any.whl", hash = "sha256:a69460fe821973cbe7586c6ddb6ccf2261debf2c05691b82c5c31a847615c309", size = 100440, upload-time = "2026-11-30T15:50:30.413Z" },
+]
+
+[[package]]
+name = "python-dotenv"
+version = "1.2.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/74/26/2fbeedb218a787a5eea551c7532cac4e009f83d689dd2faa0d0353473f86/python_dotenv-1.2.4.tar.gz", hash = "sha256:f0d53e69935a851c0dcc78f3ab7aaccd8cabef0b92382b576b824212902873c0", size = 60824, upload-time = "2026-10-01T05:36:10Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/60/d1/38f3a3405989a89ac18390803e70c6ad7c7760da4f9b83cbeca0c44a0c72/python_dotenv-1.2.4-py3-none-any.whl", hash = "sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc", size = 23266, upload-time = "2026-10-01T05:36:08.633Z" },
 ]
 
 [[package]]

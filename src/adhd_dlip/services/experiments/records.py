@@ -1,25 +1,24 @@
 """Shared experiment records and evaluation for comparable model runs."""
 
-import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from statistics import mean, median, stdev
+from statistics import median
 from typing import Any
 from uuid import uuid4
 
 import numpy as np
-from numpy.typing import NDArray
-from sklearn.metrics import (
-    accuracy_score,
-    balanced_accuracy_score,
-    confusion_matrix,
-    roc_auc_score,
-)
 
 from adhd_dlip.services.experiments.compatibility import _canonical
+from adhd_dlip.services.experiments.evaluation import (
+    evaluate_predictions as evaluate_predictions,
+)
+from adhd_dlip.services.experiments.evaluation import (
+    evaluation_keys,
+    summarize_metrics,
+)
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
     LSTMConfig,
@@ -71,75 +70,25 @@ class NestedCVRunResult:
     @property
     def source_key(self) -> str:
         """Group runs evaluated on the same source data, participants, and labels."""
-        labels = sorted(
-            {
-                (subject, label)
-                for fold in self.folds
-                for subject, label in zip(fold.test_subjects, fold.y_true, strict=True)
-            }
-        )
-        protocol = [
-            self.source_id or self.dataset_id,
-            labels,
-            self.evaluation_unit,
-            self.threshold,
-        ]
-        return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
+        return self._evaluation_keys()[0]
 
     @property
     def comparison_key(self) -> str:
         """Identify runs whose dataset and outer participant folds both match."""
-        folds = [
-            {
-                "fold": fold.outer_fold,
-                "test": sorted(fold.test_subjects),
-                "labels": sorted(zip(fold.test_subjects, fold.y_true, strict=True)),
-            }
-            for fold in sorted(self.folds, key=lambda value: value.outer_fold)
-        ]
-        protocol = [
+        return self._evaluation_keys()[1]
+
+    def _evaluation_keys(self) -> tuple[str, str]:
+        return evaluation_keys(
             self.source_id or self.dataset_id,
-            folds,
+            [(fold.outer_fold, fold.test_subjects, fold.y_true) for fold in self.folds],
             self.evaluation_unit,
             self.threshold,
-        ]
-        return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
+        )
 
     @property
     def metrics_summary(self) -> dict[str, tuple[float, float]]:
         """Return the mean and sample standard deviation across outer folds."""
-        names = ("Accuracy", "Balanced accuracy", "ROC-AUC")
-        return {
-            name: (
-                mean(fold.metrics[name] for fold in self.folds),
-                stdev(fold.metrics[name] for fold in self.folds),
-            )
-            for name in names
-        }
-
-
-def evaluate_predictions(
-    y_true: NDArray[np.int64], y_prob: NDArray[np.floating[Any]]
-) -> tuple[dict[str, float], list[list[int]]]:
-    """Evaluate binary probabilities consistently across models at threshold 0.5."""
-    if (
-        y_prob.ndim != 1
-        or y_true.shape != y_prob.shape
-        or not np.array_equal(np.unique(y_true), [0, 1])
-        or not np.isfinite(y_prob).all()
-        or not ((y_prob >= 0) & (y_prob <= 1)).all()
-    ):
-        raise ValueError("Evaluation requires both classes and finite probabilities.")
-    predicted = (y_prob >= 0.5).astype(int)
-    metrics = {
-        "Accuracy": float(accuracy_score(y_true, predicted)),
-        "Balanced accuracy": float(balanced_accuracy_score(y_true, predicted)),
-        "ROC-AUC": float(roc_auc_score(y_true, y_prob)),
-    }
-    matrix: list[list[int]] = confusion_matrix(
-        y_true, predicted, labels=[0, 1]
-    ).tolist()
-    return metrics, matrix
+        return summarize_metrics([fold.metrics for fold in self.folds])
 
 
 def save_nested_cv_run(result: NestedCVRunResult, output_dir: Path) -> Path:

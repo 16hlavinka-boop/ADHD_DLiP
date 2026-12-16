@@ -37,6 +37,14 @@ Start the dashboard from the repository root:
 uv run adhd-dlip-dashboard
 ```
 
+The **Exp: LLM** tab previews unannotated trial heatmaps and sends them with an editable
+prompt through a running [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy)
+(default model: `claude-sonnet-4.6`). Start the proxy with your UvA session, then launch the
+dashboard. Its **Proxy URL** defaults to `http://127.0.0.1:8000`; an optional
+`.env` can set `UVA_PROXY_URL`. No API key is needed in this project.
+Responses are saved locally;
+see the [usage guide](docs/usage.md).
+
 Data preparation, feature extraction, training, and comparison are also available
 as a Python library for notebooks and reports. See the [usage guide](docs/usage.md)
 and [Python API reference](docs/api.md).
@@ -77,7 +85,7 @@ note: "Planned: fit and compare 1D CNN and LSTM classification models using pupi
 operation:
 - term: "Classification"
   uri: "http://edamontology.org/operation_2990"
-note: "Planned primary task: assign participant pupil responses to ADHD or control using trained neural networks and compare their predictions with an LLM given averaged, downsampled traces or plots. On-medication versus off-medication classification is an optional extension."
+note: "Planned primary task: assign participant pupil responses to ADHD or control using trained neural networks and compare their predictions with an LLM given unannotated heatmaps of individual trials. On-medication versus off-medication classification is an optional extension."
 ```
 
 </details>

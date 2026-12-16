@@ -33,6 +33,7 @@ keywords = ["ADHD", "pupillometry", "pupil diameter", "time series", "deep learn
 classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent"]
 
 [project.optional-dependencies]
+api = ["matplotlib>=3.10"]
 test = ["pytest"]
 quality = ["pre-commit", "ruff", "mypy"]
 docs = [
@@ -40,6 +41,7 @@ docs = [
     "mkdocstrings[python]",
 ]
 dashboard = [
+    "python-dotenv>=1.2",
     "streamlit>=1.67.0",
 ]
 
