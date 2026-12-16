@@ -14,9 +14,8 @@ from adhd_dlip.services.modeling.config import (
 )
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
-    CNNSearchSpace,
     LSTMConfig,
-    LSTMSearchSpace,
+    SearchSpace,
 )
 from adhd_dlip.services.modeling.sklearn.config import BaselineGrid
 
@@ -46,9 +45,14 @@ def run_nested_experiment(
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     n_trials: int = DEFAULT_TRIALS,
-    search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
+    search_space: SearchSpace | None = None,
 ) -> NestedCVRunResult:
-    """Tune and evaluate a sequence model with nested participant folds."""
+    """Tune and evaluate a sequence model with nested participant folds.
+
+    Parameters in ``search_space`` are tuned on inner folds; the others keep
+    their ``config`` values. ``None`` uses the default search and ``{}``
+    evaluates the fixed configuration once per outer fold.
+    """
     from adhd_dlip.services.modeling.keras.validate import run_nested_sequence_cv
 
     with _training_lock:

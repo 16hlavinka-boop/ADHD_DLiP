@@ -12,7 +12,11 @@ from adhd_dlip.services.experiments.records import (
     load_nested_cv_runs,
     save_nested_cv_run,
 )
-from adhd_dlip.services.modeling.keras.config import CNNConfig
+from adhd_dlip.services.modeling.keras.config import (
+    CNNConfig,
+    default_search_space,
+    search_specification,
+)
 from adhd_dlip.services.modeling.keras.validate import (
     run_nested_sequence_cv,
 )
@@ -62,9 +66,20 @@ def test_nested_cv_records_round_trip(tmp_path):
             confusion=confusion,
             y_true=y_true,
             y_prob=y_prob,
-            parameters=asdict(replace(config, input_length=320, epochs=selected)),
+            parameters=asdict(
+                replace(
+                    config,
+                    input_length=320,
+                    epochs=selected,
+                    random_state=config.random_state + index * 2,
+                )
+            ),
             study={
                 "method": "optuna",
+                "specification": search_specification(
+                    replace(config, random_state=config.random_state + index - 1),
+                    default_search_space(config),
+                ),
                 "direction": "minimize",
                 "objective": "mean_minimum_inner_validation_loss",
                 "n_trials": 1,
@@ -74,8 +89,9 @@ def test_nested_cv_records_round_trip(tmp_path):
                     {
                         **trial_parameters,
                         "trial": 0,
+                        "state": "COMPLETE",
                         "validation_loss": 0.2,
-                        "base_filters": config.filters[0],
+                        "filters": list(config.filters),
                         "inner_best_epochs": epochs,
                     }
                 ],
@@ -94,6 +110,7 @@ def test_nested_cv_records_round_trip(tmp_path):
             "outer_folds": 2,
             "inner_folds": 2,
             "n_trials": 1,
+            "search_space": default_search_space(config),
         },
         folds=folds,
         versions={},

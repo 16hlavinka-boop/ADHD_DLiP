@@ -18,9 +18,9 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ## Search configuration
 
-::: adhd_dlip.services.modeling.keras.config.CNNSearchSpace
+::: adhd_dlip.services.modeling.keras.config.default_search_space
 
-::: adhd_dlip.services.modeling.keras.config.LSTMSearchSpace
+::: adhd_dlip.services.modeling.keras.config.resolve_search_space
 
 ## Experiments and records
 

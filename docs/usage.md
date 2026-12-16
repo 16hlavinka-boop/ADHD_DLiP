@@ -44,8 +44,8 @@ save_nested_cv_run(run, Path("results"))
 Use `LSTMConfig` with the same experiment functions to run the LSTM.
 
 Nested CV selects parameters on inner participant folds and evaluates on outer
-folds. The trial budget applies per outer fold. Pooling and missingness settings
-stay fixed. Results include selected parameters, studies, predictions, and fold
+folds. The trial budget applies per outer fold. Each model setting is either fixed
+or tuned. Results include selected parameters, studies, predictions, and fold
 metrics. Nested CV is the evaluation workflow for every model family.
 
 Model inputs are averaged, standardized per trial, and zero-filled. An optional
@@ -63,24 +63,38 @@ See the [Python API reference](api.md) for configurations and functions, and the
 ## Parameter defaults and overrides
 
 `CNNConfig` and `LSTMConfig` share input and fitting defaults, including early
-stopping `patience`. The dashboard reads these defaults too. Model and search
-settings live in `services.modeling.keras.config`; shared trial/fold defaults
-live in `services.modeling.config`.
+stopping `patience`. The dashboard reads these defaults too. Model settings and
+search specifications live in `services.modeling.keras.config`; shared trial/fold
+defaults live in `services.modeling.config`.
 
-Override only the search settings needed for an experiment:
+`search_space` is a JSON-serializable mapping. Listed parameters are tuned on the
+inner folds; omitted parameters keep their configuration values:
 
 ```python
-from adhd_dlip.services.modeling.keras.config import CNNSearchSpace
-
-space = CNNSearchSpace(
-    learning_rate=(1e-4, 1e-3),
-    n_layers=(1, 3),
+run = run_nested_experiment(
+    cleaned,
+    config=CNNConfig(subsample_factor=5),
+    n_trials=10,
+    search_space={
+        "dropout": {"type": "float", "low": 0.1, "high": 0.5, "step": 0.1},
+        "pooling": {"type": "categorical", "choices": ["attention", "mean"]},
+        "n_layers": {"type": "int", "low": 1, "high": 3},
+    },
 )
-run = run_nested_experiment(cleaned, config=CNNConfig(), search_space=space)
 ```
 
-Use `LSTMSearchSpace` for LSTM. CNN depth is also limited by input length and pooling. Search settings
-are saved in the study metadata alongside the actual candidate values.
+`None` uses `default_search_space`; `{}` evaluates one fixed configuration per
+outer fold without an Optuna study. Numeric ranges support `step` or `log`.
+Categorical choices can contain complete CNN filter or kernel profiles;
+`base_filters` derives a doubled profile capped at 128 and cannot be searched
+with `filters`. Fixed values and search schemas are validated before running.
+Invalid combinations, such as CNN depths that do not fit the input after pooling,
+are pruned before fitting; fixed values are never adjusted. Input dimensions are
+derived; seeds, epoch budgets, and fold counts are run controls. Sampling order
+does not depend on JSON key order.
+
+Each outer fold's study records a `specification` with `fixed`, `search`, and
+`derived` fields, plus trial states, sampled values, and the selected epochs.
 
 Baseline nested experiments accept a grid override per classifier:
 

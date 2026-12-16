@@ -3,7 +3,7 @@
 import hashlib
 import json
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from statistics import mean, median, stdev
@@ -19,13 +19,13 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from adhd_dlip.services.experiments.compatibility import (
-    _canonical,
-    _fixed_parameters,
-)
+from adhd_dlip.services.experiments.compatibility import _canonical
 from adhd_dlip.services.modeling.keras.config import (
-    SHARED_TUNED_PARAMETERS,
-    cnn_filter_profile,
+    CNNConfig,
+    LSTMConfig,
+    resolve_search_space,
+    search_specification,
+    validate_selection,
 )
 
 
@@ -275,54 +275,39 @@ def _validate_nested_tuning(
 ) -> None:
     if not isinstance(fold.study, dict) or not isinstance(fold.parameters, dict):
         raise ValueError("Invalid nested tuning metadata.")
-    study = fold.study
-    trials = study["trials"]
+    config_type = {"1D CNN": CNNConfig, "LSTM": LSTMConfig}[result.model]
+    config = config_type(
+        **{field.name: result.parameters[field.name] for field in fields(config_type)}
+    )
+    space = resolve_search_space(config, result.parameters["search_space"])
+    outer_index = fold.outer_fold - 1
+    specification = search_specification(
+        replace(config, random_state=(config.random_state + outer_index) % 2**32),
+        space,
+    )
+    if _canonical(fold.study["specification"]) != _canonical(specification):
+        raise ValueError("Fold search specification does not match the run settings.")
+    best = validate_selection(
+        fold.parameters,
+        fold.study,
+        result.model,
+        config.input_length,
+        overrides={
+            "epochs": fold.selected_epochs,
+            "random_state": (
+                config.random_state
+                + (outer_index + 1) * result.parameters["inner_folds"]
+            )
+            % 2**32,
+        },
+    )
     if (
-        study["method"] != "optuna"
-        or study["direction"] != "minimize"
-        or study["objective"] != "mean_minimum_inner_validation_loss"
-        or not trials
-        or study["n_trials"] != result.parameters["n_trials"]
-        or [trial["trial"] for trial in trials] != list(range(study["n_trials"]))
-        or not all(math.isfinite(trial["validation_loss"]) for trial in trials)
-    ):
-        raise ValueError("Incomplete or invalid nested tuning study.")
-    best = min(trials, key=lambda trial: trial["validation_loss"])
-    if (
-        study["best_trial"] != best["trial"]
-        or study["best_validation_loss"] != best["validation_loss"]
+        fold.study["objective"] != "mean_minimum_inner_validation_loss"
+        or fold.study["n_trials"] != result.parameters["n_trials"]
         or fold.inner_best_epochs != best["inner_best_epochs"]
         or fold.selected_epochs != math.ceil(median(fold.inner_best_epochs))
-        or fold.parameters["epochs"] != fold.selected_epochs
-        or any(fold.parameters[name] != best[name] for name in SHARED_TUNED_PARAMETERS)
     ):
-        raise ValueError(
-            "Selected parameters or epochs do not match the winning trial."
-        )
-    factor = fold.parameters["subsample_factor"]
-    samples = result.parameters["input_length"]
-    if (
-        type(factor) is not int
-        or not 1 <= factor <= samples
-        or fold.parameters["input_length"] != (samples + factor - 1) // factor
-    ):
-        raise ValueError("Invalid nested model input length.")
-    if result.model == "1D CNN":
-        expected = cnn_filter_profile(
-            best["base_filters"], len(fold.parameters["kernel_sizes"])
-        )
-        if tuple(fold.parameters["filters"]) != expected:
-            raise ValueError("Selected filters do not match the winning trial.")
-    elif fold.parameters["units"] != best["units"]:
-        raise ValueError("Selected units do not match the winning trial.")
-    fixed = _fixed_parameters(fold.parameters, result.model)
-    for name in ("epochs", "random_state"):
-        fixed.pop(name)
-    if any(
-        _canonical(value) != _canonical(result.parameters[name])
-        for name, value in fixed.items()
-    ):
-        raise ValueError("Nested tuning changed fixed model settings.")
+        raise ValueError("Selected epochs or search budget do not match the study.")
 
 
 def record_json(result: NestedCVRunResult) -> str:

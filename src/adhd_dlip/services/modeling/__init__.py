@@ -2,10 +2,10 @@
 
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
-    CNNSearchSpace,
     LSTMConfig,
-    LSTMSearchSpace,
+    SearchSpace,
     TrialPooling,
+    default_search_space,
 )
 from adhd_dlip.services.modeling.run import (
     run_nested_baseline_experiment,
@@ -16,8 +16,8 @@ __all__ = [
     "CNNConfig",
     "LSTMConfig",
     "TrialPooling",
-    "CNNSearchSpace",
-    "LSTMSearchSpace",
+    "SearchSpace",
+    "default_search_space",
     "run_nested_experiment",
     "run_nested_baseline_experiment",
 ]

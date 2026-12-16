@@ -22,9 +22,9 @@ from adhd_dlip.services.modeling.config import (
 )
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
-    CNNSearchSpace,
     LSTMConfig,
-    LSTMSearchSpace,
+    SearchSpace,
+    resolve_search_space,
 )
 from adhd_dlip.services.modeling.keras.inputs import (
     load_sequence_data,
@@ -46,7 +46,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     n_trials: int = DEFAULT_TRIALS,
-    search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
+    search_space: SearchSpace | None = None,
 ) -> NestedCVRunResult:
     """Tune on inner folds, refit their winner, and score held-out participants."""
     from adhd_dlip.services.modeling.keras.fit import fit_sequence_model
@@ -58,6 +58,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     source_id = read_source_id(input_dir / "trials.parquet")
     X, y, groups = load_sequence_data(input_dir)
     config = replace(config, input_length=X.shape[1])
+    space = resolve_search_space(config, search_space)
+    effective_trials = n_trials if space else 1
     outer_partitions = nested_folds(
         y,
         groups,
@@ -139,13 +141,14 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             replace(config, random_state=(config.random_state + outer_index) % 2**32),
             score,
             n_trials=n_trials,
-            search_space=search_space,
+            search_space=space,
         )
-        # tune_parameters evaluates trials sequentially.
-        for trial, epochs in zip(study["trials"], epochs_by_trial, strict=True):
+        # tune_parameters evaluates trials sequentially; pruned trials are unscored.
+        completed = [trial for trial in study["trials"] if trial["state"] == "COMPLETE"]
+        for trial, epochs in zip(completed, epochs_by_trial, strict=True):
             trial["inner_best_epochs"] = epochs
         study["objective"] = "mean_minimum_inner_validation_loss"
-        inner_best_epochs = epochs_by_trial[study["best_trial"]]
+        inner_best_epochs = study["trials"][study["best_trial"]]["inner_best_epochs"]
         selected_epochs = max(1, int(np.ceil(np.median(inner_best_epochs))))
         inputs = prepare_sequence_inputs(
             X_outer,
@@ -208,7 +211,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
         {
             "outer_folds": outer_folds,
             "inner_folds": inner_folds,
-            "n_trials": n_trials,
+            "n_trials": effective_trials,
+            "search_space": space,
             "epoch_selection": "ceil of median best inner-fold epoch",
         }
     )
