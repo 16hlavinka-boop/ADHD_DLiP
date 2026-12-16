@@ -86,9 +86,17 @@ def _batch_experiment(
         records = []
         st.session_state["api_fold_batch"] = (context, records)
         progress = st.progress(0.0, text="Preparing folds…")
+
+        def show_status(message: str) -> None:
+            progress.progress(len(records) / config.outer_folds, text=message)
+
         try:
             for record in run_api_batch(
-                input_dir, config=config, output_dir=output_dir, rerun=rerun
+                input_dir,
+                config=config,
+                output_dir=output_dir,
+                rerun=rerun,
+                on_status=show_status,
             ):
                 records.append(record)
                 progress.progress(
@@ -100,6 +108,10 @@ def _batch_experiment(
                 )
             st.success("All fold responses are saved.")
         except (OSError, ValueError, TypeError, KeyError) as error:
+            progress.progress(
+                len(records) / config.outer_folds,
+                text=f"Stopped after {len(records)}/{config.outer_folds} folds.",
+            )
             st.error(
                 f"Batch stopped after {len(records)}/{config.outer_folds} folds: "
                 f"{error}"
