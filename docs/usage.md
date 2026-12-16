@@ -25,7 +25,8 @@ Exp: Baseline uses the same layout: choose classifiers, set folds under
 lists comma-separated candidate values per classifier, starting from the
 defaults. Saved runs are shown only when the folds, seed, and grid match. With
 several classifiers, a comparison table and pooled ROC curves come first, and
-each classifier's details have their own tab.
+each classifier's details have their own tab. Classifiers run one at a time with
+a progress bar, and each record is saved as soon as its classifier finishes.
 
 A saved run is shown when the whole configuration matches, including the
 implementation and runtime versions. Otherwise the tab offers **Tune and run

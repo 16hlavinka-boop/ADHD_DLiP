@@ -191,20 +191,27 @@ def _nested_baseline_experiment(input_dir: Path, fingerprint: str) -> None:
     )
     label = "Run nested CV" if missing else "Run nested CV again"
     if st.button(label, key="run_baseline_nested"):
+        progress = st.progress(0.0, text="Preparing run…")
         try:
-            with st.spinner("Tuning on saved features and evaluating outer folds…"):
+            # One classifier at a time: progress per classifier, saved as it ends.
+            for index, classifier in enumerate(classifiers):
+                progress.progress(
+                    index / len(classifiers),
+                    text=f"{BASELINE_CLASSIFIERS[classifier]} · "
+                    f"{index + 1}/{len(classifiers)}",
+                )
                 results = run_nested_baseline_experiment(
                     input_dir,
-                    classifiers=classifiers,
+                    classifiers=(classifier,),
                     outer_folds=outer_folds,
                     inner_folds=inner_folds,
                     random_state=random_state,
-                    parameter_grids=grids,
+                    parameter_grids={classifier: grids[classifier]},
                 )
-                for run in results.values():
-                    save_nested_cv_run(run, output_dir)
+                save_nested_cv_run(results[classifier], output_dir)
             st.rerun()
         except (OSError, ValueError, KeyError) as error:
+            progress.empty()
             st.error(f"Nested-CV experiment failed: {error}")
     _show_baseline_results([run for run in matches.values() if run is not None])
 
