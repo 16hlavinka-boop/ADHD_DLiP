@@ -77,6 +77,10 @@ def caption(text: str) -> str:
     return f'<div class="caption">{text}</div>'
 
 
+def heading(text: str) -> str:
+    return f"<h3>{escape(text)}</h3>"
+
+
 def section(title: str, *content: str) -> str:
     """Closed until it is clicked; charts inside get their width when it opens."""
     return (

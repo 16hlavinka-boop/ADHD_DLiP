@@ -415,13 +415,15 @@ The SVM grid compares linear/RBF kernels and unweighted/balanced classes with
 the three baselines, and shows the dashboard's tables and charts. Everything, tuning included, is repeated on three splits of the participants,
 and each model has its own section; click a split to see its folds and parameters.
 
-Open the notebook in Jupyter and choose **Run → Run All Cells**:
+Open the notebook in Jupyter and choose **Run → Run All Cells** to follow the training
+live below the experiments cell: finished runs and their scores.
 
 ```bash
 caffeinate -i uv run --with jupyterlab jupyter lab notebooks/experiments.ipynb
 ```
 
-Clear the outputs before committing the notebook.
+Keep the browser tab open. After a reload the runs go on, but the live view does
+not come back. Clear the outputs before committing the notebook.
 
 To save the notebook as one interactive HTML page, run it once with:
 

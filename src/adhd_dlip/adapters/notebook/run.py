@@ -5,6 +5,7 @@ from dataclasses import KW_ONLY, dataclass
 from functools import partial
 from pathlib import Path
 
+from adhd_dlip.adapters.notebook.live import LiveView
 from adhd_dlip.services.data import clean_dataset, prepare_dataset
 from adhd_dlip.services.data.provenance import feature_dataset_fingerprint
 from adhd_dlip.services.experiments import (
@@ -56,15 +57,20 @@ class Experiments:
             print(f"Skipped unreadable nested-CV run: {error}")
 
     def run(self) -> dict[str, list[NestedCVRunResult]]:
-        """Every model's runs, one per split."""
+        """Run everything, with live progress below the notebook cell."""
         models: dict[str, Callable[[int], NestedCVRunResult]] = {
             BASELINE_CLASSIFIERS[classifier]: partial(self._baseline, classifier, grid)
             for classifier, grid in self.baseline_grids.items()
         }
+        self.view = LiveView(list(models), self.splits)
         runs: dict[str, list[NestedCVRunResult]] = {name: [] for name in models}
         for split in self.splits:
             for name, model in models.items():
-                runs[name].append(model(split))
+                self.view.begin_run(name, split)
+                run = model(split)
+                runs[name].append(run)
+                self.view.finish_run(name, split, run.metrics_summary["ROC-AUC"][0])
+        self.view.clear()
         return runs
 
     def _baseline(
