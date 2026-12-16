@@ -1,0 +1,156 @@
+"""Build comparable outer-fold evaluations from saved API responses."""
+
+import hashlib
+import json
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from adhd_dlip.services.experiments.api import (
+    APIResponse,
+    api_response_rows,
+    evaluate_api_responses,
+    load_api_response,
+)
+from adhd_dlip.services.experiments.evaluation import EvaluationFold, EvaluationRun
+
+
+def _settings(record: APIResponse) -> dict[str, Any]:
+    settings = {
+        key: record.request[key]
+        for key in (
+            "schema_version",
+            "provider",
+            "model",
+            "prompt",
+            "dataset_id",
+            "source_id",
+            "outer_folds",
+            "random_state",
+            "references_per_group",
+            "api_revision",
+            "max_output_tokens",
+        )
+    }
+    encodings = [
+        {
+            key: value
+            for key, value in image["representation"].items()
+            if key not in {"size", "saturation_fraction"}
+        }
+        for image in record.request["images"]
+    ]
+    if not encodings or any(encoding != encodings[0] for encoding in encodings):
+        raise ValueError("All API images must use the same encoding.")
+    return {**settings, "image_encoding": encodings[0]}
+
+
+def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
+    """Require a consistent complete fold set, including explicit abstentions."""
+    if not records:
+        raise ValueError("API evaluation requires saved fold responses.")
+    ordered = sorted(records, key=lambda record: record.request["outer_fold"])
+    settings = _settings(ordered[0])
+    count = settings["outer_folds"]
+    if (
+        type(count) is not int
+        or count < 2
+        or [record.request["outer_fold"] for record in ordered]
+        != list(range(1, count + 1))
+        or any(
+            _settings(record) != settings or not record.complete for record in ordered
+        )
+    ):
+        raise ValueError("Compare only complete API fold sets with matching settings.")
+    rows = api_response_rows(ordered)
+    truth = {row["participant_id"]: row["true_group"] for row in rows}
+    if len(truth) != len(rows):
+        raise ValueError("API outer folds must assess each participant once.")
+    image_ids: dict[int, str] = {}
+    folds = []
+    for record in ordered:
+        request = record.request
+        train, test = request["train_subjects"], request["test_subjects"]
+        assessments = [
+            image["subject_id"]
+            for image in request["images"]
+            if image["role"] == "assessment"
+        ]
+        if (
+            not train
+            or assessments != test
+            or set(train) & set(test)
+            or set(train) | set(test) != set(truth)
+            or len(set(train)) != len(train)
+        ):
+            raise ValueError("Invalid API outer participant partitions.")
+        for image in request["images"]:
+            subject = image["subject_id"]
+            if image_ids.setdefault(subject, image["image_id"]) != image["image_id"]:
+                raise ValueError("Participant images differ between API folds.")
+            if image["role"] == "reference" and (
+                subject not in train or image["label"] != truth[subject]
+            ):
+                raise ValueError("API references must carry training-only labels.")
+        metrics, _ = evaluate_api_responses([record])
+        folds.append(
+            EvaluationFold(
+                outer_fold=request["outer_fold"],
+                train_subjects=train,
+                test_subjects=test,
+                y_true=record.y_true,
+                y_prob=[row["adhd_score"] for row in api_response_rows([record])],
+                metrics=metrics,
+            )
+        )
+    response_ids = [record.run_id for record in ordered]
+    return EvaluationRun(
+        model=f"LLM: {settings['model']}",
+        run_id=hashlib.sha256(json.dumps(response_ids).encode()).hexdigest()[:12],
+        created_at=max(record.created_at for record in ordered),
+        dataset_id=settings["dataset_id"],
+        dataset_path=ordered[0].dataset_path,
+        source_id=settings["source_id"],
+        parameters={**settings, "model_family": "api", "response_ids": response_ids},
+        folds=folds,
+    )
+
+
+def load_api_runs(output_dir: Path) -> tuple[list[EvaluationRun], list[str]]:
+    """Group the latest valid response per fold, keeping distinct settings separate.
+
+    Partial fold sets are not comparative runs. Unreadable records and inconsistent
+    complete sets are reported; incomplete/invalid provider outputs are skipped.
+    """
+    groups: dict[str, dict[int, APIResponse]] = {}
+    errors = []
+    for path in sorted((output_dir / "api").glob("*/*.json")):
+        try:
+            record = load_api_response(path)
+            if not record.complete:
+                continue
+            evaluate_api_responses([record])
+            key = json.dumps(_settings(record), sort_keys=True, allow_nan=False)
+            folds = groups.setdefault(key, {})
+            number = record.request["outer_fold"]
+            previous = folds.get(number)
+            if previous is None or (record.created_at, record.run_id) > (
+                previous.created_at,
+                previous.run_id,
+            ):
+                folds[number] = record
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            errors.append(f"{path.parent.name}/{path.name}: {error}")
+    runs = []
+    for folds in groups.values():
+        records = list(folds.values())
+        try:
+            count = records[0].request["outer_folds"]
+            if type(count) is not int or count < 2:
+                raise ValueError("Invalid API outer fold count.")
+            if len(records) < count:
+                continue
+            runs.append(api_evaluation(records))
+        except (ValueError, TypeError, KeyError) as error:
+            errors.append(f"{records[0].run_id}: {error}")
+    return sorted(runs, key=lambda run: run.created_at, reverse=True), errors
