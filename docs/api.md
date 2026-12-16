@@ -20,6 +20,8 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ::: adhd_dlip.services.experiments.api
 
+::: adhd_dlip.services.experiments.api_evaluation
+
 ## Search configuration
 
 ::: adhd_dlip.services.modeling.keras.config.default_search_space

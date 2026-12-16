@@ -71,8 +71,13 @@ backend selects balanced, seeded training references and sends their labeled
 heatmaps together with one entire unlabeled held-out fold. Anonymous image names
 are mapped to local participant IDs only in the saved manifest. No reference or
 prompt settings are selected on held-out data. `experiments.api` validates complete
-assessment prediction sets and owns response storage and matching. These records
-remain separate from fitted CV runs. The dashboard previews each exact PNG sent
+assessment prediction sets and owns response storage and matching. Held-out labels
+are stored separately from request metadata and are never transmitted.
+`experiments.api_evaluation` derives comparable runs from complete saved fold sets;
+`experiments.evaluation` shares metrics and cohort/fold identities with fitted
+models. API evaluations have no artificial fitting or inner-search fields.
+Abstentions count as accuracy failures, with coverage reported and ROC-AUC withheld
+unless all participants have scores. The dashboard previews each exact PNG sent
 by the library. Credentials come from the environment, and matching includes the
 ordered images, reference labels, partitions, split settings, model, prompt, data
 identity, API revision, and output-token limit. The only extra dependency is

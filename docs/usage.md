@@ -125,6 +125,12 @@ The prompt restricts judgments to reference-supported visible patterns and forbi
 inferring eye movements or making unsupported precise measurements. These are
 exploratory research outputs, not diagnoses.
 
+Held-out accuracy and prediction coverage summarize the displayed folds. Accuracy
+uses every held-out participant as its denominator: abstentions and invalid
+outputs count as unanswered failures. The confusion matrix shows counts and
+percentages within each actual group, with an unanswered column when needed.
+True labels are attached locally for scoring and never enter the Gemini request.
+
 Responses and all input PNGs are saved under `results/api/<request-id>/`.
 Matching requires the exact ordered images, reference labels, partitions, fold
 settings, dataset, model, prompt, and request settings. The library reuses the
@@ -135,8 +141,18 @@ are reported and skipped. Storage is checked before requests, and images and
 records are written atomically. Records keep source and dataset fingerprints,
 local participant mappings, heatmap settings, value range, saturation fraction,
 API revision, token limit, timestamps, and the full provider response including
-any usage information. Keys and held-out labels are never saved. API records
-remain separate from fitted nested-CV scores and the Compare tab.
+any usage information. Local evaluation fields also retain held-out labels and
+the dataset path, separately from the request. Keys are never saved.
+
+The **Compare** tab includes complete LLM outer-fold evaluations alongside CNN,
+LSTM, and baselines from the same source, participants, and true labels. It groups
+the latest valid response per fold under identical model, prompt, reference,
+split, and image settings; incomplete fold sets are omitted. Comparison scores
+are fold means and sample SDs, while the LLM tab shows pooled accuracy for the
+displayed folds. Coverage makes abstentions explicit. ROC-AUC and ROC curves are
+available only with scores for every participant; rankings omit unavailable
+metrics. API evaluations keep their own response records without artificial
+inner folds or fitted-model metadata.
 
 From a notebook or report:
 
@@ -161,6 +177,13 @@ responses = []
 for response in run_api_batch(Path("data/cleaned"), config=config):
     responses.append(response)
 print(api_response_rows(responses))
+
+from adhd_dlip.services.experiments.api import evaluate_api_responses
+from adhd_dlip.services.experiments.api_evaluation import load_api_runs
+
+metrics, confusion = evaluate_api_responses(responses)
+api_runs, errors = load_api_runs(Path("results"))
+# compare_runs([api_runs[0], saved_cnn_run]) uses the same comparison as the UI.
 ```
 
 ## Use the library
