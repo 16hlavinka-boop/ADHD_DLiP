@@ -152,6 +152,19 @@ def inspect_dataset(
     return InspectionReport(summary, trials, subjects, pd.DataFrame(comparisons), gaps)
 
 
+def summary_table(report: InspectionReport) -> dict[str, str]:
+    """Headline dataset counts as readable text."""
+    counts = report.subjects["label"].value_counts()
+    return {
+        "Trials": f"{report.summary['trials']:,}",
+        "Participants": str(report.summary["subjects"]),
+        "Control / ADHD participants": f"{counts.get(0, 0)} / {counts.get(1, 0)}",
+        "Samples / trial": f"{report.summary['samples_per_trial']:,}",
+        "Fully missing trials": str(report.summary["fully_missing_trials"]),
+        "Missing samples": f"{report.summary['missing_fraction']:.1%}",
+    }
+
+
 def plot_inspection(report: InspectionReport) -> tuple[Figure, Figure]:
     """Build two styled Plotly figures for the quality report and group comparison."""
     import plotly.express as px
