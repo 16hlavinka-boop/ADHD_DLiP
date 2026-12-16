@@ -6,6 +6,7 @@ from functools import partial
 from pathlib import Path
 
 from adhd_dlip.adapters.notebook.live import LiveView
+from adhd_dlip.services.artifacts import atomic_directory
 from adhd_dlip.services.data import clean_dataset, prepare_dataset
 from adhd_dlip.services.data.provenance import feature_dataset_fingerprint
 from adhd_dlip.services.experiments import (
@@ -27,7 +28,7 @@ def load_data(data_dir: Path) -> tuple[Path, Path, Path]:
     prepared = prepare_dataset(data_dir=data_dir)
     cleaned, features = data_dir / "cleaned", data_dir / "feature_engineered"
     if not cleaned.exists():
-        clean_dataset(prepared, cleaned)
+        atomic_directory(cleaned, partial(clean_dataset, prepared))
     if not (features / FEATURE_DATA_FILENAME).is_file():
         prepare_feature_dataset(prepared, features)
     return prepared, cleaned, features

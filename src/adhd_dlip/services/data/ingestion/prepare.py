@@ -2,11 +2,13 @@
 
 import json
 import logging
+from functools import partial
 from pathlib import Path
 
 import numpy as np
 import pyarrow.parquet as pq
 
+from adhd_dlip.services.artifacts import atomic_directory
 from adhd_dlip.services.data.ingestion.arrays import export_arrays
 from adhd_dlip.services.data.ingestion.download import (
     DEFAULT_SOURCE,
@@ -108,10 +110,13 @@ def prepare_dataset(
         if converted_dir.exists():
             input_path = _converted(converted_dir, None, input_path)
         else:
-            converted = convert_dataset(
-                input_path,
+            converted = atomic_directory(
                 converted_dir,
-                source_config=source.identity if remote else None,
+                partial(
+                    convert_dataset,
+                    input_path,
+                    source_config=source.identity if remote else None,
+                ),
             )
             input_path = converted / "trials.parquet"
     if input_path.suffix.lower() != ".parquet":
@@ -121,10 +126,13 @@ def prepare_dataset(
         if input_path.name != "trials.parquet":
             raise ValueError("Prepared metadata must be named trials.parquet.")
         return _prepared(input_path.parent)
-    return export_arrays(
-        input_path,
+    return atomic_directory(
         output_dir,
-        source_metadata={
-            b"adhd_dlip.source": source.key.encode() if remote else b"local"
-        },
+        partial(
+            export_arrays,
+            input_path,
+            source_metadata={
+                b"adhd_dlip.source": source.key.encode() if remote else b"local"
+            },
+        ),
     )
