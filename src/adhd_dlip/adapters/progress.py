@@ -69,7 +69,7 @@ class ProgressTracker:
             if event.outer_fold in self.active_fits:
                 self.finished_fits += 1
                 self.active_fits.remove(event.outer_fold)
-            if event.phase in {"inner_fold", "refit"}:
+            if event.phase in {"inner_fold", "refit"} and not event.skipped_fits:
                 self.active_fits.add(event.outer_fold)
         if event.phase == "complete":
             self.fits = self.finished_fits

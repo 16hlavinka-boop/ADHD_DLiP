@@ -29,6 +29,7 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_WORKERS,
     effective_workers,
 )
+from adhd_dlip.services.modeling.keras.checkpoint import Checkpoint
 from adhd_dlip.services.modeling.keras.config import (
     ImageCNNConfig,
     KerasConfig,
@@ -69,9 +70,14 @@ def _run_outer_fold[Config: KerasConfig](
     n_trials: int,
     refits: int,
     space: SearchSpace,
+    checkpoint: Checkpoint | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> NestedCVFoldResult:
-    """Tune, refit and evaluate one fold with its own sequential Optuna study."""
+    """Tune, refit and evaluate one fold with its own sequential Optuna study.
+
+    With a checkpoint, the search starts over but finished trials return their saved
+    losses. The seeded sampler then proposes the same trials as without a break.
+    """
     from adhd_dlip.services.modeling.keras.fit import fit_model
     from adhd_dlip.services.modeling.keras.tune import tune_parameters
 
@@ -124,7 +130,7 @@ def _run_outer_fold[Config: KerasConfig](
     inner_partitions = partition.inner_partitions
     epochs_by_trial: list[list[int]] = []
     histories: list[dict[str, Any]] = []
-    trial_counts = {"current": 0, "completed": 0}
+    trial_counts = {"current": 0, "completed": 0, "reused": 0}
     report(outer_index + 1, 0, "fold", "Starting outer fold")
 
     def trial_progress(number: int, state: TrialState) -> None:
@@ -139,10 +145,30 @@ def _run_outer_fold[Config: KerasConfig](
             skipped_fits=inner_folds if state == "pruned" else 0,
         )
 
-    def score(candidate: Config) -> float:
+    def fit_candidate(candidate: Config) -> list[dict[str, Any]]:
+        """Loss histories of the candidate's fits, one per inner fold."""
+        number = trial_counts["current"]
+        step, settings = f"fold-{outer_index + 1}-trial-{number}", asdict(candidate)
+        fits: list[dict[str, Any]] | None = (
+            checkpoint.load(step, settings) if checkpoint else None
+        )
+        if fits is not None:
+            for fit in fits:
+                for epoch, loss in enumerate(fit["loss"], start=1):
+                    report(
+                        outer_index + 1,
+                        trial_counts["completed"],
+                        "epoch",
+                        f"{unit} {number} was already finished",
+                        epoch,
+                        {"loss": loss, "val_loss": fit["val_loss"][epoch - 1]},
+                        trial=number,
+                        inner_fold=fit["inner_fold"],
+                    )
+            trial_counts["reused"] = number
+            return fits
+        fits = []
         inputs = prepare_model_inputs(X_outer, candidate)
-        losses = []
-        best_epochs = []
         for inner_index, (inner_train_subjects, inner_val_subjects) in enumerate(
             inner_partitions
         ):
@@ -156,9 +182,9 @@ def _run_outer_fold[Config: KerasConfig](
                 outer_index + 1,
                 trial_counts["completed"],
                 "inner_fold",
-                f"{unit} {trial_counts['current']}/{effective_trials} · "
+                f"{unit} {number}/{effective_trials} · "
                 f"Inner fold {inner_index + 1}/{inner_folds}",
-                trial=trial_counts["current"],
+                trial=number,
                 inner_fold=inner_index + 1,
             )
             _, history = fit_model(
@@ -180,27 +206,33 @@ def _run_outer_fold[Config: KerasConfig](
                     outer_index + 1,
                     trial_counts["completed"],
                     "epoch",
-                    f"{unit} {trial_counts['current']} · Inner fold {inner_index + 1}",
-                    trial=trial_counts["current"],
+                    f"{unit} {number} · Inner fold {inner_index + 1}",
+                    trial=number,
                     inner_fold=inner_index + 1,
                 )
                 if on_progress is not None
                 else None,
             )
-            histories.append(
+            fits.append(
                 {
-                    "trial": trial_counts["current"],
+                    "trial": number,
                     "inner_fold": inner_index + 1,
                     "loss": [float(value) for value in history.get("loss", [])],
                     "val_loss": [float(value) for value in history.get("val_loss", [])],
                 }
             )
-            validation_losses = history.get("val_loss", [])
-            if not validation_losses or not np.isfinite(validation_losses).all():
+            losses = fits[-1]["val_loss"]
+            if not losses or not np.isfinite(losses).all():
                 raise ValueError("Inner validation did not produce finite loss values.")
-            best_epoch = int(np.argmin(validation_losses))
-            losses.append(float(validation_losses[best_epoch]))
-            best_epochs.append(best_epoch + 1)
+        if checkpoint:
+            checkpoint.save(step, settings, fits)
+        return fits
+
+    def score(candidate: Config) -> float:
+        fits = fit_candidate(candidate)
+        histories.extend(fits)
+        losses = [min(fit["val_loss"]) for fit in fits]
+        best_epochs = [int(np.argmin(fit["val_loss"])) + 1 for fit in fits]
         epochs_by_trial.append(best_epochs)
         value = float(np.mean(losses))
         values = asdict(candidate)
@@ -216,6 +248,9 @@ def _run_outer_fold[Config: KerasConfig](
                 name: values["filters" if name == "base_filters" else name]
                 for name in space
             },
+            skipped_fits=(
+                inner_folds if trial_counts["reused"] == trial_counts["current"] else 0
+            ),
         )
         return value
 
@@ -252,8 +287,16 @@ def _run_outer_fold[Config: KerasConfig](
         outer_test_subjects,
         selected,
     )
-    refit_probs = []
+    refit_probs: list[list[float]] = []
     for number in range(refits):
+        candidate = replace(
+            refit_config,
+            random_state=(refit_config.random_state + number * REFIT_SEED_STEP) % 2**32,
+        )
+        step, settings = f"fold-{outer_index + 1}-refit-{number + 1}", asdict(candidate)
+        refit: dict[str, list[float]] | None = (
+            checkpoint.load(step, settings) if checkpoint else None
+        )
         message = f"Refit {number + 1}/{refits} of the selected configuration"
         report(
             outer_index + 1,
@@ -261,40 +304,47 @@ def _run_outer_fold[Config: KerasConfig](
             "refit",
             message,
             trial=study["best_trial"] + 1,
+            skipped_fits=0 if refit is None else 1,
         )
-        model, refit_history = fit_model(
-            replace(
-                refit_config,
-                random_state=(refit_config.random_state + number * REFIT_SEED_STEP)
-                % 2**32,
-            ),
-            build_model,
-            X_train,
-            y_train,
-            verbose=0,
-            on_epoch=partial(
-                report,
-                outer_index + 1,
-                trial_counts["completed"],
-                "epoch",
-                message,
-                trial=study["best_trial"] + 1,
+        report_epoch = partial(
+            report,
+            outer_index + 1,
+            trial_counts["completed"],
+            "epoch",
+            message,
+            trial=study["best_trial"] + 1,
+        )
+        if refit is None:
+            model, history = fit_model(
+                candidate,
+                build_model,
+                X_train,
+                y_train,
+                verbose=0,
+                on_epoch=report_epoch
+                if on_progress is not None and number == 0
+                else None,
             )
-            if on_progress is not None and number == 0
-            else None,
-        )
+            scores = model.predict(X_test, batch_size=selected.batch_size, verbose=0)
+            refit = {
+                "loss": [float(value) for value in history.get("loss", [])],
+                "y_prob": [float(value) for value in scores.ravel()],
+            }
+            if checkpoint:
+                checkpoint.save(step, settings, refit)
+        elif number == 0:
+            for epoch, loss in enumerate(refit["loss"], start=1):
+                report_epoch(epoch, {"loss": loss})
         if number == 0:
             histories.append(
                 {
                     "trial": study["best_trial"] + 1,
                     "inner_fold": None,
-                    "loss": [float(value) for value in refit_history.get("loss", [])],
+                    "loss": refit["loss"],
                     "val_loss": [],
                 }
             )
-        refit_probs.append(
-            model.predict(X_test, batch_size=selected.batch_size, verbose=0).ravel()
-        )
+        refit_probs.append(refit["y_prob"])
     report(
         outer_index + 1,
         trial_counts["completed"],
@@ -313,7 +363,7 @@ def _run_outer_fold[Config: KerasConfig](
         confusion=confusion,
         y_true=y_test.tolist(),
         y_prob=y_prob.tolist(),
-        refit_probs=[scores.tolist() for scores in refit_probs],
+        refit_probs=refit_probs,
         parameters=asdict(refit_config),
         study=study,
         histories=histories,
@@ -342,6 +392,7 @@ def run_nested_keras_cv[Config: KerasConfig](
     refits: int = DEFAULT_REFITS,
     workers: int = DEFAULT_WORKERS,
     search_space: SearchSpace | None = None,
+    checkpoint_dir: Path | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> NestedCVRunResult:
     """Tune on inner folds, refit their winner, and score held-out participants."""
@@ -372,6 +423,18 @@ def run_nested_keras_cv[Config: KerasConfig](
         random_state=config.random_state,
     )
     threads = max(1, (os.cpu_count() or 1) // worker_count)
+    checkpoint = (
+        Checkpoint.open(
+            checkpoint_dir,
+            model_name,
+            asdict(config),
+            space,
+            [outer_folds, inner_folds, threads],
+            [dataset_id, implementation_id, package_versions()],
+        )
+        if checkpoint_dir
+        else None
+    )
     if worker_count == 1:
         results = [
             _run_outer_fold(
@@ -387,6 +450,7 @@ def run_nested_keras_cv[Config: KerasConfig](
                 n_trials=n_trials,
                 refits=refits,
                 space=space,
+                checkpoint=checkpoint,
                 on_progress=on_progress,
             )
             for index, partition in enumerate(outer_partitions)
@@ -406,6 +470,7 @@ def run_nested_keras_cv[Config: KerasConfig](
             space=space,
             workers=worker_count,
             threads=threads,
+            checkpoint=checkpoint,
             on_progress=on_progress,
         )
     finished = TrainingProgress(

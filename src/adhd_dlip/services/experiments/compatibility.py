@@ -56,6 +56,7 @@ def implementation_fingerprint(model: str) -> str:
         "services/modeling/keras/tune.py",
         "services/modeling/keras/validate.py",
         "services/modeling/keras/parallel.py",
+        "services/modeling/keras/checkpoint.py",
         "services/modeling/split.py",
         "services/modeling/config.py",
         "services/experiments/compatibility.py",

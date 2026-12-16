@@ -15,6 +15,7 @@ from threading import Thread
 from typing import TYPE_CHECKING
 
 from adhd_dlip.services.experiments.records import NestedCVFoldResult
+from adhd_dlip.services.modeling.keras.checkpoint import Checkpoint
 from adhd_dlip.services.modeling.keras.config import KerasConfig, SearchSpace
 from adhd_dlip.services.modeling.keras.inputs import load_sequence_data
 from adhd_dlip.services.modeling.keras.validate import _run_outer_fold
@@ -88,6 +89,7 @@ def _run_fold[Config: KerasConfig](
     n_trials: int,
     refits: int,
     space: SearchSpace,
+    checkpoint: Checkpoint | None,
 ) -> NestedCVFoldResult:
     assert _cancelled is not None
     if _cancelled.is_set():
@@ -107,6 +109,7 @@ def _run_fold[Config: KerasConfig](
         n_trials=n_trials,
         refits=refits,
         space=space,
+        checkpoint=checkpoint,
         on_progress=_report,
     )
 
@@ -123,6 +126,7 @@ def run_parallel_folds[Config: KerasConfig](
     space: SearchSpace,
     workers: int,
     threads: int,
+    checkpoint: Checkpoint | None,
     on_progress: ProgressCallback | None,
 ) -> list[NestedCVFoldResult]:
     """Keep studies isolated; only the parent calls application callbacks."""
@@ -162,6 +166,7 @@ def run_parallel_folds[Config: KerasConfig](
                             n_trials=n_trials,
                             refits=refits,
                             space=space,
+                            checkpoint=checkpoint,
                         )
                     )
                 # Consume the final event from each fold before shutting down:
