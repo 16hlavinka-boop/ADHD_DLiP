@@ -22,55 +22,11 @@ from sklearn.metrics import (
 from adhd_dlip.services.experiments.compatibility import (
     _canonical,
     _fixed_parameters,
-    _validate_tuning,
 )
 from adhd_dlip.services.modeling.keras.config import (
     SHARED_TUNED_PARAMETERS,
     cnn_filter_profile,
 )
-
-
-@dataclass
-class RunResult:
-    """A model-independent record with predictions at its declared evaluation unit."""
-
-    model: str
-    dataset_id: str
-    dataset_path: str
-    parameters: dict[str, Any]
-    split: dict[str, list[int]]
-    metrics: dict[str, float]
-    confusion: list[list[int]]
-    history: dict[str, list[float]]
-    y_true: list[int]
-    y_prob: list[float]
-    versions: dict[str, str]
-    source_id: str | None = None
-    tuning_id: str | None = None
-    evaluation_unit: str = "trial"
-    aggregation_method: str | None = None
-    evaluation_ids: list[int] | None = None
-    threshold: float = 0.5
-    schema_version: int = 1
-    run_id: str = field(default_factory=lambda: uuid4().hex[:12])
-    created_at: str = field(
-        default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds")
-    )
-
-    @property
-    def comparison_key(self) -> str:
-        """Group only identical data, participant partitions, and evaluation rules."""
-        split = {name: sorted(ids) for name, ids in self.split.items()}
-        protocol = [
-            self.source_id or self.dataset_id,
-            split,
-            self.evaluation_unit,
-            self.threshold,
-            sorted(zip(self.evaluation_ids, self.y_true, strict=True))
-            if self.evaluation_ids is not None
-            else None,
-        ]
-        return hashlib.sha256(json.dumps(protocol, sort_keys=True).encode()).hexdigest()
 
 
 @dataclass
@@ -165,58 +121,8 @@ def evaluate_predictions(
     return metrics, matrix
 
 
-def save_run(result: RunResult, output_dir: Path) -> Path:
-    """Save one JSON record per run without overwriting an earlier result."""
-    payload = record_json(result)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / f"{result.run_id}.json"
-    with path.open("x", encoding="utf-8") as stream:
-        stream.write(payload)
-    return path
-
-
-def _validate_run(result: RunResult) -> None:
-    if (
-        result.schema_version != 1
-        or result.evaluation_unit not in {"trial", "participant"}
-        or result.threshold != 0.5
-    ):
-        raise ValueError("Unsupported result format.")
-    if set(result.split) != {"train", "validation", "test"}:
-        raise ValueError("Incomplete participant split.")
-    partitions = [set(ids) for ids in result.split.values()]
-    if any(not ids for ids in partitions) or any(
-        left & right for i, left in enumerate(partitions) for right in partitions[:i]
-    ):
-        raise ValueError("Participant splits must be non-empty and disjoint.")
-    if result.evaluation_unit == "participant":
-        if (
-            result.aggregation_method
-            not in {"attention_pooling", "mean_pooling", "mean_probability"}
-            or result.evaluation_ids is None
-            or len(result.evaluation_ids) != len(result.y_true)
-            or len(set(result.evaluation_ids)) != len(result.evaluation_ids)
-            or set(result.evaluation_ids) != set(result.split["test"])
-        ):
-            raise ValueError("Invalid participant-level evaluation record.")
-    elif result.aggregation_method is not None or result.evaluation_ids is not None:
-        raise ValueError("Trial-level records cannot contain participant aggregation.")
-    if set(result.metrics) != {"Accuracy", "Balanced accuracy", "ROC-AUC"}:
-        raise ValueError("Incomplete metrics.")
-    if not all(math.isfinite(v) and 0 <= v <= 1 for v in result.metrics.values()):
-        raise ValueError("Invalid metrics.")
-    metrics, matrix = evaluate_predictions(
-        np.asarray(result.y_true), np.asarray(result.y_prob, dtype=np.float64)
-    )
-    if matrix != result.confusion or any(
-        not math.isclose(value, result.metrics[name], abs_tol=1e-6)
-        for name, value in metrics.items()
-    ):
-        raise ValueError("Metrics do not match saved predictions.")
-
-
 def save_nested_cv_run(result: NestedCVRunResult, output_dir: Path) -> Path:
-    """Save a nested-CV record separately from single-split run records."""
+    """Save a nested-CV record with its per-fold predictions and studies."""
     payload = record_json(result)
     nested_dir = output_dir / "nested-cv"
     nested_dir.mkdir(parents=True, exist_ok=True)
@@ -419,71 +325,7 @@ def _validate_nested_tuning(
         raise ValueError("Nested tuning changed fixed model settings.")
 
 
-def load_runs(output_dir: Path) -> tuple[list[RunResult], list[str]]:
-    """Read saved runs and report unreadable records instead of hiding them."""
-    runs = []
-    errors = []
-    for path in sorted(output_dir.glob("*.json")):
-        try:
-            result = RunResult(**json.loads(path.read_text()))
-            _validate_run(result)
-            runs.append(result)
-        except (OSError, ValueError, TypeError, KeyError) as error:
-            errors.append(f"{path.name}: {error}")
-    return sorted(runs, key=lambda run: run.created_at, reverse=True), errors
-
-
-@dataclass
-class TuningResult:
-    """Reusable parameter selection, independent of any evaluated model run."""
-
-    model: str
-    dataset_id: str
-    dataset_path: str
-    parameters: dict[str, Any]
-    conditions: dict[str, Any]
-    study: dict[str, Any]
-    schema_version: int = 1
-    tuning_id: str = field(default_factory=lambda: uuid4().hex[:12])
-    created_at: str = field(
-        default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds")
-    )
-
-
-def save_tuning(result: TuningResult, output_dir: Path) -> Path:
-    """Save a standalone JSON artifact without overwriting an earlier study."""
-    payload = record_json(result)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    path = output_dir / f"{result.tuning_id}.json"
-    with path.open("x", encoding="utf-8") as stream:
-        stream.write(payload)
-    return path
-
-
-def load_tunings(output_dir: Path) -> tuple[list[TuningResult], list[str]]:
-    results = []
-    errors = []
-    for path in sorted(output_dir.glob("*.json")):
-        try:
-            results.append(load_tuning(path))
-        except (OSError, ValueError, TypeError, KeyError) as error:
-            errors.append(f"{path.name}: {error}")
-    return sorted(results, key=lambda result: result.created_at, reverse=True), errors
-
-
-def load_tuning(path: Path) -> TuningResult:
-    """Read and validate one saved tuning artifact."""
-    result = TuningResult(**json.loads(path.read_text()))
-    _validate_tuning(result)
-    return result
-
-
-def record_json(result: RunResult | NestedCVRunResult | TuningResult) -> str:
+def record_json(result: NestedCVRunResult) -> str:
     """Validate and serialize an experiment record for storage or download."""
-    if isinstance(result, RunResult):
-        _validate_run(result)
-    elif isinstance(result, NestedCVRunResult):
-        _validate_nested_cv_run(result)
-    else:
-        _validate_tuning(result)
+    _validate_nested_cv_run(result)
     return json.dumps(asdict(result), indent=2, allow_nan=False)

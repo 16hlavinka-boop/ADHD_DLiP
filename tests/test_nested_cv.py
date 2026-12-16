@@ -10,7 +10,6 @@ from adhd_dlip.services.experiments.records import (
     NestedCVRunResult,
     evaluate_predictions,
     load_nested_cv_runs,
-    load_runs,
     save_nested_cv_run,
 )
 from adhd_dlip.services.modeling.keras.config import CNNConfig
@@ -35,7 +34,7 @@ def test_subject_folds_keep_participants_together_and_stratified():
     assert sorted(held_out) == list(range(12))
 
 
-def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_path):
+def test_nested_cv_records_round_trip(tmp_path):
     y_true = [0, 1]
     y_prob = [0.2, 0.8]
     metrics, confusion = evaluate_predictions(
@@ -108,10 +107,9 @@ def test_nested_cv_records_round_trip_without_affecting_single_split_runs(tmp_pa
     assert len(runs) == 1
     assert runs[0].comparison_key == result.comparison_key
     assert runs[0].metrics_summary["Accuracy"] == (1.0, 0.0)
-    assert load_runs(output_dir) == ([], [])
 
 
-def test_nested_cnn_run_saves_fold_records_separately_from_single_split(tmp_path):
+def test_nested_cnn_run_saves_fold_records(tmp_path):
     pytest.importorskip("tensorflow")
 
     from adhd_dlip.services.modeling.keras.models.cnn import build_cnn
@@ -156,4 +154,3 @@ def test_nested_cnn_run_saves_fold_records_separately_from_single_split(tmp_path
     assert len(runs) == 1
     assert len(runs[0].folds) == 2
     assert all(fold.selected_epochs == 1 for fold in runs[0].folds)
-    assert load_runs(output_dir) == ([], [])

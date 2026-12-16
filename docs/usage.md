@@ -8,9 +8,9 @@ uv run adhd-dlip-dashboard
 ```
 
 The Data tab prepares and cleans pupil signals and extracts baseline features.
-CNN, LSTM, and baseline experiments have separate tabs. Saved results are
-available in Compare when their source data, participant partitions, and
-validation protocol match.
+CNN, LSTM, and baseline experiments have separate tabs and use nested
+cross-validation. Saved results are available in Compare when their source data
+and outer participant folds match.
 
 ## Use the library
 
@@ -46,8 +46,7 @@ Use `LSTMConfig` with the same experiment functions to run the LSTM.
 Nested CV selects parameters on inner participant folds and evaluates on outer
 folds. The trial budget applies per outer fold. Pooling and missingness settings
 stay fixed. Results include selected parameters, studies, predictions, and fold
-metrics. The dashboard also supports a single participant split and standalone
-holdout tuning; tuning artifacts are saved separately in `tuning/`.
+metrics. Nested CV is the evaluation workflow for every model family.
 
 Model inputs are averaged, standardized per trial, and zero-filled. An optional
 missingness channel marks windows with no observations. All trials from one
@@ -55,8 +54,8 @@ participant stay together in validation.
 
 For report tables and ROC plots, use `compare_runs` from
 `adhd_dlip.services.experiments.comparison`. It returns a DataFrame and a Plotly figure.
-Nested comparisons report fold means and sample standard deviations, with pooled
-out-of-fold ROC curves. Single-split and nested results are grouped separately.
+Comparisons report fold means and sample standard deviations, with pooled
+out-of-fold ROC curves.
 
 See the [Python API reference](api.md) for configurations and functions, and the
 [data guide](data.md) for preprocessing details.
@@ -80,8 +79,7 @@ space = CNNSearchSpace(
 run = run_nested_experiment(cleaned, config=CNNConfig(), search_space=space)
 ```
 
-Use `LSTMSearchSpace` for LSTM. `tune_experiment` accepts the same `search_space`
-argument. CNN depth is also limited by input length and pooling. Search settings
+Use `LSTMSearchSpace` for LSTM. CNN depth is also limited by input length and pooling. Search settings
 are saved in the study metadata alongside the actual candidate values.
 
 Baseline nested experiments accept a grid override per classifier:
@@ -116,7 +114,7 @@ table.to_csv("comparison.csv", index=False)
 roc.write_html("roc.html", include_plotlyjs=True)
 ```
 
-Comparisons require the same source, participant partitions, labels, and scoring
-rules. Outputs remain regular DataFrames, Plotly figures, and validated records;
+Comparisons require the same source, outer participant folds, labels, and
+scoring rules. Outputs remain regular DataFrames, Plotly figures, and validated records;
 report code does not need to import the dashboard. For fitted estimators or
 neural models, use the lower-level functions in `services.modeling`.

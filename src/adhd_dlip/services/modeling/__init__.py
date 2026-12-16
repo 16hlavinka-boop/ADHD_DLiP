@@ -8,11 +8,8 @@ from adhd_dlip.services.modeling.keras.config import (
     TrialPooling,
 )
 from adhd_dlip.services.modeling.run import (
-    run_baseline_experiment,
-    run_experiment,
     run_nested_baseline_experiment,
     run_nested_experiment,
-    tune_experiment,
 )
 
 __all__ = [
@@ -21,9 +18,6 @@ __all__ = [
     "TrialPooling",
     "CNNSearchSpace",
     "LSTMSearchSpace",
-    "run_experiment",
     "run_nested_experiment",
-    "tune_experiment",
-    "run_baseline_experiment",
     "run_nested_baseline_experiment",
 ]

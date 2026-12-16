@@ -3,16 +3,10 @@
 import math
 from collections.abc import Callable
 from dataclasses import asdict, replace
-from pathlib import Path
 from typing import Any
 
-import keras
-import numpy as np
 import optuna
 
-from adhd_dlip.services.data.provenance import dataset_fingerprint
-from adhd_dlip.services.experiments.compatibility import tuning_conditions
-from adhd_dlip.services.experiments.records import TuningResult
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
     CNNSearchSpace,
@@ -20,13 +14,6 @@ from adhd_dlip.services.modeling.keras.config import (
     LSTMSearchSpace,
     cnn_filter_profile,
 )
-from adhd_dlip.services.modeling.keras.fit import fit_sequence_model
-from adhd_dlip.services.modeling.keras.inputs import (
-    load_sequence_data,
-    make_subject_bags,
-    prepare_sequence_inputs,
-)
-from adhd_dlip.services.modeling.split import split_subjects
 
 
 def tune_parameters[Config: CNNConfig | LSTMConfig](
@@ -38,7 +25,7 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
 ) -> tuple[Config, dict[str, Any]]:
     """Minimize a caller-supplied validation loss, independently of data splits.
 
-    The scorer may use a holdout or aggregate inner-fold losses in nested CV.
+    The scorer aggregates inner-fold validation losses in nested CV.
     It must not use test participants. Model fitting and final evaluation belong
     to the caller; only candidate configurations and scores cross this boundary.
     On entry, input_length is the full-resolution length; candidates contain
@@ -127,77 +114,3 @@ def tune_parameters[Config: CNNConfig | LSTMConfig](
             for trial in study.trials
         ],
     }
-
-
-def tune_sequence_model[Config: CNNConfig | LSTMConfig](
-    input_dir: Path,
-    *,
-    config: Config,
-    build_model: Callable[[Config], keras.Model],
-    model_name: str,
-    n_trials: int,
-    search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
-) -> TuningResult:
-    """Select parameters on holdout validation without fitting a final test model."""
-    dataset_id = dataset_fingerprint(input_dir)
-    X, y, groups = load_sequence_data(input_dir)
-    config = replace(
-        config,
-        input_length=X.shape[1],
-        input_channels=2 if config.include_missingness_mask else 1,
-    )
-    partitions = split_subjects(y, groups, config.random_state)
-    train_rows = np.isin(groups, partitions[0])
-    val_rows = np.isin(groups, partitions[1])
-    split = {
-        name: ids.tolist()
-        for name, ids in zip(("train", "validation", "test"), partitions, strict=True)
-    }
-    conditions = tuning_conditions(config, model_name, split)
-
-    def score(candidate: Config) -> float:
-        X_train, train_mask, y_train = make_subject_bags(
-            prepare_sequence_inputs(
-                X[train_rows],
-                candidate.subsample_factor,
-                include_missingness_mask=candidate.include_missingness_mask,
-            ),
-            y[train_rows],
-            groups[train_rows],
-            partitions[0],
-        )
-        X_val, val_mask, y_val = make_subject_bags(
-            prepare_sequence_inputs(
-                X[val_rows],
-                candidate.subsample_factor,
-                include_missingness_mask=candidate.include_missingness_mask,
-            ),
-            y[val_rows],
-            groups[val_rows],
-            partitions[1],
-        )
-        _, history = fit_sequence_model(
-            candidate,
-            build_model,
-            (X_train, train_mask),
-            y_train,
-            (X_val, val_mask),
-            y_val,
-        )
-        return min(history["val_loss"])
-
-    selected, study = tune_parameters(
-        config, score, n_trials=n_trials, search_space=search_space
-    )
-    if dataset_fingerprint(input_dir) != dataset_id:
-        raise ValueError("Dataset files changed during tuning; run again.")
-    if conditions != tuning_conditions(config, model_name, split):
-        raise ValueError("Training conditions changed during tuning; run again.")
-    return TuningResult(
-        model=model_name,
-        dataset_id=dataset_id,
-        dataset_path=str(input_dir),
-        parameters=asdict(selected),
-        conditions=conditions,
-        study=study,
-    )

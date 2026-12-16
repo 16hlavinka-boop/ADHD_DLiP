@@ -28,6 +28,6 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ## Fitting models directly
 
-::: adhd_dlip.services.modeling.keras.fit.run_sequence_model
+::: adhd_dlip.services.modeling.keras.fit.fit_sequence_model
 
-::: adhd_dlip.services.modeling.sklearn.fit.run_baseline_models
+::: adhd_dlip.services.modeling.sklearn.models.estimators.build_baseline
