@@ -234,12 +234,16 @@ def render_data() -> Path:
             try:
                 progress = st.progress(0.0, text="Preparing participant images…")
 
-                def image_progress(done: int, total: int) -> None:
-                    progress.progress(
-                        done / total, text=f"Prepared {done}/{total} participant images"
-                    )
-
                 for seed in seeds:
+
+                    def image_progress(
+                        done: int, total: int, *, number: int = seed
+                    ) -> None:
+                        progress.progress(
+                            done / total,
+                            text=f"Row seed {number}: prepared {done}/{total} images",
+                        )
+
                     prepare_image_dataset(
                         image_input,
                         row_order_seed=seed,

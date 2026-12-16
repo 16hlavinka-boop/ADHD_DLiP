@@ -6,6 +6,7 @@ import streamlit as st
 
 from adhd_dlip.adapters.dashboard.data import _fingerprint
 from adhd_dlip.adapters.dashboard.results import _run_storage
+from adhd_dlip.services.data.heatmaps import row_order_seeds
 from adhd_dlip.services.data.images import IMAGE_MANIFEST, image_directory
 from adhd_dlip.services.experiments.api import (
     APIResponse,
@@ -13,12 +14,14 @@ from adhd_dlip.services.experiments.api import (
     evaluate_api_responses,
     find_api_response,
 )
+from adhd_dlip.services.experiments.api_evaluation import row_order_stability
 from adhd_dlip.services.experiments.reports import confusion_figure
 from adhd_dlip.services.modeling import (
     APIConfig,
     prepare_api_folds,
     run_api_batch,
     run_api_experiment,
+    run_api_row_order_check,
 )
 from adhd_dlip.services.modeling.api.config import default_proxy_url
 
@@ -117,6 +120,63 @@ def _batch_experiment(
             )
     if records:
         _show_results(records)
+
+
+def _row_order_check(
+    input_dir: Path, config: APIConfig, number: int, output_dir: Path, fingerprint: str
+) -> None:
+    with st.expander("Row-order check"):
+        seeds = row_order_seeds(config.row_order_seed)
+        st.caption(
+            f"Check fold {number} at row seeds {', '.join(map(str, seeds))}: "
+            "one request per seed, with the same references and prompt. "
+            "This reports stability, not a best seed; model variability can "
+            "also affect agreement. Completed matching responses are reused."
+        )
+        ready = all(
+            (image_directory(input_dir, row_order_seed=seed) / IMAGE_MANIFEST).is_file()
+            for seed in seeds
+        )
+        if not ready:
+            st.info("Prepare three row orders for this seed in the Data tab first.")
+        rerun = st.checkbox("Rerun all three orders", key="api_row_check_rerun")
+        context = (fingerprint, config, number, str(output_dir.resolve()))
+        previous = st.session_state.get("api_row_check")
+        records = previous[1] if previous is not None and previous[0] == context else []
+        if st.button("Check row orders", disabled=not ready, key="api_check_rows"):
+            records = []
+            st.session_state["api_row_check"] = (context, records)
+            progress = st.progress(0.0, text="Loading prepared row orders…")
+
+            def show_status(message: str) -> None:
+                progress.progress(len(records) / len(seeds), text=message)
+
+            try:
+                for record in run_api_row_order_check(
+                    input_dir,
+                    config=config,
+                    outer_fold=number,
+                    output_dir=output_dir,
+                    rerun=rerun,
+                    on_status=show_status,
+                ):
+                    records.append(record)
+                    progress.progress(
+                        len(records) / len(seeds),
+                        text=f"Processed {len(records)}/{len(seeds)} row orders",
+                    )
+            except (OSError, ValueError, TypeError, KeyError) as error:
+                st.error(f"Row-order check stopped after {len(records)}/3: {error}")
+        if records:
+            st.dataframe(
+                row_order_stability(records, base_seed=config.row_order_seed),
+                hide_index=True,
+            )
+            st.caption(
+                "Group 1 = ADHD, group 0 = non-ADHD. Abstentions are explicit; "
+                "incomplete checks cannot establish agreement. "
+                "Responses are saved with their seed in the usual results folder."
+            )
 
 
 def render_api_experiment(input_dir: Path) -> None:
@@ -246,6 +306,7 @@ def render_api_experiment(input_dir: Path) -> None:
             f"{name} · local participant {image.subject_id} · "
             + ("label withheld" if label is None else f"reference group {label}")
         )
+        _row_order_check(input_dir, config, number, output_dir, fingerprint)
         if scope == "All folds":
             _batch_experiment(input_dir, config, output_dir, fingerprint)
             return
