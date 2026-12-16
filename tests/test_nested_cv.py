@@ -70,7 +70,8 @@ def test_nested_cv_records_round_trip(tmp_path):
             parameters=asdict(
                 replace(
                     config,
-                    input_length=320,
+                    input_length=(config.input_length + config.subsample_factor - 1)
+                    // config.subsample_factor,
                     epochs=selected,
                     random_state=config.random_state + index * 2,
                 )
