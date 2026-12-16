@@ -1,4 +1,4 @@
-"""Image preview and explicit Gemini execution controls."""
+"""Held-out fold controls, reference previews, and saved Gemini results."""
 
 import os
 from pathlib import Path
@@ -14,173 +14,202 @@ from adhd_dlip.services.experiments.api import (
 )
 from adhd_dlip.services.modeling import (
     APIConfig,
-    prepare_participant_image,
+    prepare_api_folds,
     run_api_batch,
     run_api_experiment,
 )
-from adhd_dlip.services.modeling.api.inputs import available_participants
 
 
-def _show_response(record: APIResponse) -> None:
-    """Share the response and download view between single and batch runs."""
-    st.subheader("Response")
-    st.caption(f"Saved {record.created_at} · {record.request['model']}")
-    st.text(record.text or "No text returned.")
-    if not record.complete:
-        st.warning("The response is incomplete. See the saved provider details.")
-    with st.expander("Response details"):
-        st.json(record.response)
-    st.download_button(
-        "Download response record",
-        record.to_json(),
-        file_name=f"{record.run_id}.json",
-        mime="application/json",
-        key="api_download_response",
+def _show_results(records: list[APIResponse]) -> None:
+    """Show only held-out predictions, retaining raw outputs for inspection."""
+    st.subheader("Held-out participant results")
+    st.dataframe(
+        api_response_rows(records),
+        hide_index=True,
+        column_config={"predicted_group": st.column_config.NumberColumn(format="%d")},
     )
+    st.caption(
+        "Research groups: ADHD = 1, non-ADHD = 0. Blank predictions mean abstention "
+        "or an incomplete/invalid response. Scores are uncalibrated, not diagnoses."
+    )
+    with st.expander("Inspect a fold response"):
+        selected = st.selectbox(
+            "Outer fold",
+            [record.request["outer_fold"] for record in records],
+            key="api_result_fold",
+        )
+        record = next(
+            record for record in records if record.request["outer_fold"] == selected
+        )
+        st.caption(f"Saved {record.created_at} · {record.request['model']}")
+        st.text(record.text or "No text returned.")
+        if not record.complete:
+            st.warning(
+                "Incomplete response or invalid assessment rows; see the raw output."
+            )
+        st.json({"request": record.request, "response": record.response})
+        st.download_button(
+            "Download fold record",
+            record.to_json(),
+            file_name=f"{record.run_id}.json",
+            mime="application/json",
+            key="api_download_response",
+        )
 
 
 def _batch_experiment(
-    input_dir: Path,
-    config: APIConfig,
-    output_dir: Path,
-    participants: list[int],
-    fingerprint: str,
+    input_dir: Path, config: APIConfig, output_dir: Path, fingerprint: str
 ) -> None:
-    rerun = st.checkbox("Rerun completed participants", key="api_rerun_all")
+    rerun = st.checkbox("Rerun completed folds", key="api_rerun_all")
     st.caption(
-        f"{len(participants)} participants; at most one request each. "
-        "Completed matching responses are reused unless rerunning. "
-        "The batch stops on the first error; saved responses allow resuming."
+        f"{config.outer_folds} folds; one request per fold. Completed matching "
+        "responses are reused unless rerunning. The first error stops the batch; "
+        "saved responses allow resuming."
     )
-    context = (fingerprint, config.model, config.prompt, str(output_dir.resolve()))
-    previous = st.session_state.get("api_batch")
+    context = (fingerprint, config, str(output_dir.resolve()))
+    previous = st.session_state.get("api_fold_batch")
     records = previous[1] if previous is not None and previous[0] == context else []
-    if st.button("Run all participants", key="api_run_all"):
+    if st.button("Run all folds", key="api_run_all"):
         records = []
-        st.session_state["api_batch"] = (context, records)
-        progress = st.progress(0.0, text="Preparing participants…")
+        st.session_state["api_fold_batch"] = (context, records)
+        progress = st.progress(0.0, text="Preparing folds…")
         try:
             for record in run_api_batch(
                 input_dir, config=config, output_dir=output_dir, rerun=rerun
             ):
                 records.append(record)
                 progress.progress(
-                    len(records) / len(participants),
+                    len(records) / config.outer_folds,
                     text=(
-                        f"Processed {len(records)}/{len(participants)} participants "
+                        f"Processed {len(records)}/{config.outer_folds} folds "
                         "(including reused responses)"
                     ),
                 )
-            st.success("All participant responses are saved.")
+            st.success("All fold responses are saved.")
         except (OSError, ValueError, TypeError, KeyError) as error:
             st.error(
-                f"Batch stopped after {len(records)}/{len(participants)} participants: "
+                f"Batch stopped after {len(records)}/{config.outer_folds} folds: "
                 f"{error}"
             )
     if records:
-        st.subheader("Participant results")
-        st.dataframe(
-            api_response_rows(records),
-            hide_index=True,
-            column_config={
-                "predicted_group": st.column_config.NumberColumn(format="%d")
-            },
-        )
-        st.caption(
-            "Research groups: ADHD = 1, non-ADHD = 0. Blank predictions mean "
-            "abstention, incomplete output, or no valid JSON group. "
-            "These outputs are not diagnoses."
-        )
-        with st.expander("Inspect a response"):
-            subject = st.selectbox(
-                "Participant response",
-                [record.request["subject_id"] for record in records],
-                key="api_batch_subject",
-            )
-            _show_response(
-                next(
-                    record
-                    for record in records
-                    if record.request["subject_id"] == subject
-                )
-            )
+        _show_results(records)
 
 
 def render_api_experiment(input_dir: Path) -> None:
-    """Preview the exact input and reuse matching saved responses on reruns."""
+    """Preview fold images and explicitly send references plus held-out assessments."""
     input_dir = Path(
         st.text_input("Pupil dataset", str(input_dir), key="api_dataset")
     ).expanduser()
     model = st.text_input("Model", APIConfig.model, key="api_model")
     prompt = st.text_area("Prompt", APIConfig.prompt, height=180, key="api_prompt")
+    with st.expander("Validation"):
+        columns = st.columns(3)
+        outer_folds = columns[0].number_input(
+            "Outer folds",
+            min_value=2,
+            value=APIConfig.outer_folds,
+            key="api_outer_folds",
+        )
+        seed = columns[1].number_input(
+            "Random seed",
+            min_value=0,
+            max_value=2**32 - 1,
+            value=APIConfig.random_state,
+            key="api_seed",
+        )
+        references = columns[2].number_input(
+            "References per group",
+            min_value=1,
+            value=APIConfig.references_per_group,
+            help=(
+                "Balanced, seeded selection from outer training participants; "
+                "capped at the smaller available training class."
+            ),
+            key="api_references",
+        )
     output_dir = _run_storage(key="api")
     st.caption(
-        "Use a Gemini API key from a free-tier project. "
-        "Requests stop on quota errors, without automatic retries or model changes."
+        "Each request contains labeled training references and one held-out fold. "
+        "Use a Gemini free-tier project; requests stop on quota errors."
     )
     try:
-        config = APIConfig(model=model, prompt=prompt)
+        config = APIConfig(
+            model=model,
+            prompt=prompt,
+            outer_folds=int(outer_folds),
+            random_state=int(seed),
+            references_per_group=int(references),
+        )
         if not all(
             (input_dir / name).is_file() for name in ("X.npy", "trials.parquet")
         ):
             st.info("Choose a pupil dataset, or prepare one in the Data tab.")
             return
-        participants = available_participants(input_dir)
-        if not participants:
-            st.info("This dataset contains no participants.")
-            return
         scope = st.radio(
-            "Run for",
-            ["Selected participant", "All participants"],
-            horizontal=True,
-            key="api_scope",
+            "Run for", ["Selected fold", "All folds"], horizontal=True, key="api_scope"
         )
-        subject = st.selectbox("Preview participant", participants, key="api_subject")
+        number = st.selectbox(
+            "Preview outer fold", list(range(1, config.outer_folds + 1)), key="api_fold"
+        )
         fingerprint = _fingerprint(input_dir)
-        context = (str(input_dir.resolve()), fingerprint, subject)
-        if st.button("Preview image", key="api_preview_button"):
-            with st.spinner("Preparing participant image…"):
-                image = prepare_participant_image(input_dir, subject)
-                st.session_state["api_preview"] = (context, image)
-        preview = st.session_state.get("api_preview")
+        context = (
+            str(input_dir.resolve()),
+            fingerprint,
+            number,
+            config.outer_folds,
+            config.random_state,
+            config.references_per_group,
+        )
+        if st.button("Preview fold", key="api_preview_button"):
+            with st.spinner("Preparing fold images…"):
+                fold = next(
+                    prepare_api_folds(input_dir, config=config, outer_fold=number)
+                )
+                st.session_state["api_fold_preview"] = (context, fold)
+        preview = st.session_state.get("api_fold_preview")
         if preview is None or preview[0] != context:
-            st.info("Preview the image before sending a request.")
+            st.info("Preview a fold before sending requests.")
             return
-        image = preview[1]
+        fold = preview[1]
+        st.caption(
+            f"{len(fold.references)} labeled training references · "
+            f"{len(fold.assessments)} held-out assessments. "
+            "Assessment labels are never sent."
+        )
+        images = fold.named_images
+        image_index = st.selectbox(
+            "Preview image",
+            list(range(len(images))),
+            format_func=lambda index: images[index][0],
+            key="api_preview_image",
+        )
+        name, image, label = images[image_index]
         st.image(image.png)
         st.caption(
-            f"{image.n_trials} trials, one per horizontal strip. "
-            "Gray marks missing bins. "
-            "Only this PNG and the prompt are sent, without participant IDs or labels."
+            f"{name} · local participant {image.subject_id} · "
+            + ("label withheld" if label is None else f"reference group {label}")
         )
-        has_key = bool(os.environ.get("GEMINI_API_KEY", "").strip())
-        if not has_key:
+        if not os.environ.get("GEMINI_API_KEY", "").strip():
             st.info(
-                "Set GEMINI_API_KEY in .env or your environment, "
-                "then restart the dashboard."
+                "Set GEMINI_API_KEY in .env or your environment and restart to "
+                "send new requests. Saved responses can still be reused."
             )
-        if scope == "All participants":
-            st.caption(
-                "The preview shows the selected participant. All participants use "
-                "the same image settings and prompt, in independent requests."
-            )
-            _batch_experiment(input_dir, config, output_dir, participants, fingerprint)
+        if scope == "All folds":
+            _batch_experiment(input_dir, config, output_dir, fingerprint)
             return
-        record, errors = find_api_response(image, config, output_dir)
+        record, errors = find_api_response(fold, config, output_dir)
         for error in errors:
             st.warning(f"Skipped unreadable API response: {error}")
         if st.button(
-            "Run again" if record is not None else "Send to Gemini",
-            key="api_run",
-            disabled=not has_key,
+            "Run fold again" if record is not None else "Run fold", key="api_run"
         ):
             with st.spinner("Waiting for Gemini…"):
                 record = run_api_experiment(
-                    image, config=config, output_dir=output_dir, rerun=True
+                    fold, config=config, output_dir=output_dir, rerun=record is not None
                 )
-            st.success("Response saved.")
+            st.success("Fold response saved.")
         if record is not None:
-            _show_response(record)
+            _show_results([record])
     except ModuleNotFoundError:
         st.error("Install API image dependencies with uv sync --all-extras.")
     except (OSError, ValueError, TypeError, KeyError) as error:

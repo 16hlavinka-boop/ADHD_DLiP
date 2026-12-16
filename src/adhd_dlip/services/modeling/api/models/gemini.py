@@ -8,27 +8,38 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from adhd_dlip.services.modeling.api.config import APIConfig
+from adhd_dlip.services.modeling.api.inputs import APIFold
 
 # Pin the documented response shape (model_output steps contain text content).
 API_REVISION = "2026-05-20"
-MAX_OUTPUT_TOKENS = 2048
+MAX_OUTPUT_TOKENS = 8192
 
 
-def generate_response(png: bytes, config: APIConfig) -> dict[str, Any]:
-    """Send only the prompt and PNG. Read credentials from GEMINI_API_KEY."""
+def generate_response(fold: APIFold, config: APIConfig) -> dict[str, Any]:
+    """Send reference labels and heatmaps, withholding all assessment labels."""
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise ValueError("Set GEMINI_API_KEY to a key from a free-tier project.")
+    inputs: list[dict[str, Any]] = [{"type": "text", "text": config.prompt}]
+    for name, image, label in fold.named_images:
+        description = (
+            f"ASSESSMENT {name}: research-group label withheld."
+            if label is None
+            else f"REFERENCE {name}: research group = {label} (ADHD=1, non-ADHD=0)."
+        )
+        inputs.extend(
+            [
+                {"type": "text", "text": description},
+                {
+                    "type": "image",
+                    "mime_type": "image/png",
+                    "data": base64.b64encode(image.png).decode("ascii"),
+                },
+            ]
+        )
     payload = {
         "model": config.model,
-        "input": [
-            {"type": "text", "text": config.prompt},
-            {
-                "type": "image",
-                "mime_type": "image/png",
-                "data": base64.b64encode(png).decode("ascii"),
-            },
-        ],
+        "input": inputs,
         "store": False,
         "generation_config": {"max_output_tokens": MAX_OUTPUT_TOKENS},
     }

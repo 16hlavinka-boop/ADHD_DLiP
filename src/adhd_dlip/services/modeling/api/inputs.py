@@ -133,12 +133,6 @@ def prepare_api_folds(
         )
 
 
-def available_participants(input_dir: Path) -> list[int]:
-    """List participant identifiers without loading signal arrays."""
-    table = pq.read_table(input_dir / "trials.parquet", columns=["subject_id"])
-    return sorted(set(table["subject_id"].to_pylist()))
-
-
 def prepare_participant_image(input_dir: Path, subject_id: int) -> ParticipantImage:
     """Render separate trials as an annotation-free heatmap in metadata order.
 
