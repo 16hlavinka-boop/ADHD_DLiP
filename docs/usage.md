@@ -39,8 +39,8 @@ The default model has three 1×3 convolution blocks with 8/16/32 filters. Kernel
 and max pooling operate only along samples within each trial. A masked mean
 aggregates the trial features before dropout and a binary output, so predictions
 are invariant to trial-row permutations. Numeric inputs use the same seeded
-shuffle as PNG preparation (seed 42). The default input search uses 8/16/32
-samples per bin; eight matches the API heatmaps. Parameters
+shuffle as PNG preparation (seed 42). The fixed default uses 16 samples per bin;
+the input search includes 8/16/20/32/40. Eight matches the API heatmaps. Parameters
 can be fixed or tuned using the shared controls. Nested CV, live progress, saved
 runs, and Compare work the same way as for the other Keras classifiers.
 
@@ -307,10 +307,22 @@ See the [Python API reference](api.md) for configurations and functions, and the
 
 ## Parameter defaults and overrides
 
-`CNNConfig` and `LSTMConfig` share input and fitting defaults, including early
-stopping `patience`. The dashboard reads these defaults too. Model settings and
-search specifications live in `services.modeling.keras.config`; shared trial/fold
-defaults live in `services.modeling.config`.
+The dashboard and library use the same model defaults. All Keras models use
+participant batches of four, up to 50 epochs, and early-stopping patience five.
+CNN and LSTM enable the missingness mask and use mean trial pooling.
+
+| Model | Layers | Subsampling factor | Learning rate |
+| --- | --- | --- | --- |
+| CNN | 4, ELU, base width 16 | 20 | 0.001 |
+| LSTM | 2, 32 units | 80 | 0.003 |
+| Image CNN | 3, ReLU, widths 8/16/32 | 16 | 0.001 |
+
+The default search budget is 30 trials per outer fold. Searches include zero
+dropout, participant batches 1/2/4/8, and model-specific sampling and depth
+ranges. CNN widths include 8/16/32/64 and LSTM units include 16/32/64/128.
+These are starting choices for inner-fold selection, not validated optima.
+Model settings and search specifications live in `services.modeling.keras.config`;
+shared trial/fold defaults live in `services.modeling.config`.
 
 `search_space` is a JSON-serializable mapping. Listed parameters are tuned on the
 inner folds; omitted parameters keep their configuration values:
@@ -318,12 +330,12 @@ inner folds; omitted parameters keep their configuration values:
 ```python
 run = run_nested_experiment(
     cleaned,
-    config=CNNConfig(subsample_factor=5),
-    n_trials=10,
+    config=CNNConfig(),
+    n_trials=30,
     search_space={
-        "dropout": {"type": "float", "low": 0.1, "high": 0.5, "step": 0.1},
+        "dropout": {"type": "float", "low": 0.0, "high": 0.5, "step": 0.1},
         "pooling": {"type": "categorical", "choices": ["attention", "mean"]},
-        "n_layers": {"type": "int", "low": 1, "high": 3},
+        "n_layers": {"type": "int", "low": 2, "high": 6},
     },
 )
 ```
@@ -356,6 +368,8 @@ baselines = run_nested_baseline_experiment(
 
 Unspecified classifiers use their declared default grids. Estimator defaults
 come from sklearn; the logistic regression iteration limit remains explicit.
+The SVM grid compares linear/RBF kernels and unweighted/balanced classes with
+`gamma="scale"`; Gaussian NB and logistic regression include strong regularization.
 
 ## Report tables and figures
 
