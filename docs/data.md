@@ -5,7 +5,12 @@ Use the dashboard's Data tab or these library functions:
 ```python
 from pathlib import Path
 
-from adhd_dlip.services.data import clean_dataset, inspect_dataset, prepare_dataset
+from adhd_dlip.services.data import (
+    clean_dataset,
+    inspect_dataset,
+    prepare_dataset,
+    prepare_image_dataset,
+)
 from adhd_dlip.services.features import load_feature_dataset, prepare_feature_dataset
 
 prepared = prepare_dataset(data_dir=Path("data"))
@@ -13,6 +18,7 @@ report = inspect_dataset(prepared)
 cleaned = clean_dataset(prepared, Path("data/cleaned"), max_gap=500)
 feature_path = prepare_feature_dataset(prepared, Path("data/feature_engineered"))
 features = load_feature_dataset(feature_path.parent)
+images = prepare_image_dataset(cleaned)
 ```
 
 Preparation downloads the
@@ -27,6 +33,7 @@ stay in `data/processed/`.
 | `data/prepared/trials.parquet` | Matching trial details; `signal_row` maps each trial to a row in `X.npy`. |
 | `data/cleaned/` | Cleaned signals and aligned trial metadata. |
 | `data/feature_engineered/features.parquet` | Per-trial features for baseline classifiers. |
+| `data/cleaned/images/` | Participant heatmap PNGs and a provenance manifest for LLM experiments. |
 
 ## Cleaning and model inputs
 
@@ -50,6 +57,20 @@ FFT and autoregressive features use the span between the first and last observed
 samples, whose duration can vary by trial. These features are missing if internal
 gaps remain. Participant averages omit missing trial features; remaining missing
 feature values are imputed using training participants only.
+
+## Participant images
+
+Use **Prepare LLM images** in the Data tab, or `prepare_image_dataset(dataset)`.
+It saves one PNG per participant and `images/manifest.json` under that dataset.
+Images preserve separate trials, with eight-sample bins, four-pixel trial rows,
+and a fixed −4 to +4 viridis scale without annotations. Missing bins are gray.
+The manifest records dataset/source fingerprints, participant IDs, trial counts,
+image settings, and PNG hashes. Labels are not embedded in the images or manifest.
+
+Matching images are reused. Preparation regenerates stale or damaged artifacts;
+LLM experiments only load prepared images and reject mismatches. Signal files are
+unchanged. `load_image_dataset(dataset)` returns the same images used by previews
+and Gemini requests.
 
 ## Load aligned trials
 

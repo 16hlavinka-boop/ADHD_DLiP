@@ -51,7 +51,12 @@ the loss histories so **Learning curves** can redraw the loss chart per fold.
 
 ## Image-and-prompt API experiment
 
-In **Exp: LLM**, choose a pupil dataset, edit **Model** and **Prompt**, and set
+First select a pupil dataset under **Data → Prepare LLM images** and click
+**Prepare images**. PNGs and their manifest are saved under that dataset's
+`images/` folder and reused when they match. Preparation reports participant
+progress; experiments load saved images without rendering them again.
+
+In **Exp: LLM**, choose that pupil dataset, edit **Model** and **Prompt**, and set
 outer folds, random seed, and references per group under **Validation**. Click
 **Preview fold** and select an image to inspect. Each image is a heatmap with one row per
 trial in dataset order. Consecutive groups of eight samples are averaged within
@@ -90,7 +95,11 @@ need no key. The default model is
 `gemini-4-hydrogen`; model availability and quotas depend on the project. Keep
 billing disabled to stay on the free tier. The app does not check billing status.
 Requests start only through **Run fold**, **Run fold again**, or **Run all folds**,
-with no automatic retries or model fallback. Each request contains:
+without model fallback. Temporary HTTP 408, 500, 502, 503, and 504 errors receive
+up to three retries with 2, 4, and 8 second base waits plus 0–2 seconds of jitter.
+Attempt numbers and retry countdowns appear for both single-fold and batch runs.
+Quota (429), authentication, and other client errors stop immediately. Each
+request uses a 120-second network timeout. Each request contains:
 
 - A balanced, seeded sample of labeled **training** participants: three per group
   by default, capped at the smaller available training class.
@@ -108,9 +117,10 @@ assessment image and shows reference labels separately from the PNG.
 Select **All folds** under **Run for** to assess the whole dataset.
 **Run all folds** reports fold progress and saves each response immediately.
 Completed matching responses are reused unless **Rerun completed folds** is
-checked. The first error, including a quota limit, stops the batch while keeping
-saved responses. Run it again to resume through completed matches. Cached batches
-need no key; an uncached fold requires one. Editing controls never starts a request.
+checked. An error that cannot be retried, or exhausting the retry limit, stops
+the batch while keeping saved responses. Run it again to resume through completed
+matches. Cached batches need no key; an uncached fold requires one. Editing
+controls never starts a request.
 
 The default prompt describes the encoding and reference-based task. It requests
 one JSON object with a `predictions` array: exactly one entry per assessment image,
@@ -158,6 +168,7 @@ From a notebook or report:
 
 ```python
 from pathlib import Path
+from adhd_dlip.services.data import prepare_image_dataset
 from adhd_dlip.services.modeling import (
     APIConfig,
     prepare_api_folds,
@@ -165,6 +176,7 @@ from adhd_dlip.services.modeling import (
 )
 
 config = APIConfig(outer_folds=5, references_per_group=3, random_state=42)
+prepare_image_dataset(Path("data/cleaned"))
 fold = next(prepare_api_folds(Path("data/cleaned"), config=config, outer_fold=1))
 response = run_api_experiment(fold, config=config)
 print(response.text)

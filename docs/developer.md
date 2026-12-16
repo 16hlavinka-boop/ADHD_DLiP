@@ -21,7 +21,7 @@ controls and presentation. Services do not import adapters.
 | --- | --- |
 | `services.data.ingestion` | Download, convert MATLAB, and export prepared arrays. |
 | `services.data.preprocessing` | Clean datasets and transform signal arrays. |
-| `services.data` | Generic loading, inspection, and source identity. |
+| `services.data` | Generic loading, inspection, source identity, and prepared heatmap PNGs. |
 | `adhd_dlip.features` | Per-trial feature formulas. |
 | `services.features` | Feature-dataset preparation and storage. |
 | `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
@@ -67,7 +67,8 @@ See the [Python API](api.md), [documentation setup](documentation.md), and
 
 API experiments use the [Gemini Interactions API](https://aistudio.google.com/docs/interactions-overview)
 and reuse generic data loading, provenance, and outer participant splits. The API
-backend selects balanced, seeded training references and sends their labeled
+backend loads participant PNGs from `services.data.images`, selects balanced,
+seeded training references, and sends their labeled
 heatmaps together with one entire unlabeled held-out fold. Anonymous image names
 are mapped to local participant IDs only in the saved manifest. No reference or
 prompt settings are selected on held-out data. `experiments.api` validates complete
@@ -82,3 +83,9 @@ by the library. Credentials come from the environment, and matching includes the
 ordered images, reference labels, partitions, split settings, model, prompt, data
 identity, API revision, and output-token limit. The only extra dependency is
 Matplotlib (`api` extra), used for static PNG rendering without a browser.
+Image preparation saves reusable PNGs and a dataset/settings/hash manifest under
+the input dataset's `images/` folder. Model execution never renders images.
+The Gemini client retries temporary HTTP failures at most three times with
+exponential backoff and jitter; transport status callbacks report attempts and
+countdowns without coupling services to Streamlit. Quota and credential failures
+are not retried. Prepared images and response records share atomic file writes.
