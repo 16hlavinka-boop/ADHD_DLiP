@@ -1,6 +1,5 @@
-"""Held-out fold controls, reference previews, and saved Gemini results."""
+"""Held-out fold controls, reference previews, and saved UvA proxy results."""
 
-import os
 from pathlib import Path
 
 import streamlit as st
@@ -21,6 +20,7 @@ from adhd_dlip.services.modeling import (
     run_api_batch,
     run_api_experiment,
 )
+from adhd_dlip.services.modeling.api.config import default_proxy_url
 
 
 def _show_results(records: list[APIResponse]) -> None:
@@ -126,7 +126,19 @@ def render_api_experiment(input_dir: Path) -> None:
     input_dir = Path(
         st.text_input("Pupil dataset", str(input_dir), key="api_dataset")
     ).expanduser()
-    model = st.text_input("Model", APIConfig.model, key="api_model")
+    connection = st.columns(2)
+    proxy_url = connection[0].text_input(
+        "Proxy URL",
+        default_proxy_url(),
+        key="api_proxy_url",
+        help="Root URL of the running UvA AI proxy, without /v1.",
+    )
+    model = connection[1].text_input(
+        "Model",
+        APIConfig.model,
+        key="api_model",
+        help="Use a full image-capable model ID from the proxy's /v1/models endpoint.",
+    )
     prompt = st.text_area("Prompt", APIConfig.prompt, height=180, key="api_prompt")
     with st.expander("Validation"):
         columns = st.columns(3)
@@ -156,11 +168,13 @@ def render_api_experiment(input_dir: Path) -> None:
     output_dir = _run_storage(key="api")
     st.caption(
         "Each request contains labeled training references and one held-out fold. "
-        "Use a Gemini free-tier project; requests stop on quota errors."
+        "Start the UvA AI proxy with your UvA session first. "
+        "No API key is needed here; requests stop on quota errors."
     )
     try:
         config = APIConfig(
             model=model,
+            proxy_url=proxy_url,
             prompt=prompt,
             outer_folds=int(outer_folds),
             random_state=int(seed),
@@ -218,11 +232,6 @@ def render_api_experiment(input_dir: Path) -> None:
             f"{name} · local participant {image.subject_id} · "
             + ("label withheld" if label is None else f"reference group {label}")
         )
-        if not os.environ.get("GEMINI_API_KEY", "").strip():
-            st.info(
-                "Set GEMINI_API_KEY in .env or your environment and restart to "
-                "send new requests. Saved responses can still be reused."
-            )
         if scope == "All folds":
             _batch_experiment(input_dir, config, output_dir, fingerprint)
             return
