@@ -6,6 +6,7 @@ import multiprocessing as mp
 import pickle
 from collections.abc import Callable
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
+from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
 from queue import Empty
@@ -46,6 +47,16 @@ def _report(event: TrainingProgress) -> None:
     if _cancelled.is_set():
         raise RuntimeError("Outer-fold training was cancelled.")
     _events.put(event)
+
+
+def _kill_workers(executor: ProcessPoolExecutor) -> None:
+    # Python 3.12/3.13 lack kill_workers(); keep this access local to cleanup.
+    processes = executor._processes
+    if processes is not None:
+        for process in list(processes.values()):
+            with suppress(ProcessLookupError):
+                process.kill()
+    # The executor context joins the workers and releases its queues.
 
 
 def _run_fold[Config: KerasConfig](
@@ -152,6 +163,7 @@ def run_parallel_folds[Config: KerasConfig](
                 cancelled.set()
                 for future in pending:
                     future.cancel()
+                _kill_workers(executor)
                 raise
     finally:
         events.close()
