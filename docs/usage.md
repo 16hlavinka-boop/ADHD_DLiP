@@ -23,7 +23,9 @@ the run button summarizes what is tuned and how many model fits a run needs.
 Exp: Baseline uses the same layout: choose classifiers, set folds under
 **Validation** and the seed under **Run settings**. **Hyperparameter grids**
 lists comma-separated candidate values per classifier, starting from the
-defaults. Saved runs are shown only when the folds, seed, and grid match.
+defaults. Saved runs are shown only when the folds, seed, and grid match. With
+several classifiers, a comparison table and pooled ROC curves come first, and
+each classifier's details have their own tab.
 
 A saved run is shown when the whole configuration matches, including the
 implementation and runtime versions. Otherwise the tab offers **Tune and run

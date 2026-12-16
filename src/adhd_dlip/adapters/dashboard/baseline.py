@@ -14,6 +14,8 @@ from adhd_dlip.services.data.provenance import (
     feature_dataset_fingerprint,
 )
 from adhd_dlip.services.experiments import (
+    NestedCVRunResult,
+    compare_runs,
     find_baseline_run,
     load_nested_cv_runs,
     save_nested_cv_run,
@@ -204,8 +206,29 @@ def _nested_baseline_experiment(input_dir: Path, fingerprint: str) -> None:
             st.rerun()
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Nested-CV experiment failed: {error}")
-    for classifier, match in matches.items():
-        if match is not None:
-            _show_nested_cv_result(
-                match, key=f"baseline-nested-{BASELINE_CLASSIFIERS[classifier]}"
-            )
+    _show_baseline_results([run for run in matches.values() if run is not None])
+
+
+def _show_baseline_results(runs: list[NestedCVRunResult]) -> None:
+    """Compare classifiers at a glance, with each one's details in its own tab."""
+    if not runs:
+        return
+    if len(runs) >= 2:
+        st.subheader("Classifier comparison")
+        table, roc = compare_runs(runs)
+        metrics = [name for name in runs[0].metrics_summary]
+        columns = ["Model", "Trials per fold"] + [
+            column for name in metrics for column in (name, f"{name} SD")
+        ]
+        st.dataframe(table[columns], hide_index=True)
+        st.caption(
+            "Outer-fold means and sample standard deviations; ROC curves pool "
+            "out-of-fold predictions. Trials per fold is the grid size."
+        )
+        st.plotly_chart(roc)
+    if len(runs) == 1:
+        _show_nested_cv_result(runs[0], key=f"baseline-nested-{runs[0].model}")
+        return
+    for tab, run in zip(st.tabs([run.model for run in runs]), runs, strict=True):
+        with tab:
+            _show_nested_cv_result(run, key=f"baseline-nested-{run.model}")
