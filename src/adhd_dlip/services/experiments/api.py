@@ -7,12 +7,13 @@ from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryFile
+from tempfile import TemporaryFile
 from typing import Any
 from uuid import uuid4
 
 import numpy as np
 
+from adhd_dlip.services.artifacts import atomic_write
 from adhd_dlip.services.experiments.evaluation import evaluate_predictions
 from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.api.inputs import APIFold
@@ -107,20 +108,6 @@ def _request_id(request: dict[str, Any]) -> str:
     ).hexdigest()
 
 
-def _atomic_write(path: Path, content: bytes) -> None:
-    temporary = None
-    try:
-        with NamedTemporaryFile(
-            dir=path.parent, prefix=".", suffix=".tmp", delete=False
-        ) as stream:
-            temporary = Path(stream.name)
-            stream.write(content)
-        temporary.replace(path)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
-
-
 def _request_metadata(fold: APIFold, config: APIConfig) -> dict[str, Any]:
     first_image = fold.references[0][0]
     return {
@@ -178,7 +165,7 @@ def find_api_response(
             if not record.y_true:
                 record.y_true = fold.y_true
                 record.dataset_path = fold.dataset_path
-                _atomic_write(path, record.to_json().encode("utf-8"))
+                atomic_write(path, record.to_json().encode("utf-8"))
             if not completed_only or record.complete:
                 records.append(record)
         except (OSError, ValueError, TypeError, KeyError) as error:
@@ -225,7 +212,7 @@ def prepare_api_response_directory(
             if image_path.read_bytes() != image.png:
                 raise ValueError("Saved fold image does not match this request.")
         else:
-            _atomic_write(image_path, image.png)
+            atomic_write(image_path, image.png)
     with TemporaryFile(dir=directory) as stream:
         stream.write(b"\0")
         stream.flush()
@@ -246,7 +233,7 @@ def save_api_response(
         dataset_path=fold.dataset_path,
     )
     directory = prepare_api_response_directory(fold, config, output_dir)
-    _atomic_write(directory / f"{record.run_id}.json", record.to_json().encode("utf-8"))
+    atomic_write(directory / f"{record.run_id}.json", record.to_json().encode("utf-8"))
     return record
 
 
