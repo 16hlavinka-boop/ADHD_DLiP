@@ -110,9 +110,7 @@ def tune_parameters[Config: KerasConfig](
 
     study = optuna.create_study(
         direction="minimize",
-        sampler=optuna.samplers.TPESampler(
-            seed=config.random_state, n_startup_trials=3
-        ),
+        sampler=optuna.samplers.TPESampler(seed=config.random_state),
     )
     candidates: dict[int, Config] = {}
     values_by_trial: dict[int, dict[str, Any]] = {}
