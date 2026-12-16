@@ -45,7 +45,14 @@ def confusion_figure(matrix: list[list[int]]) -> go.Figure:
             hovertemplate="Actual: %{y}<br>Predicted: %{x}<br>%{text}<extra></extra>",
         )
     )
-    figure.update_layout(xaxis_title="Predicted group", yaxis_title="Actual group")
+    figure.update_layout(
+        xaxis_title="Predicted group",
+        yaxis_title="Actual group",
+        width=120 + 95 * len(matrix[0]),
+        height=210,
+        margin={"l": 105, "r": 15, "t": 10, "b": 50},
+        font={"size": 11},
+    )
     figure.update_yaxes(autorange="reversed")
     return figure
 
