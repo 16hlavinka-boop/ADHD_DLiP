@@ -28,9 +28,12 @@ the run button summarizes what is tuned and how many model fits a run needs.
 **Exp: Image CNN** uses a 2D numeric pupil heatmap per participant. It shares
 `prepare_pupil_heatmap` with the API's PNG renderer: trial rows, sample bins,
 fixed −4 to +4 clipping, and missing bins have the same meaning. The CNN divides
-values by 4 and adds a missingness channel; missing values are zero-filled and
-padded trial rows are marked missing. The trial height is the dataset's maximum
-participant trial count. There is no image resizing or color decoding.
+values by 4 and adds a missingness channel; missing values are zero-filled.
+**Trial capacity** is fixed before validation (160 by default), kept across all
+folds, and never tuned. Participants exceeding it are rejected before fitting;
+trials are never cropped. A separate valid-trial mask excludes structural padding
+through convolution, pooling, and aggregation. There is no image resizing or
+color decoding.
 
 The default model has three 3×3 convolution blocks with 8/16/32 filters, max
 pooling, global average pooling, dropout, and a binary output. Its default input
@@ -307,7 +310,8 @@ Categorical choices can contain complete CNN filter or kernel profiles;
 with `filters`. Fixed values and search schemas are validated before running.
 Invalid combinations, such as CNN depths that do not fit the input after pooling,
 are pruned before fitting; fixed values are never adjusted. Input dimensions are
-derived; seeds, epoch budgets, and fold counts are run controls. Sampling order
+derived; image trial capacity is fixed in advance. Seeds, epoch budgets, and fold
+counts are run controls. Sampling order
 does not depend on JSON key order.
 
 Each outer fold's study records a `specification` with `fixed`, `search`, and

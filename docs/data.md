@@ -71,9 +71,11 @@ It saves one PNG per participant and `images/manifest.json` under that dataset.
 Images preserve separate trials, with eight-sample bins, four-pixel trial rows,
 and a fixed −4 to +4 viridis scale without annotations. Missing bins are gray.
 The manifest records dataset/source fingerprints, participant IDs, trial counts,
-image settings, and PNG hashes. Labels are not embedded in the images or manifest.
+image settings, PNG hashes, and a fingerprint of the shared heatmap/binning code.
+Labels are not embedded in the images or manifest.
 
-Matching images are reused. Preparation regenerates stale or damaged artifacts;
+Matching images are reused. Changes to the shared numeric implementation invalidate
+the image cache. Preparation regenerates stale or damaged artifacts;
 LLM experiments only load prepared images and reject mismatches. Signal files are
 unchanged. `load_image_dataset(dataset)` returns the same images used by previews
 and UvA proxy requests.

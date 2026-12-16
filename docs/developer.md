@@ -36,9 +36,14 @@ The remaining module conventions are `config`, `inputs`, `fit`, `tune`, and
 `validate`. These contain backend-specific work; they do not copy shared workflow
 logic. Only create modules a backend needs; API requests have no fit or tune
 stages. Keras models share fitting and nested validation. Sequence models use
-participant bags; the image CNN uses a padded numeric heatmap and missingness
-channel. `services.data.heatmaps` owns the numeric representation also used by
-the API PNG renderer. Input formatting is backend-specific; fold/search logic
+participant bags; the image CNN uses a numeric heatmap, a missingness channel,
+and a separate valid-trial mask. Its fixed trial capacity is set before CV;
+oversized participants fail validation rather than changing the model shape.
+Participant grouping/label validation is shared, with a single allocation of
+the final image tensor. Structural padding is masked through convolution,
+pooling, and final averaging. `services.data.heatmaps` owns the numeric
+representation also used by the API PNG renderer. Input formatting is
+backend-specific; fold/search logic
 is shared.
 Sklearn models share preprocessing and calibration pipelines.
 
@@ -89,6 +94,8 @@ settings, model, prompt, data identity, proxy URL, and client protocol version. 
 Matplotlib (`api` extra), used for static PNG rendering without a browser.
 Image preparation saves reusable PNGs and a dataset/settings/hash manifest under
 the input dataset's `images/` folder. Model execution never renders images.
+The manifest fingerprints the shared heatmap and binning implementation, so code
+changes invalidate cached PNGs as well as CNN runs.
 The UvA client uploads named PNGs through `/upload?chat_thread_id=...`, checks
 acknowledgements, then calls `/v1/chat/completions` with the same thread ID and a
 filename-to-role mapping. It avoids inline attachments because the proxy assigns
