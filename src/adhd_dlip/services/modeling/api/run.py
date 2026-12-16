@@ -2,8 +2,10 @@
 
 import warnings
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
+from adhd_dlip.services.data.heatmaps import row_order_seeds
 from adhd_dlip.services.experiments.api import (
     APIResponse,
     find_api_response,
@@ -77,6 +79,46 @@ def run_api_batch(
         yield run_api_experiment(
             fold,
             config=config,
+            output_dir=output_dir,
+            rerun=rerun,
+            on_status=report,
+        )
+
+
+def run_api_row_order_check(
+    input_dir: Path,
+    *,
+    config: APIConfig,
+    outer_fold: int,
+    output_dir: Path = Path("results"),
+    rerun: bool = False,
+    on_status: Callable[[str], None] | None = None,
+) -> Iterator[APIResponse]:
+    """Check one held-out fold at three predeclared orders, without selecting one.
+
+    Only the row-order seed changes; references, splits and prompt stay fixed.
+    Load all variants before sending anything. Each response uses normal storage
+    and caching, and an error leaves earlier responses saved for resuming.
+    """
+    variants = [
+        replace(config, row_order_seed=seed)
+        for seed in row_order_seeds(config.row_order_seed)
+    ]
+    folds = [
+        next(prepare_api_folds(input_dir, config=variant, outer_fold=outer_fold))
+        for variant in variants
+    ]
+    if len({fold.assessments[0].dataset_id for fold in folds}) != 1:
+        raise ValueError("Dataset changed while loading row-order variants.")
+    for variant, fold in zip(variants, folds, strict=True):
+
+        def report(message: str, *, seed: int = variant.row_order_seed) -> None:
+            if on_status is not None:
+                on_status(f"Row seed {seed}: {message}")
+
+        yield run_api_experiment(
+            fold,
+            config=variant,
             output_dir=output_dir,
             rerun=rerun,
             on_status=report,

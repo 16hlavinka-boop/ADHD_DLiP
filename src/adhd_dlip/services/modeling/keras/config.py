@@ -1,4 +1,4 @@
-"""Model parameters, defaults, and search specifications for CNN and LSTM."""
+"""Model parameters, defaults, and search specifications for Keras classifiers."""
 
 import json
 import math
@@ -8,6 +8,7 @@ from typing import Any
 
 from optuna.distributions import FloatDistribution, IntDistribution
 
+from adhd_dlip.services.data.heatmaps import HEATMAP_BIN_SIZE
 from adhd_dlip.services.modeling.config import DEFAULT_RANDOM_STATE
 
 
@@ -22,21 +23,26 @@ def cnn_filter_profile(base_filters: int, layers: int) -> tuple[int, ...]:
 
 
 @dataclass
-class SequenceConfig:
-    """Shared sequence input and fitting settings."""
+class TrainingConfig:
+    """Optimization and stopping settings shared by Keras classifiers."""
 
-    # Input dimensions are inferred from the dataset during fitting.
-    input_length: int = 1600
-    input_channels: int = 2
-    subsample_factor: int = 5
-    include_missingness_mask: bool = True
-    pooling: TrialPooling = TrialPooling.attention
     dropout: float = 0.3
     learning_rate: float = 0.001
     batch_size: int = 1
     epochs: int = 50
     patience: int = 5
     random_state: int = DEFAULT_RANDOM_STATE
+
+
+@dataclass
+class SequenceConfig(TrainingConfig):
+    """Sequence input and participant-bag settings."""
+
+    input_length: int = 1600
+    input_channels: int = 2
+    subsample_factor: int = 5
+    include_missingness_mask: bool = True
+    pooling: TrialPooling = TrialPooling.attention
 
     def __post_init__(self) -> None:
         self.input_channels = 2 if self.include_missingness_mask else 1
@@ -62,30 +68,55 @@ class LSTMConfig(SequenceConfig):
     units: int = 32
 
 
+@dataclass
+class ImageCNNConfig(TrainingConfig):
+    """A trial-by-sample pupil plane with a missingness channel."""
+
+    input_length: int = 1600
+    input_height: int = 160
+    input_channels: int = 2
+    subsample_factor: int = HEATMAP_BIN_SIZE
+    n_layers: int = 3
+    filters: tuple[int, ...] = (8, 16, 32)
+    kernel_sizes: tuple[int, ...] = (3, 3, 3)
+    activation: str = "relu"
+    pool_size: int = 2
+
+
+MODEL_CONFIGS = {"1D CNN": CNNConfig, "LSTM": LSTMConfig, "Image CNN": ImageCNNConfig}
+type KerasConfig = CNNConfig | LSTMConfig | ImageCNNConfig
+
+
+def model_name(config: KerasConfig) -> str:
+    return next(name for name, kind in MODEL_CONFIGS.items() if type(config) is kind)
+
+
 type SearchSpace = dict[str, dict[str, Any]]
 
 _DERIVED = {"input_length", "input_channels"}
-_CONTROLS = {"epochs", "random_state"}
+_CONTROLS = {"epochs", "random_state", "input_height"}
 
 
-def default_search_space(config: CNNConfig | LSTMConfig) -> SearchSpace:
+def default_search_space(config: KerasConfig) -> SearchSpace:
     """Return the standard search ranges for this model and source length."""
-    factors = [
-        factor
-        for factor in (5, 16, 20)
-        if factor <= config.input_length
-        and (config.input_length + factor - 1) // factor
-        >= (config.pool_size if isinstance(config, CNNConfig) else 1)
-    ]
-    if not factors:
-        raise ValueError("Input is too short for the subsampling search (5/16/20).")
     space: SearchSpace = {
-        "subsample_factor": {"type": "categorical", "choices": factors},
         "learning_rate": {"type": "float", "low": 1e-4, "high": 1e-2, "log": True},
         "dropout": {"type": "float", "low": 0.1, "high": 0.5, "step": 0.1},
         "batch_size": {"type": "categorical", "choices": [1, 2, 4]},
     }
-    if isinstance(config, CNNConfig):
+    factors = [
+        factor
+        for factor in (
+            (8, 16, 32) if isinstance(config, ImageCNNConfig) else (5, 16, 20)
+        )
+        if factor <= config.input_length
+        and (config.input_length + factor - 1) // factor
+        >= (config.pool_size if isinstance(config, (CNNConfig, ImageCNNConfig)) else 1)
+    ]
+    if not factors:
+        raise ValueError("Input is too short for the subsampling search.")
+    space["subsample_factor"] = {"type": "categorical", "choices": factors}
+    if isinstance(config, (CNNConfig, ImageCNNConfig)):
         space["filters"] = {
             "type": "categorical",
             "choices": [
@@ -136,9 +167,7 @@ def _check_value(name: str, value: Any) -> None:
         raise ValueError(f"Invalid value for model parameter {name}: {value!r}")
 
 
-def resolve_search_space(
-    config: CNNConfig | LSTMConfig, space: SearchSpace | None
-) -> SearchSpace:
+def resolve_search_space(config: KerasConfig, space: SearchSpace | None) -> SearchSpace:
     """Validate a space; omitted parameters remain fixed in the model config."""
     resolved: SearchSpace = json.loads(
         json.dumps(
@@ -148,7 +177,7 @@ def resolve_search_space(
     if not isinstance(resolved, dict):
         raise ValueError("Search space must be an object.")
     allowed = set(asdict(config)) - _DERIVED - _CONTROLS
-    if isinstance(config, CNNConfig):
+    if isinstance(config, (CNNConfig, ImageCNNConfig)):
         allowed.add("base_filters")
     if set(resolved) - allowed:
         raise ValueError(
@@ -208,7 +237,6 @@ def resolve_search_space(
         if name not in ignored:
             _check_value(name, value)
     for name, lower, upper in (
-        ("input_length", 1, None),
         ("epochs", 1, None),
         ("random_state", 0, 2**32 - 1),
     ):
@@ -219,19 +247,33 @@ def resolve_search_space(
             or (upper is not None and value > upper)
         ):
             raise ValueError(f"Invalid {name}: {value!r}")
+    if isinstance(config, ImageCNNConfig) and (
+        config.input_channels != 2
+        or type(config.input_height) is not int
+        or config.input_height < 1
+    ):
+        raise ValueError(
+            "Image CNN requires a positive trial capacity and two channels."
+        )
+    if type(config.input_length) is not int or config.input_length < 1:
+        raise ValueError("Invalid sequence length.")
     if (
         "subsample_factor" not in resolved
         and config.subsample_factor > config.input_length
     ):
         raise ValueError("Subsample factor cannot exceed the sequence length.")
-    if isinstance(config, CNNConfig):
+    if isinstance(config, (CNNConfig, ImageCNNConfig)):
         if "n_layers" not in resolved:
             for name in ("filters", "kernel_sizes"):
                 if name not in ignored and config.n_layers > len(getattr(config, name)):
                     raise ValueError(
                         "CNN layers must fit their filter and kernel profiles."
                     )
-        if {"n_layers", "pool_size", "subsample_factor"}.isdisjoint(resolved):
+        if {
+            "n_layers",
+            "pool_size",
+            "subsample_factor",
+        }.isdisjoint(resolved):
             length = (
                 config.input_length + config.subsample_factor - 1
             ) // config.subsample_factor
@@ -240,11 +282,11 @@ def resolve_search_space(
     return resolved
 
 
-def search_specification(
-    config: CNNConfig | LSTMConfig, space: SearchSpace
-) -> dict[str, Any]:
+def search_specification(config: KerasConfig, space: SearchSpace) -> dict[str, Any]:
     """Describe the fixed values, search spaces, and derived model fields."""
-    derived = _DERIVED | ({"filters"} if "base_filters" in space else set())
+    derived = (set(asdict(config)) & _DERIVED) | (
+        {"filters"} if "base_filters" in space else set()
+    )
     return {
         "fixed": {
             name: value
@@ -256,7 +298,7 @@ def search_specification(
     }
 
 
-def make_candidate[Config: CNNConfig | LSTMConfig](
+def make_candidate[Config: KerasConfig](
     config: Config, values: dict[str, Any]
 ) -> Config:
     """Resolve dimensions and reject combinations without changing fixed values."""
@@ -278,7 +320,7 @@ def make_candidate[Config: CNNConfig | LSTMConfig](
     parameters["input_length"] = (config.input_length + factor - 1) // factor
     parameters["learning_rate"] = float(parameters["learning_rate"])
     candidate = replace(config, **parameters)
-    if isinstance(candidate, CNNConfig) and (
+    if isinstance(candidate, (CNNConfig, ImageCNNConfig)) and (
         candidate.n_layers > min(len(candidate.filters), len(candidate.kernel_sizes))
         or candidate.pool_size**candidate.n_layers > candidate.input_length
     ):
@@ -296,8 +338,9 @@ def validate_selection(
 ) -> dict[str, Any]:
     """Check a saved winner against its recorded specification and trial values."""
     specification = study["specification"]
-    config_type = {"1D CNN": CNNConfig, "LSTM": LSTMConfig}[model]
-    config = config_type(**specification["fixed"], input_length=input_samples)
+    config_type = MODEL_CONFIGS[model]
+    dimensions = {"input_length": input_samples}
+    config = config_type(**(specification["fixed"] | dimensions))
     space = resolve_search_space(config, specification["search"])
     if json.dumps(search_specification(config, space), sort_keys=True) != json.dumps(
         specification, sort_keys=True

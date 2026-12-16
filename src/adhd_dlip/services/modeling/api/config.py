@@ -4,11 +4,12 @@ import os
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
-from adhd_dlip.services.data.images import (
+from adhd_dlip.services.data.heatmaps import (
     HEATMAP_BIN_SIZE,
     HEATMAP_RANGE,
-    HEATMAP_ROW_HEIGHT,
+    HEATMAP_ROW_SEED,
 )
+from adhd_dlip.services.data.images import HEATMAP_ROW_HEIGHT
 from adhd_dlip.services.modeling.config import DEFAULT_OUTER_FOLDS, DEFAULT_RANDOM_STATE
 
 
@@ -26,6 +27,7 @@ class APIConfig:
     outer_folds: int = DEFAULT_OUTER_FOLDS
     random_state: int = DEFAULT_RANDOM_STATE
     references_per_group: int = 3
+    row_order_seed: int = HEATMAP_ROW_SEED
     prompt: str = (
         "You are assisting with an exploratory research analysis of pupillometry "
         "data. This is not a clinical assessment and must not be used to diagnose "
@@ -41,8 +43,12 @@ class APIConfig:
         "identifiers. Use the labeled references to identify visual patterns "
         "that may distinguish the groups, then assess each held-out image.\n\n"
         "IMAGE ENCODING\n"
-        "Each horizontal strip is a separate trial in dataset order from top "
-        f"to bottom, repeated {HEATMAP_ROW_HEIGHT} pixels high for visibility. "
+        "Each horizontal strip is a separate, independent trial, repeated "
+        f"{HEATMAP_ROW_HEIGHT} pixels high for visibility. Trial rows are shuffled "
+        "reproducibly per participant. Their vertical order and adjacency are "
+        "arbitrary: do not infer temporal progression or relationships between "
+        "neighboring rows. Assess patterns across the unordered collection of "
+        "trials. "
         f"Each column spans up to {HEATMAP_BIN_SIZE} consecutive samples within "
         "a trial, averaging only observed values, ordered left to right. "
         "Trials are never averaged "
@@ -100,3 +106,5 @@ class APIConfig:
             raise ValueError("Use at least two folds and one reference per group.")
         if not 0 <= self.random_state < 2**32:
             raise ValueError("Random state must be between 0 and 2**32 - 1.")
+        if type(self.row_order_seed) is not int or not 0 <= self.row_order_seed < 2**32:
+            raise ValueError("Row-order seed must be between 0 and 2**32 - 1.")

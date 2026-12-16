@@ -1,7 +1,8 @@
-"""Prepare cleaned trial signals for sequence-model fitting and participant bags."""
+"""Prepare cleaned trials and select participant inputs for Keras models."""
 
 import json
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pyarrow.parquet as pq
@@ -12,6 +13,7 @@ from adhd_dlip.services.data.preprocessing.transforms import (
     standardize_trials,
     subsample_trials,
 )
+from adhd_dlip.services.modeling.keras.config import ImageCNNConfig, KerasConfig
 
 
 def validate_cleaned_data(input_dir: Path) -> None:
@@ -66,13 +68,13 @@ def load_sequence_data(
     return X[..., np.newaxis], y, groups
 
 
-def make_subject_bags(
+def _participant_rows(
     X: NDArray[np.float32],
     y: NDArray[np.int64],
     groups: NDArray[np.int64],
     subject_ids: NDArray[np.int64],
-) -> tuple[NDArray[np.float32], NDArray[np.bool_], NDArray[np.int64]]:
-    """Pad selected participants' trials into bags and return a trial mask."""
+) -> tuple[list[NDArray[np.intp]], NDArray[np.int64]]:
+    """Validate participant selection and labels before allocating model inputs."""
     if (
         X.ndim != 3
         or y.ndim != 1
@@ -85,27 +87,77 @@ def make_subject_bags(
         or len(np.unique(subject_ids)) != len(subject_ids)
         or not np.isin(y, [0, 1]).all()
     ):
-        raise ValueError("Participant bags require aligned non-empty trial data.")
-
-    trial_indices = [np.flatnonzero(groups == subject) for subject in subject_ids]
-    if any(not len(indices) for indices in trial_indices):
+        raise ValueError("Participant inputs require aligned non-empty trial data.")
+    rows = [np.flatnonzero(groups == subject) for subject in subject_ids]
+    if any(not len(indices) for indices in rows):
         raise ValueError("Every requested participant must have at least one trial.")
-
-    max_trials = max(len(indices) for indices in trial_indices)
-    bags = np.zeros(
-        (len(subject_ids), max_trials, *X.shape[1:]),
-        dtype=np.float32,
-    )
-    trial_mask = np.zeros((len(subject_ids), max_trials), dtype=np.bool_)
-    subject_labels = np.empty(len(subject_ids), dtype=np.int64)
-    for index, rows in enumerate(trial_indices):
-        labels = np.unique(y[rows])
-        if len(labels) != 1:
+    labels = np.empty(len(subject_ids), dtype=np.int64)
+    for index, indices in enumerate(rows):
+        values = np.unique(y[indices])
+        if len(values) != 1:
             raise ValueError(
                 f"Participant {subject_ids[index]} has conflicting ADHD labels."
             )
-        bags[index, : len(rows)] = X[rows]
-        trial_mask[index, : len(rows)] = True
-        subject_labels[index] = labels[0]
+        labels[index] = values[0]
+    return rows, labels
 
-    return bags, trial_mask, subject_labels
+
+def make_subject_bags(
+    X: NDArray[np.float32],
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    subject_ids: NDArray[np.int64],
+) -> tuple[NDArray[np.float32], NDArray[np.bool_], NDArray[np.int64]]:
+    """Pad selected participants' trials into bags and return a trial mask."""
+    rows, labels = _participant_rows(X, y, groups, subject_ids)
+    max_trials = max(len(indices) for indices in rows)
+    bags = np.zeros((len(subject_ids), max_trials, *X.shape[1:]), dtype=np.float32)
+    trial_mask = np.zeros((len(subject_ids), max_trials), dtype=np.bool_)
+    for index, indices in enumerate(rows):
+        bags[index, : len(indices)] = X[indices]
+        trial_mask[index, : len(indices)] = True
+    return bags, trial_mask, labels
+
+
+type ModelInputs = NDArray[np.float32] | tuple[NDArray[np.float32], NDArray[np.bool_]]
+
+
+def configure_input_shape[Config: KerasConfig](
+    input_dir: Path, config: Config
+) -> Config:
+    """Infer sample length without changing the configured trial capacity."""
+    from dataclasses import replace
+
+    parameters = {"input_length": np.load(input_dir / "X.npy", mmap_mode="r").shape[1]}
+    return replace(config, **parameters)
+
+
+def prepare_model_inputs(X: NDArray[Any], config: KerasConfig) -> NDArray[np.float32]:
+    if isinstance(config, ImageCNNConfig):
+        from adhd_dlip.services.modeling.keras.image_inputs import prepare_image_inputs
+
+        return prepare_image_inputs(X, config)
+    return prepare_sequence_inputs(
+        X,
+        config.subsample_factor,
+        include_missingness_mask=config.include_missingness_mask,
+    )
+
+
+def select_participants(
+    X: NDArray[np.float32],
+    y: NDArray[np.int64],
+    groups: NDArray[np.int64],
+    subjects: NDArray[np.int64],
+    config: KerasConfig,
+) -> tuple[ModelInputs, NDArray[np.int64]]:
+    if isinstance(config, ImageCNNConfig):
+        from adhd_dlip.services.modeling.keras.image_inputs import (
+            make_participant_images,
+        )
+
+        rows, labels = _participant_rows(X, y, groups, subjects)
+        images, mask = make_participant_images(X, rows, subjects, config)
+        return (images, mask), labels
+    bags, mask, labels = make_subject_bags(X, y, groups, subjects)
+    return (bags, mask), labels

@@ -169,6 +169,7 @@ _PROTOCOL = {
     "search_space",
     "epoch_selection",
     "input_length",
+    "input_height",
     "input_channels",
     "random_state",
     "model_family",
@@ -197,6 +198,7 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
             "Input dataset": Path(run.dataset_path).name,
             "Outer folds": str(parameters["outer_folds"]),
             "Random seed": str(parameters["random_state"]),
+            "Row-order seed": str(parameters["row_order_seed"]),
             "Outer fold split": run.comparison_key[:8],
             "References per group": str(parameters["references_per_group"]),
             "Prompt": parameters["prompt"],
@@ -212,8 +214,11 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
         "Random seed": parameters.get("random_state"),
         "Outer fold split": run.comparison_key[:8],
         "Candidates per fold": parameters["n_trials"],
-        "Aggregation": parameters.get("feature_aggregation", "participant trial bag"),
+        "Aggregation": parameters.get("input_representation")
+        or parameters.get("feature_aggregation", "participant trial bag"),
     }
+    if "input_height" in parameters:
+        settings["Input trial height"] = parameters["input_height"]
     if parameters.get("model_family") == "baseline":
         grid: dict[str, list[Any]] = {}
         for trial in run.folds[0].study["trials"]:

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from adhd_dlip.services.data.heatmaps import HEATMAP_ROW_SEED, row_order_seeds
 from adhd_dlip.services.experiments.api import (
     APIResponse,
     api_response_rows,
@@ -28,6 +29,7 @@ def _settings(record: APIResponse) -> dict[str, Any]:
             "source_id",
             "outer_folds",
             "random_state",
+            "row_order_seed",
             "references_per_group",
             "api_protocol",
         )
@@ -43,6 +45,72 @@ def _settings(record: APIResponse) -> dict[str, Any]:
     if not encodings or any(encoding != encodings[0] for encoding in encodings):
         raise ValueError("All API images must use the same encoding.")
     return {**settings, "image_encoding": encodings[0]}
+
+
+def row_order_stability(
+    records: Sequence[APIResponse], *, base_seed: int = HEATMAP_ROW_SEED
+) -> list[dict[str, Any]]:
+    """Compare group assignments/abstentions, keeping missing variants explicit.
+
+    This is a sensitivity diagnostic, not validation or seed selection. Provider
+    variability can also affect agreement. No held-out scores rank the seeds.
+    """
+    seeds = row_order_seeds(base_seed)
+    by_seed: dict[int, dict[int, str]] = {}
+    expected = None
+    for record in records:
+        seed = record.request["row_order_seed"]
+        settings = _settings(record)
+        if (
+            seed not in seeds
+            or seed in by_seed
+            or settings["image_encoding"].get("row_order_seed") != seed
+        ):
+            raise ValueError("Use one response per predeclared row-order seed.")
+        # Compare exact inputs apart from the row permutation and its PNG hash.
+        request = json.loads(json.dumps(record.request))
+        del request["row_order_seed"]
+        for image in request["images"]:
+            del image["image_id"]
+            del image["representation"]["row_order_seed"]
+        signature = (request, record.y_true)
+        if expected is not None and signature != expected:
+            raise ValueError("Row-order checks must use the same fold and references.")
+        expected = signature
+        by_seed[seed] = {
+            row["participant_id"]: (
+                "Invalid"
+                if not record.complete
+                else "Abstained"
+                if row["predicted_group"] is None
+                else f"Group {row['predicted_group']}"
+            )
+            for row in api_response_rows([record])
+        }
+    rows = []
+    subjects = sorted({subject for values in by_seed.values() for subject in values})
+    for subject in subjects:
+        predictions = [by_seed.get(seed, {}).get(subject, "Pending") for seed in seeds]
+        status = (
+            "Incomplete"
+            if {"Pending", "Invalid"}.intersection(predictions)
+            else "Disagreement"
+            if len(set(predictions)) > 1
+            else "Consistent abstention"
+            if predictions[0] == "Abstained"
+            else "Consistent group"
+        )
+        rows.append(
+            {
+                "participant_id": subject,
+                **{
+                    f"Seed {seed}": value
+                    for seed, value in zip(seeds, predictions, strict=True)
+                },
+                "Status": status,
+            }
+        )
+    return rows
 
 
 def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:

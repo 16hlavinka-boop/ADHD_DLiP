@@ -19,7 +19,7 @@ from adhd_dlip.services.modeling.keras.config import (
     search_specification,
 )
 from adhd_dlip.services.modeling.keras.validate import (
-    run_nested_sequence_cv,
+    run_nested_keras_cv,
 )
 from adhd_dlip.services.modeling.split import split_subjects_cv
 
@@ -148,7 +148,7 @@ def test_nested_cnn_run_saves_fold_records(tmp_path):
         tmp_path / "trials.parquet",
     )
 
-    result = run_nested_sequence_cv(
+    result = run_nested_keras_cv(
         tmp_path,
         build_model=build_cnn,
         model_name="1D CNN",

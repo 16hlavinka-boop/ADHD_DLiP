@@ -9,7 +9,8 @@ import optuna
 
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
-    LSTMConfig,
+    ImageCNNConfig,
+    KerasConfig,
     SearchSpace,
     make_candidate,
     resolve_search_space,
@@ -20,7 +21,7 @@ from adhd_dlip.services.modeling.progress import TrialCallback, TrialState
 
 def sample_parameters(
     trial: optuna.Trial,
-    config: CNNConfig | LSTMConfig,
+    config: KerasConfig,
     space: SearchSpace,
     values: dict[str, Any],
 ) -> None:
@@ -31,7 +32,11 @@ def sample_parameters(
     ):
         spec = dict(space[name])
         kind = spec.pop("type")
-        if name == "n_layers" and kind == "int" and isinstance(config, CNNConfig):
+        if (
+            name == "n_layers"
+            and kind == "int"
+            and isinstance(config, (CNNConfig, ImageCNNConfig))
+        ):
             parameters = asdict(config) | values
             factor = parameters["subsample_factor"]
             length = (config.input_length + factor - 1) // factor
@@ -55,7 +60,7 @@ def sample_parameters(
             values[name] = trial.suggest_float(name, **spec)
 
 
-def tune_parameters[Config: CNNConfig | LSTMConfig](
+def tune_parameters[Config: KerasConfig](
     config: Config,
     score: Callable[[Config], float],
     *,
