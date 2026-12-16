@@ -21,6 +21,7 @@ from adhd_dlip.services.experiments import (
     load_nested_cv_runs,
     save_nested_cv_run,
 )
+from adhd_dlip.services.experiments.reports import parameter_label
 from adhd_dlip.services.modeling import run_nested_experiment
 from adhd_dlip.services.modeling.config import (
     DEFAULT_INNER_FOLDS,
@@ -158,8 +159,18 @@ def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
     else:
         st.info("No saved nested-CV run matches this configuration.")
         label = "Tune and run nested CV" if space else "Run nested CV"
+    fits = outer_folds * (trials * inner_folds + 1)
+    tuned = ", ".join(parameter_label(name).lower() for name in space)
+    candidates = f"{trials} trials" if space else "1 configuration"
+    st.markdown(
+        f"**Run plan:** {f'tunes {tuned}' if space else 'all parameters fixed'} · "
+        f"{outer_folds} outer folds × {candidates} × {inner_folds} inner folds, "
+        f"plus one refit per outer fold = {fits} model fits."
+    )
     if st.button(label, key=f"run_{prefix}"):
-        monitor = TrainingMonitor(tuned=bool(space), n_layers=config.n_layers)
+        monitor = TrainingMonitor(
+            tuned=bool(space), n_layers=config.n_layers, fits=fits
+        )
         try:
             with st.spinner("Running nested cross-validation…"):
                 run = run_nested_experiment(

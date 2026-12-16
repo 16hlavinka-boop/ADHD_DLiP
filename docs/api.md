@@ -26,6 +26,10 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ::: adhd_dlip.services.experiments
 
+## Report tables and charts
+
+::: adhd_dlip.services.experiments.reports
+
 ## Fitting models directly
 
 ::: adhd_dlip.services.modeling.keras.fit.fit_sequence_model

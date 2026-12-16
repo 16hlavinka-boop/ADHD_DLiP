@@ -44,6 +44,8 @@ class NestedCVFoldResult:
     y_prob: list[float]
     parameters: dict[str, Any]
     study: dict[str, Any]
+    histories: list[dict[str, Any]] = field(default_factory=list)
+    """Per-epoch losses of each inner fit and the refit (``inner_fold`` is None)."""
 
 
 @dataclass
@@ -227,6 +229,13 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             )
         ):
             raise ValueError("Invalid or overlapping participant folds.")
+        if not isinstance(fold.histories, list) or not all(
+            isinstance(history, dict)
+            and isinstance(history.get("loss"), list)
+            and isinstance(history.get("val_loss"), list)
+            for history in fold.histories
+        ):
+            raise ValueError("Invalid loss histories.")
         if is_baseline:
             _validate_nested_baseline_search(result, fold)
         else:

@@ -1,39 +1,40 @@
 """Live nested-CV progress: accumulating loss charts and a candidate summary."""
 
+import time
 from typing import Any
 
 import pandas as pd  # type: ignore[import-untyped]
-import plotstyles
 import streamlit as st
 
+from adhd_dlip.services.experiments.reports import (
+    chart_colors,
+    loss_chart,
+    loss_points,
+    search_chart,
+    search_points,
+    searched_values,
+)
 from adhd_dlip.services.modeling.progress import TrainingProgress
 
-_LOSS = "Binary cross-entropy"
 
-
-def _cell(value: Any) -> Any:
-    """Keep table columns Arrow-friendly: profiles and enums become text."""
-    if isinstance(value, (list, tuple)):
-        return str(list(value))
-    return value if isinstance(value, (bool, int, float)) else str(value)
-
-
-def _searched_cells(values: dict[str, Any], n_layers: Any) -> dict[str, Any]:
-    """Label searched values; CNN profiles show only the layers that are built."""
-    cells = {}
-    for name, value in values.items():
-        if name in {"filters", "kernel_sizes"} and isinstance(value, (list, tuple)):
-            value = value[: values.get("n_layers", n_layers)]
-        cells[name.replace("_", " ").capitalize()] = _cell(value)
-    return cells
+def _duration(seconds: float) -> str:
+    minutes = round(seconds / 60)
+    if seconds < 60:
+        return f"{seconds:.0f} s"
+    return (
+        f"{minutes // 60} h {minutes % 60} min" if minutes >= 60 else f"{minutes} min"
+    )
 
 
 class TrainingMonitor:
     """Render progress events; charts gain lines instead of starting over."""
 
-    def __init__(self, *, tuned: bool, n_layers: int) -> None:
+    def __init__(self, *, tuned: bool, n_layers: int, fits: int) -> None:
         self.tuned = tuned
         self.n_layers = n_layers
+        self.fits = fits
+        self.started_fits = 0
+        self.start = time.monotonic()
         self.unit = "Trial" if tuned else "Configuration"
         self.placeholder = st.empty()
         with self.placeholder.container():
@@ -50,19 +51,30 @@ class TrainingMonitor:
         self.best: dict[int, float] = {}
         self.rows: list[dict[str, Any]] = []
         self.renders = 0
-        with plotstyles.using():
-            self.colors = plotstyles.palette()
+        self.colors = chart_colors()
 
     def clear(self) -> None:
         """Remove the live view, for example after a failed run."""
         self.placeholder.empty()
 
+    def _timing(self) -> str:
+        elapsed = time.monotonic() - self.start
+        text = f"{_duration(elapsed)} elapsed"
+        done = self.started_fits - 1
+        if done > 0:
+            remaining = elapsed / done * max(self.fits - done, 0)
+            text += f" · ~{_duration(remaining)} left"
+        return text
+
     def __call__(self, event: TrainingProgress) -> None:
+        if event.phase in {"inner_fold", "refit"}:
+            self.started_fits += 1
         self.fold_bar.progress(
             event.completed_folds / event.outer_folds,
             text=(
                 f"Outer fold {event.outer_fold}/{event.outer_folds} · {event.message}"
                 + (f" · Epoch {event.epoch}" if event.epoch is not None else "")
+                + f" · {self._timing()}"
             ),
         )
         self.trial_bar.progress(
@@ -79,21 +91,14 @@ class TrainingMonitor:
             loss = event.metrics["validation_loss"]
             best = min(loss, self.best.get(event.outer_fold, loss))
             self.best[event.outer_fold] = best
-            for series, value in (("candidate", loss), ("best so far", best)):
-                self.search_rows.append(
-                    {
-                        self.unit: event.trial,
-                        "Loss": value,
-                        "Series": series,
-                        "Outer fold": f"Outer fold {event.outer_fold}",
-                        "Order": event.outer_fold,
-                    }
-                )
+            self.search_rows += search_points(
+                event.outer_fold, event.trial, loss, best, unit=self.unit
+            )
             self.rows.append(
                 {
                     "Outer fold": event.outer_fold,
                     self.unit: event.trial,
-                    **_searched_cells(event.parameters, self.n_layers),
+                    **searched_values(event.parameters, self.n_layers),
                     "Mean inner validation loss": loss,
                     "Selected": "",
                 }
@@ -120,29 +125,15 @@ class TrainingMonitor:
         return f"monitor-{name}-{self.renders}"
 
     def _add_epoch(self, event: TrainingProgress) -> None:
-        refit = event.inner_fold is None
-        line = "Refit" if refit else f"{self.unit} {event.trial}"
-        order = event.trial if self.tuned or refit else event.inner_fold
-        if not self.tuned and not refit:
-            line = f"Inner fold {event.inner_fold}"
-        fit = (
-            line
-            if refit or not self.tuned
-            else f"{line} · inner fold {event.inner_fold}"
+        self.fit_rows.extend(
+            loss_points(
+                event.trial,
+                event.inner_fold,
+                event.epoch,
+                event.metrics,
+                unit=self.unit,
+            )
         )
-        for series, curve in (("val_loss", "validation"), ("loss", "training")):
-            if series in event.metrics:
-                self.fit_rows.append(
-                    {
-                        "Epoch": event.epoch,
-                        "Loss": event.metrics[series],
-                        "Curve": curve,
-                        "Line": line,
-                        "Order": (order or 0) + (10_000 if refit else 0),
-                        "Fit": fit,
-                        "Kind": "Refit" if refit else "Inner fit",
-                    }
-                )
         self.fit_caption.caption(
             f"Outer fold {event.outer_fold} · Loss per epoch for each inner-fold fit "
             "and the refit. Solid: validation; dotted: training. "
@@ -150,53 +141,7 @@ class TrainingMonitor:
         )
         # A fixed spec lets the frontend append rows instead of redrawing.
         self.fit_chart.vega_lite_chart(
-            pd.DataFrame(self.fit_rows),
-            {
-                "mark": {"type": "line", "point": {"size": 16}},
-                "encoding": {
-                    "x": {"field": "Epoch", "type": "quantitative"},
-                    "y": {
-                        "field": "Loss",
-                        "type": "quantitative",
-                        "title": _LOSS,
-                        "scale": {"zero": False},
-                    },
-                    "color": {
-                        "field": "Line",
-                        "type": "nominal",
-                        "title": None,
-                        "sort": {"field": "Order", "op": "min"},
-                        "scale": {"range": self.colors},
-                    },
-                    "strokeDash": {
-                        "field": "Curve",
-                        "type": "nominal",
-                        "title": "Loss",
-                        "legend": {"symbolType": "stroke"},
-                        "scale": {
-                            "domain": ["validation", "training"],
-                            "range": [[1, 0], [2, 3]],
-                        },
-                    },
-                    "strokeWidth": {
-                        "field": "Kind",
-                        "type": "nominal",
-                        "scale": {
-                            "domain": ["Inner fit", "Refit"],
-                            "range": [1.5, 3.5],
-                        },
-                        "legend": None,
-                    },
-                    "detail": {"field": "Fit", "type": "nominal"},
-                    "tooltip": [
-                        {"field": "Fit", "type": "nominal"},
-                        {"field": "Curve", "type": "nominal"},
-                        {"field": "Epoch", "type": "quantitative"},
-                        {"field": "Loss", "type": "quantitative", "format": ".4f"},
-                    ],
-                },
-                "height": 380,
-            },
+            pd.DataFrame(self.fit_rows), loss_chart(self.colors)
         )
 
     def _render_search(self) -> None:
@@ -205,46 +150,7 @@ class TrainingMonitor:
             "(lower is better); dashed: best so far. Pruned candidates have no score."
         )
         self.search_chart.vega_lite_chart(
-            pd.DataFrame(self.search_rows),
-            {
-                "mark": {"type": "line", "point": {"size": 30}},
-                "encoding": {
-                    "x": {
-                        "field": self.unit,
-                        "type": "quantitative",
-                        "axis": {"tickMinStep": 1, "format": "d"},
-                    },
-                    "y": {
-                        "field": "Loss",
-                        "type": "quantitative",
-                        "title": _LOSS,
-                        "scale": {"zero": False},
-                    },
-                    "color": {
-                        "field": "Outer fold",
-                        "type": "nominal",
-                        "sort": {"field": "Order", "op": "min"},
-                        "scale": {"range": self.colors},
-                    },
-                    "strokeDash": {
-                        "field": "Series",
-                        "type": "nominal",
-                        "title": None,
-                        "legend": {"symbolType": "stroke"},
-                        "scale": {
-                            "domain": ["candidate", "best so far"],
-                            "range": [[1, 0], [4, 3]],
-                        },
-                    },
-                    "tooltip": [
-                        {"field": "Outer fold", "type": "nominal"},
-                        {"field": self.unit, "type": "quantitative"},
-                        {"field": "Series", "type": "nominal"},
-                        {"field": "Loss", "type": "quantitative", "format": ".4f"},
-                    ],
-                },
-                "height": 340,
-            },
+            pd.DataFrame(self.search_rows), search_chart(self.unit, self.colors)
         )
 
     def _render_table(self) -> None:

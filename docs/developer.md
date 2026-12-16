@@ -27,7 +27,7 @@ controls and presentation. Services do not import adapters.
 | `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
 | `services.modeling.keras` | CNN/LSTM inputs, fitting, Optuna search, and refitting. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
-| `services.experiments` | Record validation, persistence, saved-run reuse checks, and comparisons. |
+| `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
 
 Each modeling backend has a `models/` subpackage for model construction.

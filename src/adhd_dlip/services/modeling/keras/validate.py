@@ -126,6 +126,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
         )
         inner_partitions = partition.inner_partitions
         epochs_by_trial: list[list[int]] = []
+        histories: list[dict[str, Any]] = []
         trial_counts = {"current": 0, "completed": 0}
         report(outer_index + 1, 0, "fold", "Starting outer fold")
 
@@ -157,6 +158,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             ] = inner_partitions,
             outer_index: int = outer_index,
             epochs_by_trial: list[list[int]] = epochs_by_trial,
+            histories: list[dict[str, Any]] = histories,
             trial_counts: dict[str, int] = trial_counts,
         ) -> float:
             inputs = prepare_sequence_inputs(
@@ -212,6 +214,16 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                     )
                     if on_progress is not None
                     else None,
+                )
+                histories.append(
+                    {
+                        "trial": trial_counts["current"],
+                        "inner_fold": inner_index + 1,
+                        "loss": [float(value) for value in history.get("loss", [])],
+                        "val_loss": [
+                            float(value) for value in history.get("val_loss", [])
+                        ],
+                    }
                 )
                 validation_losses = history.get("val_loss", [])
                 if not validation_losses or not np.isfinite(validation_losses).all():
@@ -274,7 +286,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             random_state=(config.random_state + outer_index * inner_folds + inner_folds)
             % 2**32,
         )
-        model, _ = fit_sequence_model(
+        model, refit_history = fit_sequence_model(
             refit_config,
             build_model,
             (X_train, train_mask),
@@ -290,6 +302,14 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
             )
             if on_progress is not None
             else None,
+        )
+        histories.append(
+            {
+                "trial": study["best_trial"] + 1,
+                "inner_fold": None,
+                "loss": [float(value) for value in refit_history.get("loss", [])],
+                "val_loss": [],
+            }
         )
         report(
             outer_index + 1,
@@ -326,6 +346,7 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
                 y_prob=y_prob.tolist(),
                 parameters=asdict(refit_config),
                 study=study,
+                histories=histories,
             )
         )
         report(

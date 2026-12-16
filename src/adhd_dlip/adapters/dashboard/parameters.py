@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 import streamlit as st
 
+from adhd_dlip.services.experiments.reports import parameter_label
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
     LSTMConfig,
@@ -15,6 +16,23 @@ from adhd_dlip.services.modeling.keras.config import (
     TrialPooling,
     default_search_space,
 )
+
+PARAMETER_HELP = {
+    "subsample_factor": "Averages every n samples into one, shortening each trial.",
+    "include_missingness_mask": "Adds an input channel marking missing samples.",
+    "pooling": "Combines a participant's trials by learned attention or the mean.",
+    "dropout": "Fraction of units dropped during training to limit overfitting.",
+    "learning_rate": "Optimizer step size.",
+    "batch_size": "Participants per training step.",
+    "patience": "Epochs without validation improvement before stopping early.",
+    "n_layers": "Number of convolution blocks (CNN) or recurrent layers (LSTM).",
+    "filters": "Filters per convolution block; only the first Layers are used.",
+    "kernel_sizes": "Kernel size per convolution block; only the first Layers "
+    "are used.",
+    "activation": "Activation function of the convolution blocks.",
+    "pool_size": "Downsampling after each convolution block.",
+    "units": "Hidden units per recurrent layer.",
+}
 
 
 def _fixed_control(name: str, value: Any, *, key: str, disabled: bool) -> Any:
@@ -195,10 +213,10 @@ def parameter_controls(input_dir: Path | None, *, key: str) -> list[dict[str, An
             for name, value in parameters.items():
                 if name not in names:
                     continue
-                label = name.replace("_", " ").capitalize()
+                label = parameter_label(name)
                 prefix = f"{key}_{name}"
                 columns = st.columns(widths)
-                columns[0].write(label)
+                columns[0].markdown(label, help=PARAMETER_HELP.get(name))
                 tune = columns[1].checkbox(
                     f"Tune {label}",
                     value=name in space,
@@ -221,6 +239,7 @@ def parameter_controls(input_dir: Path | None, *, key: str) -> list[dict[str, An
                     )
                 rows.append(
                     {
+                        "Name": name,
                         "Parameter": label,
                         "Tune": tune,
                         "Fixed value": fixed,
@@ -239,7 +258,7 @@ def selected_parameters(
     fixed: dict[str, Any] = {}
     search: SearchSpace = {}
     for row in rows:
-        name = row["Parameter"].lower().replace(" ", "_")
+        name = row["Name"]
         if row["Tune"]:
             raw = row["Search space"]
             value = json.loads(raw) if isinstance(raw, str) else dict(raw)

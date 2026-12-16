@@ -17,19 +17,24 @@ unchecked parameters use their **Fixed value**. **Edit search** sets ranges,
 spacing, or candidate values; complete filter and kernel profiles use JSON.
 Uncheck all to evaluate one fixed configuration per outer fold. Fold counts are
 under **Validation**; epochs, seed, and trial budget are under **Run settings**.
+Hover a parameter name for a short description. The **Run plan** line above
+the run button summarizes what is tuned and how many model fits a run needs.
 
 A saved run is shown when the whole configuration matches, including the
 implementation and runtime versions. Otherwise the tab offers **Tune and run
 nested CV**, or **Run nested CV** when every parameter is fixed. Reruns are
 explicit and save a fresh record; editing settings never starts training.
 
-During a run, progress bars track outer folds and trials. The loss chart adds a
+During a run, progress bars track outer folds and trials, with elapsed and
+estimated remaining time. The loss chart adds a
 line for every inner-fold fit and the refit of the current outer fold (solid:
 validation, dotted: training; one color per trial). The search chart adds a line
 per outer fold with each candidate's mean inner validation loss and the best so
 far. A summary table lists each scored candidate's searched values and loss,
 marks the selected one, and adds its outer test scores. Saved runs show the same
-table, including pruned candidates, under **Candidates per fold**.
+table, including pruned candidates, under **Candidates per fold**. They also list
+each fold's tuned values under **Selected parameters per fold**, and records keep
+the loss histories so **Learning curves** can redraw the loss chart per fold.
 
 ## Use the library
 
@@ -151,3 +156,31 @@ Comparisons require the same source, outer participant folds, labels, and
 scoring rules. Outputs remain regular DataFrames, Plotly figures, and validated records;
 report code does not need to import the dashboard. For fitted estimators or
 neural models, use the lower-level functions in `services.modeling`.
+
+The dashboard's run tables and charts come from
+`adhd_dlip.services.experiments.reports`, so a notebook (for example on Colab or
+Kaggle) can show the same views for saved runs:
+
+```python
+import altair as alt
+from adhd_dlip.services.experiments import load_nested_cv_runs
+from adhd_dlip.services.experiments import reports
+
+runs, _ = load_nested_cv_runs(Path("results"))
+run = runs[0]
+reports.fold_table(run)                # outer-fold scores
+reports.candidate_table(run)           # every candidate, selected marked
+reports.selected_parameter_table(run)  # tuned values per fold
+alt.Chart.from_dict(
+    reports.with_data(reports.loss_chart(), reports.learning_curves(run, 1))
+)
+alt.Chart.from_dict(
+    reports.with_data(
+        reports.search_chart(reports.candidate_unit(run)),
+        reports.search_progress(run),
+    )
+)
+```
+
+Tables are DataFrames and charts are Vega-Lite specifications, so they also
+export to CSV, HTML, or images with the usual pandas and Altair tools.
