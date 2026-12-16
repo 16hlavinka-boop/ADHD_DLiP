@@ -12,6 +12,32 @@ from adhd_dlip.services.data.preprocessing.transforms import subsample_trials
 
 HEATMAP_RANGE = (-4.0, 4.0)
 HEATMAP_BIN_SIZE = 8
+HEATMAP_ROW_SEED = 42
+
+
+def trial_row_order(
+    n_trials: int, subject_id: int, *, seed: int = HEATMAP_ROW_SEED
+) -> NDArray[np.intp]:
+    """Shuffle independent trial rows reproducibly without using their values.
+
+    Participant IDs keep each shuffle independent of batching and fold membership.
+    Sample order within a trial is unaffected.
+    """
+    if type(seed) is not int or not 0 <= seed < 2**32:
+        raise ValueError("Row-order seed must be between 0 and 2**32 - 1.")
+    if n_trials < 1:
+        raise ValueError("A participant heatmap requires at least one trial.")
+    subject = int(subject_id)
+    rng = np.random.default_rng(
+        [seed, subject & 0xFFFFFFFF, (subject >> 32) & 0xFFFFFFFF]
+    )
+    return rng.permutation(n_trials)
+
+
+def row_order_seeds(seed: int = HEATMAP_ROW_SEED) -> tuple[int, int, int]:
+    """Three predeclared orders for a sensitivity check, never a seed search."""
+    trial_row_order(1, 0, seed=seed)
+    return seed, (seed + 1) % 2**32, (seed + 2) % 2**32
 
 
 def heatmap_implementation_fingerprint() -> str:

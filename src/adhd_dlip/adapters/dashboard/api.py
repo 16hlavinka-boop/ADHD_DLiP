@@ -6,7 +6,7 @@ import streamlit as st
 
 from adhd_dlip.adapters.dashboard.data import _fingerprint
 from adhd_dlip.adapters.dashboard.results import _run_storage
-from adhd_dlip.services.data.images import IMAGE_MANIFEST
+from adhd_dlip.services.data.images import IMAGE_MANIFEST, image_directory
 from adhd_dlip.services.experiments.api import (
     APIResponse,
     api_response_rows,
@@ -183,7 +183,7 @@ def render_api_experiment(input_dir: Path) -> None:
         ):
             st.info("Choose a pupil dataset, or prepare one in the Data tab.")
             return
-        if not (input_dir / "images" / IMAGE_MANIFEST).is_file():
+        if not (image_directory(input_dir) / IMAGE_MANIFEST).is_file():
             st.info("Prepare participant images for this dataset in the Data tab.")
             return
         scope = st.radio(

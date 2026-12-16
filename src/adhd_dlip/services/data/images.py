@@ -15,8 +15,10 @@ from adhd_dlip.services.artifacts import atomic_write
 from adhd_dlip.services.data.heatmaps import (
     HEATMAP_BIN_SIZE,
     HEATMAP_RANGE,
+    HEATMAP_ROW_SEED,
     heatmap_implementation_fingerprint,
     prepare_pupil_heatmap,
+    trial_row_order,
 )
 from adhd_dlip.services.data.loading import load_trial_data
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
@@ -29,12 +31,22 @@ IMAGE_SETTINGS = {
     "temporal_bin_size": HEATMAP_BIN_SIZE,
     "row_height_px": HEATMAP_ROW_HEIGHT,
     "annotations": False,
-    "trial_order": "metadata",
+    "trial_order": "seeded_shuffle",
     "colormap": "viridis",
     "missing_color": "#dedede",
     "value_range": list(HEATMAP_RANGE),
     "interpolation": "none",
 }
+
+
+def image_directory(input_dir: Path, *, row_order_seed: int = HEATMAP_ROW_SEED) -> Path:
+    """Keep independently prepared row orders in separate cache directories."""
+    trial_row_order(1, 0, seed=row_order_seed)
+    return input_dir / "images" / f"seed-{row_order_seed}"
+
+
+def _image_settings(row_order_seed: int) -> dict[str, Any]:
+    return {**IMAGE_SETTINGS, "row_order_seed": row_order_seed}
 
 
 @dataclass(frozen=True)
@@ -57,17 +69,18 @@ def prepare_image_dataset(
     input_dir: Path,
     *,
     progress_callback: Callable[[int, int], None] | None = None,
+    row_order_seed: int = HEATMAP_ROW_SEED,
 ) -> Path:
-    """Save one PNG per participant and a manifest under the dataset's images/.
+    """Save one PNG per participant and a manifest under images/seed-<seed>/.
 
     Matching complete artifacts are reused. Missing, stale, or damaged images are
     regenerated. Dataset hashing happens around the batch, not per participant.
     """
     fingerprint = dataset_fingerprint(input_dir)
     implementation_id = heatmap_implementation_fingerprint()
-    directory = input_dir / "images"
+    directory = image_directory(input_dir, row_order_seed=row_order_seed)
     try:
-        images = _read_images(input_dir, fingerprint)
+        images = _read_images(input_dir, fingerprint, row_order_seed=row_order_seed)
     except (OSError, ValueError, TypeError, KeyError):
         images = {}
     if images:
@@ -88,7 +101,11 @@ def prepare_image_dataset(
     participants = []
     for done, subject in enumerate(subjects, start=1):
         image = _prepare_participant_image(
-            input_dir, subject, dataset_id=fingerprint, source_id=source_id
+            input_dir,
+            subject,
+            dataset_id=fingerprint,
+            source_id=source_id,
+            row_order_seed=row_order_seed,
         )
         atomic_write(directory / f"{image.subject_id}.png", image.png)
         participants.append(
@@ -110,7 +127,7 @@ def prepare_image_dataset(
         "dataset_id": fingerprint,
         "source_id": source_id,
         "heatmap_implementation": implementation_id,
-        "settings": IMAGE_SETTINGS,
+        "settings": _image_settings(row_order_seed),
         "participants": participants,
     }
     atomic_write(
@@ -120,21 +137,29 @@ def prepare_image_dataset(
     return directory
 
 
-def load_image_dataset(input_dir: Path) -> dict[int, ParticipantImage]:
+def load_image_dataset(
+    input_dir: Path, *, row_order_seed: int = HEATMAP_ROW_SEED
+) -> dict[int, ParticipantImage]:
     """Load prepared PNGs after checking their dataset identity and image hashes."""
-    if not (input_dir / "images" / IMAGE_MANIFEST).is_file():
+    if not (
+        image_directory(input_dir, row_order_seed=row_order_seed) / IMAGE_MANIFEST
+    ).is_file():
         raise FileNotFoundError("Prepare participant images before loading them.")
-    return _read_images(input_dir, dataset_fingerprint(input_dir))
+    return _read_images(
+        input_dir, dataset_fingerprint(input_dir), row_order_seed=row_order_seed
+    )
 
 
-def _read_images(input_dir: Path, fingerprint: str) -> dict[int, ParticipantImage]:
-    directory = input_dir / "images"
+def _read_images(
+    input_dir: Path, fingerprint: str, *, row_order_seed: int
+) -> dict[int, ParticipantImage]:
+    directory = image_directory(input_dir, row_order_seed=row_order_seed)
     manifest = json.loads((directory / IMAGE_MANIFEST).read_text(encoding="utf-8"))
     if (
         manifest["schema_version"] != 1
         or manifest["dataset_id"] != fingerprint
         or manifest["source_id"] != read_source_id(input_dir / "trials.parquet")
-        or manifest["settings"] != IMAGE_SETTINGS
+        or manifest["settings"] != _image_settings(row_order_seed)
         or manifest.get("heatmap_implementation")
         != heatmap_implementation_fingerprint()
     ):
@@ -161,7 +186,7 @@ def _read_images(input_dir: Path, fingerprint: str) -> dict[int, ParticipantImag
         )
         if image.image_id != entry["image_id"] or any(
             image.representation.get(key) != value
-            for key, value in IMAGE_SETTINGS.items()
+            for key, value in _image_settings(row_order_seed).items()
         ):
             raise ValueError(
                 "Saved image is damaged; prepare participant images again."
@@ -178,9 +203,14 @@ def _read_images(input_dir: Path, fingerprint: str) -> dict[int, ParticipantImag
 
 
 def _prepare_participant_image(
-    input_dir: Path, subject_id: int, *, dataset_id: str, source_id: str | None
+    input_dir: Path,
+    subject_id: int,
+    *,
+    dataset_id: str,
+    source_id: str | None,
+    row_order_seed: int,
 ) -> ParticipantImage:
-    """Render separate trials as an annotation-free heatmap in metadata order.
+    """Render separate trials as an annotation-free heatmap in seeded shuffled order.
 
     Consecutive samples are averaged within each trial using the shared binning
     transform. Each trial is repeated vertically for visibility, without blending
@@ -202,7 +232,9 @@ def _prepare_participant_image(
     if not np.isfinite(signals).any():
         raise ValueError("The selected participant has no observed samples.")
     heatmap = prepare_pupil_heatmap(signals)
-    signals = heatmap.values
+    signals = heatmap.values[
+        trial_row_order(len(signals), subject_id, seed=row_order_seed)
+    ]
     minimum, maximum = HEATMAP_RANGE
     height, width = len(signals) * HEATMAP_ROW_HEIGHT, signals.shape[1]
     cmap_name = str(IMAGE_SETTINGS["colormap"])
@@ -226,7 +258,7 @@ def _prepare_participant_image(
         subject_id=int(subject_id),
         n_trials=len(signals),
         representation={
-            **IMAGE_SETTINGS,
+            **_image_settings(row_order_seed),
             "saturation_fraction": heatmap.saturation_fraction,
             "size": [width, height],
         },

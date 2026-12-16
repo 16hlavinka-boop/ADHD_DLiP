@@ -12,7 +12,8 @@ from adhd_dlip.services.data import (
     prepare_dataset,
     prepare_image_dataset,
 )
-from adhd_dlip.services.data.images import IMAGE_MANIFEST
+from adhd_dlip.services.data.heatmaps import HEATMAP_ROW_SEED, row_order_seeds
+from adhd_dlip.services.data.images import IMAGE_MANIFEST, image_directory
 from adhd_dlip.services.data.provenance import (
     dataset_fingerprint,
     feature_dataset_fingerprint,
@@ -200,9 +201,28 @@ def render_data() -> Path:
                 key="image_input",
             )
         ).expanduser()
+        row_seed = int(
+            st.number_input(
+                "Row-order seed",
+                min_value=0,
+                max_value=2**32 - 1,
+                value=HEATMAP_ROW_SEED,
+                key="image_row_seed",
+                help=(
+                    "Shuffle independent trial rows per participant; "
+                    "preserve samples within trials."
+                ),
+            )
+        )
+        check_orders = st.checkbox(
+            "Prepare three row orders for a sensitivity check", key="image_check_orders"
+        )
+        seeds = row_order_seeds(row_seed) if check_orders else (row_seed,)
+        directory = image_directory(image_input, row_order_seed=row_seed)
         st.caption(
-            f"Saves one annotation-free participant heatmap and its metadata to "
-            f"`{image_input / 'images'}`. Matching images are reused."
+            f"Saves annotation-free heatmaps and metadata to `{directory}`. "
+            f"Row-order seeds: {', '.join(map(str, seeds))}. "
+            "Matching images are reused."
         )
         if st.button(
             "Prepare images",
@@ -219,15 +239,21 @@ def render_data() -> Path:
                         done / total, text=f"Prepared {done}/{total} participant images"
                     )
 
-                prepare_image_dataset(image_input, progress_callback=image_progress)
+                for seed in seeds:
+                    prepare_image_dataset(
+                        image_input,
+                        row_order_seed=seed,
+                        progress_callback=image_progress,
+                    )
                 st.session_state["api_dataset"] = str(image_input)
+                st.session_state["api_row_seed"] = row_seed
                 st.success("Images saved. Preview and run folds in Exp: LLM.")
             except ModuleNotFoundError:
                 st.error("Install image dependencies with uv sync --all-extras.")
             except (OSError, ValueError, TypeError, KeyError) as error:
                 st.error(f"Image preparation failed: {error}")
-        if (image_input / "images" / IMAGE_MANIFEST).is_file():
-            st.caption(f"Saved images: `{image_input / 'images'}`")
+        if (directory / IMAGE_MANIFEST).is_file():
+            st.caption(f"Saved images: `{directory}`")
 
     stages = [
         ("Before cleaning", clean_input, prepared_ready),
