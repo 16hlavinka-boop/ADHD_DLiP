@@ -114,22 +114,23 @@ def run_parallel_folds[Config: KerasConfig](
             initializer=_initialize_worker,
             initargs=(events, cancelled, threads),
         ) as executor:
-            pending = {
-                executor.submit(
-                    _run_fold,
-                    input_dir,
-                    config=config,
-                    build_model=build_model,
-                    partition=partition,
-                    outer_index=index,
-                    outer_folds=len(partitions),
-                    inner_folds=inner_folds,
-                    n_trials=n_trials,
-                    space=space,
-                )
-                for index, partition in enumerate(partitions)
-            }
+            pending = set()
             try:
+                for index, partition in enumerate(partitions):
+                    pending.add(
+                        executor.submit(
+                            _run_fold,
+                            input_dir,
+                            config=config,
+                            build_model=build_model,
+                            partition=partition,
+                            outer_index=index,
+                            outer_folds=len(partitions),
+                            inner_folds=inner_folds,
+                            n_trials=n_trials,
+                            space=space,
+                        )
+                    )
                 # Consume the final event from each fold before shutting down:
                 # result futures and the progress queue use independent pipes.
                 while pending or len(completed) < len(partitions):
