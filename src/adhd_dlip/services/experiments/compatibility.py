@@ -14,6 +14,11 @@ from adhd_dlip.services.modeling.keras.config import (
     SearchSpace,
     search_specification,
 )
+from adhd_dlip.services.modeling.sklearn.config import (
+    BASELINE_CLASSIFIERS,
+    BaselineGrid,
+)
+from adhd_dlip.services.modeling.sklearn.tune import baseline_search_space
 
 if TYPE_CHECKING:
     from adhd_dlip.services.experiments.records import NestedCVRunResult
@@ -96,5 +101,38 @@ def find_nested_run(
         if _canonical(
             search_specification(saved, record.parameters["search_space"])
         ) == _canonical(specification):
+            return record
+    return None
+
+
+def find_baseline_run(
+    records: list["NestedCVRunResult"],
+    *,
+    classifier: str,
+    dataset_id: str,
+    outer_folds: int,
+    inner_folds: int,
+    random_state: int,
+    grid: BaselineGrid | None = None,
+) -> "NestedCVRunResult | None":
+    """Match a baseline protocol, including the grid each fold searched."""
+    versions = package_versions()
+    candidates = _canonical(baseline_search_space(classifier, grid=grid))
+    for record in records:
+        if (
+            record.model != BASELINE_CLASSIFIERS[classifier]
+            or record.dataset_id != dataset_id
+            or record.versions != versions
+            or record.parameters.get("model_family") != "baseline"
+            or record.parameters["outer_folds"] != outer_folds
+            or record.parameters["inner_folds"] != inner_folds
+            or record.parameters["random_state"] != random_state
+        ):
+            continue
+        if all(
+            _canonical([trial["parameters"] for trial in fold.study["trials"]])
+            == candidates
+            for fold in record.folds
+        ):
             return record
     return None

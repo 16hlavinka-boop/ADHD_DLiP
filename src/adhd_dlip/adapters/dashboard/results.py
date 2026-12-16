@@ -6,7 +6,6 @@ import streamlit as st
 
 from adhd_dlip.services.experiments import (
     NestedCVRunResult,
-    load_nested_cv_runs,
     record_json,
 )
 from adhd_dlip.services.experiments.reports import (
@@ -16,7 +15,6 @@ from adhd_dlip.services.experiments.reports import (
     loss_chart,
     selected_parameter_table,
 )
-from adhd_dlip.services.modeling.sklearn.config import BASELINE_CLASSIFIERS
 
 
 def _show_learning_curves(run: NestedCVRunResult, *, key: str) -> None:
@@ -80,41 +78,3 @@ def _run_storage(*, key: str) -> Path:
         ).expanduser()
         st.caption("Run records are saved locally.")
     return output_dir
-
-
-def _show_latest_baseline_runs(
-    output_dir: Path,
-    fingerprint: str,
-    classifiers: tuple[str, ...],
-) -> None:
-    runs, errors = load_nested_cv_runs(output_dir)
-    for error in errors:
-        st.warning(f"Skipped unreadable nested-CV run: {error}")
-    for classifier in classifiers:
-        model = BASELINE_CLASSIFIERS[classifier]
-        latest = _latest_matching_run(
-            runs,
-            fingerprint,
-            model=model,
-            session_key=f"latest_baseline_{classifier}_nested_run",
-        )
-        if latest is not None:
-            _show_nested_cv_result(latest, key=f"baseline-nested-{model}")
-
-
-def _latest_matching_run(
-    runs: list[NestedCVRunResult],
-    fingerprint: str,
-    *,
-    model: str,
-    session_key: str,
-) -> NestedCVRunResult | None:
-    """Restore the session selection or the newest run for this model and data."""
-    matching = [
-        run for run in runs if run.model == model and run.dataset_id == fingerprint
-    ]
-    selected_id = st.session_state.get(session_key)
-    return next(
-        (run for run in matching if run.run_id == selected_id),
-        matching[0] if matching else None,
-    )
