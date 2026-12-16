@@ -52,7 +52,8 @@ def render_api_experiment(input_dir: Path) -> None:
         image = preview[1]
         st.image(image.png)
         st.caption(
-            f"{image.n_trials} trials, one per row; gray marks missing values. "
+            f"{image.n_trials} trials, one per horizontal strip. "
+            "Gray marks missing bins. "
             "Only this PNG and the prompt are sent, without participant IDs or labels."
         )
         record = find_api_response(image, config, output_dir)

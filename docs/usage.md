@@ -53,15 +53,19 @@ the loss histories so **Learning curves** can redraw the loss chart per fold.
 
 In **Exp: LLM**, choose a pupil dataset and participant, edit **Model** and
 **Prompt**, then click **Preview image**. The image is a heatmap with one row per
-trial in dataset order and columns representing sample positions. It contains
-no titles, axes, ticks, labels, colorbar, or other annotations. Each source sample
-maps to one square pixel: image width is samples per trial, and height is trial
-count. Colors range from
+trial in dataset order. Consecutive groups of eight samples are averaged within
+each trial using the shared subsampling transform. Each resulting bin is one
+pixel wide; each trial is four pixels high, repeated without blending adjacent
+trials. An 8,000-sample, 151-trial input produces a 1,000 × 604 PNG. It contains
+no titles, axes, ticks, labels, colorbar, or other annotations. Colors range from
 purple (−4) to yellow (+4), using the same fixed scale for the supplied pupil
 z-scores in every participant. Values outside the range saturate at the endpoint
-colors; source values are unchanged. Gray marks missing values. Trials are not averaged, standardized, or
-interpolated. The prompt explains the encoding; sample positions do not imply
-aligned elapsed timestamps.
+colors; source values are unchanged. A bin is gray when all its samples are
+missing; otherwise its observed samples determine the mean. Binning reduces
+temporal detail and can obscure short gaps within a bin. Trials are never
+averaged together, and no new standardization or interpolation is applied. The
+saved saturation fraction counts finite bins outside the display range. The
+prompt explains the encoding; sample bins do not imply aligned elapsed timestamps.
 
 Use a [Gemini free-tier project](https://aistudio.google.com/api-keys), export its
 key as `GEMINI_API_KEY`, and restart the dashboard. The default model is
@@ -75,8 +79,9 @@ Matching data, image, model, prompt, and request settings restore the latest
 response, also after restarting. Completed responses are reused by the library;
 **Run again** saves a fresh response. Incomplete responses are retained for
 inspection but are not reused as completed results. The JSON record includes
-source and dataset fingerprints, participant ID (local only), heatmap settings, value range, and saturation fraction,
-API revision, token limit, timestamps, and the full provider response including
+source and dataset fingerprints, participant ID (local only), heatmap settings,
+value range, saturation fraction, API revision, token limit, timestamps, and the
+full provider response including
 any usage information. Keys are never saved. Response records are exploratory
 outputs, separate from nested-CV scores and the Compare tab.
 
