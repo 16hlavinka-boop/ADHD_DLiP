@@ -9,9 +9,9 @@ from adhd_dlip.services.experiments.records import (
     load_nested_cv_runs,
     save_nested_cv_run,
 )
-from adhd_dlip.services.training.tabular import fit as baseline_models
-from adhd_dlip.services.training.tabular import validate as baseline_validation
-from adhd_dlip.services.training.tabular.validate import (
+from adhd_dlip.services.modeling.sklearn import fit as baseline_models
+from adhd_dlip.services.modeling.sklearn import validate as baseline_validation
+from adhd_dlip.services.modeling.sklearn.validate import (
     run_nested_baseline_models,
 )
 

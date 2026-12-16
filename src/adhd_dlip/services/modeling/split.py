@@ -4,7 +4,7 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.model_selection import StratifiedKFold, train_test_split
 
-from adhd_dlip.models.config import DEFAULT_RANDOM_STATE
+from adhd_dlip.services.modeling.config import DEFAULT_RANDOM_STATE
 
 
 def split_subjects(

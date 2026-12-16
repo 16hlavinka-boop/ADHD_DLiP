@@ -19,13 +19,15 @@ from sklearn.metrics import (
     roc_auc_score,
 )
 
-from adhd_dlip.models.config import cnn_filter_profile
 from adhd_dlip.services.experiments.compatibility import (
     _canonical,
     _fixed_parameters,
     _validate_tuning,
 )
-from adhd_dlip.services.training.config import SHARED_TUNED_PARAMETERS
+from adhd_dlip.services.modeling.keras.config import (
+    SHARED_TUNED_PARAMETERS,
+    cnn_filter_profile,
+)
 
 
 @dataclass

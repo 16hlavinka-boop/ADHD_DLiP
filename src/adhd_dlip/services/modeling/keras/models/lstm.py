@@ -3,8 +3,8 @@
 import keras
 from keras import layers
 
-from adhd_dlip.models.config import LSTMConfig
-from adhd_dlip.models.mil import build_mil_classifier
+from adhd_dlip.services.modeling.keras.config import LSTMConfig
+from adhd_dlip.services.modeling.keras.models.pooling import build_mil_classifier
 
 
 def build_lstm(config: LSTMConfig) -> keras.Model:

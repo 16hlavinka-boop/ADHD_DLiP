@@ -31,8 +31,9 @@ Cleaning writes a new directory. Feature tables are saved separately from pupil
 signals. Both carry the prepared dataset's source identity for model comparison.
 
 ```python
-from adhd_dlip.models import CNNConfig
-from adhd_dlip.services.experiments import run_nested_experiment, save_nested_cv_run
+from adhd_dlip.services.modeling import CNNConfig
+from adhd_dlip.services.modeling import run_nested_experiment
+from adhd_dlip.services.experiments import save_nested_cv_run
 
 run = run_nested_experiment(
     cleaned,
@@ -65,13 +66,13 @@ See the [Python API reference](api.md) for configurations and functions, and the
 
 `CNNConfig` and `LSTMConfig` share input and fitting defaults, including early
 stopping `patience`. The dashboard reads these defaults too. Search ranges and
-trial/fold defaults live in `services.training.config`; model defaults and search
+trial/fold defaults live in `services.modeling.keras.config`; model defaults and search
 bounds are separate settings.
 
 Override only the search settings needed for an experiment:
 
 ```python
-from adhd_dlip.services.training.config import CNNSearchSpace
+from adhd_dlip.services.modeling.keras.config import CNNSearchSpace
 
 space = CNNSearchSpace(
     learning_rate=(1e-4, 1e-3),
@@ -87,7 +88,7 @@ are saved in the study metadata alongside the actual candidate values.
 Baseline nested experiments accept a grid override per classifier:
 
 ```python
-from adhd_dlip.services.experiments import run_nested_baseline_experiment
+from adhd_dlip.services.modeling import run_nested_baseline_experiment
 
 baselines = run_nested_baseline_experiment(
     features.parent,
@@ -102,10 +103,8 @@ come from sklearn; the logistic regression iteration limit remains explicit.
 ## Report tables and figures
 
 ```python
-from adhd_dlip.services.experiments import (
-    compare_runs,
-    run_nested_baseline_experiment,
-)
+from adhd_dlip.services.experiments import compare_runs
+from adhd_dlip.services.modeling import run_nested_baseline_experiment
 
 baselines = run_nested_baseline_experiment(
     features.parent,
@@ -121,4 +120,4 @@ roc.write_html("roc.html", include_plotlyjs=True)
 Comparisons require the same source, participant partitions, labels, and scoring
 rules. Outputs remain regular DataFrames, Plotly figures, and validated records;
 report code does not need to import the dashboard. For fitted estimators or
-neural models, use the lower-level functions in `services.training`.
+neural models, use the lower-level functions in `services.modeling`.

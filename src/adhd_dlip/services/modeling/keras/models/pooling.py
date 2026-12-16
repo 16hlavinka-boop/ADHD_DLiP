@@ -5,7 +5,7 @@ from typing import Any
 import keras
 from keras import layers
 
-from adhd_dlip.models.config import TrialPooling
+from adhd_dlip.services.modeling.keras.config import TrialPooling
 
 
 @keras.saving.register_keras_serializable(package="adhd_dlip")

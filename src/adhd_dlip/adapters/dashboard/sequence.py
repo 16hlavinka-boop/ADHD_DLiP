@@ -11,7 +11,6 @@ from adhd_dlip.adapters.dashboard.results import (
     _show_latest_nested_cv_run,
     _show_latest_run,
 )
-from adhd_dlip.models.config import CNNConfig, LSTMConfig, TrialPooling
 from adhd_dlip.services.data.provenance import (
     dataset_fingerprint,
 )
@@ -20,21 +19,28 @@ from adhd_dlip.services.experiments import (
     compatible_tunings,
     load_tunings,
     record_json,
-    run_experiment,
-    run_nested_experiment,
     save_nested_cv_run,
     save_run,
     save_tuning,
+)
+from adhd_dlip.services.modeling import (
+    run_experiment,
+    run_nested_experiment,
     tune_experiment,
 )
-from adhd_dlip.services.training.config import (
+from adhd_dlip.services.modeling.config import (
     DEFAULT_INNER_FOLDS,
     DEFAULT_OUTER_FOLDS,
     DEFAULT_TRIALS,
-    CNNSearchSpace,
-    LSTMSearchSpace,
 )
-from adhd_dlip.services.training.inputs import validate_cleaned_data
+from adhd_dlip.services.modeling.keras.config import (
+    CNNConfig,
+    CNNSearchSpace,
+    LSTMConfig,
+    LSTMSearchSpace,
+    TrialPooling,
+)
+from adhd_dlip.services.modeling.keras.inputs import validate_cleaned_data
 
 
 def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:

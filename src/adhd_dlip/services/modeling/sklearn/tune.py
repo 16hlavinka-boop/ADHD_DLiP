@@ -5,7 +5,7 @@ from typing import Any
 
 from sklearn.model_selection import ParameterGrid
 
-from adhd_dlip.services.training.tabular.config import (
+from adhd_dlip.services.modeling.sklearn.config import (
     DEFAULT_BASELINE_GRIDS,
     BaselineGrid,
 )

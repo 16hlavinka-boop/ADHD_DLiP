@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 from numpy.typing import NDArray
 
-from adhd_dlip.models.config import CNNConfig, LSTMConfig
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
 from adhd_dlip.services.experiments.compatibility import package_versions
 from adhd_dlip.services.experiments.records import (
@@ -16,19 +15,23 @@ from adhd_dlip.services.experiments.records import (
     NestedCVRunResult,
     evaluate_predictions,
 )
-from adhd_dlip.services.training.config import (
+from adhd_dlip.services.modeling.config import (
     DEFAULT_INNER_FOLDS,
     DEFAULT_OUTER_FOLDS,
     DEFAULT_TRIALS,
+)
+from adhd_dlip.services.modeling.keras.config import (
+    CNNConfig,
     CNNSearchSpace,
+    LSTMConfig,
     LSTMSearchSpace,
 )
-from adhd_dlip.services.training.inputs import (
+from adhd_dlip.services.modeling.keras.inputs import (
     load_sequence_data,
     make_subject_bags,
     prepare_sequence_inputs,
 )
-from adhd_dlip.services.training.split import split_subjects_cv
+from adhd_dlip.services.modeling.split import split_subjects_cv
 
 if TYPE_CHECKING:
     import keras
@@ -46,8 +49,8 @@ def run_nested_sequence_cv[Config: CNNConfig | LSTMConfig](
     search_space: CNNSearchSpace | LSTMSearchSpace | None = None,
 ) -> NestedCVRunResult:
     """Tune on inner folds, refit their winner, and score held-out participants."""
-    from adhd_dlip.services.training.sequence import fit_sequence_model
-    from adhd_dlip.services.training.tuning import tune_parameters
+    from adhd_dlip.services.modeling.keras.fit import fit_sequence_model
+    from adhd_dlip.services.modeling.keras.tune import tune_parameters
 
     if n_trials < 1:
         raise ValueError("Optuna requires at least one trial per outer fold.")

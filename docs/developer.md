@@ -23,8 +23,8 @@ services and handles controls and presentation.
 | `adhd_dlip.services.data` | Downloading, conversion, generic trial loading, inspection, cleaning, shared array transforms, and source identity. |
 | `adhd_dlip.features` | Feature formulas for individual pupil traces. |
 | `adhd_dlip.services.features` | Feature-dataset preparation and storage. |
-| `adhd_dlip.models` | Neural and classical model definitions, participant pooling, and configurations. |
-| `adhd_dlip.services.training` | Shared fitting, participant splits, nested validation, and Optuna objectives. |
+| `adhd_dlip.services.modeling` | Neural and classical model definitions, participant pooling, and configurations. |
+| `adhd_dlip.services.modeling` | Shared fitting, participant splits, nested validation, and Optuna objectives. |
 | `adhd_dlip.services.experiments` | Experiment entry points, validated records, persistence, tuning reuse, and comparisons. |
 | `adhd_dlip.adapters.dashboard` | Data preparation and experiment controls, results, and comparison views. |
 
@@ -36,8 +36,8 @@ Data responsibilities are separated by stage:
 | `services.data.loading` | Load signals aligned with trial metadata. |
 | `services.data.preprocessing.cleaning` | Remove empty trials, interpolate gaps, and save cleaned datasets. |
 | `services.data.preprocessing.transforms` | Average or standardize arrays without reading or writing files. |
-| `services.training.inputs` | Prepare neural inputs and pad participant trial bags. |
-| `services.training.split` | Participant holdout and cross-validation partitions. |
+| `services.modeling.keras.inputs` | Prepare neural inputs and pad participant trial bags. |
+| `services.modeling.split` | Participant holdout and cross-validation partitions. |
 | `services.features` | Prepare feature-specific trials, extract features, and store feature tables. |
 
 Domain modules do not import services or adapters. Services do not import
@@ -47,9 +47,9 @@ CNN and LSTM share sequence training and validation; baseline estimators use
 sklearn pipelines. Baseline imputation and scaling are fitted within training
 folds, including SVM calibration folds.
 
-Model defaults share `models.config.SequenceConfig`; model-specific settings stay
+Model defaults share `services.modeling.keras.config.SequenceConfig`; model-specific settings stay
 in `CNNConfig` and `LSTMConfig`. Search spaces and experiment budgets are declared
-in `services.training.config`. Sampling, artifact validation, and dashboard
+in `services.modeling.keras.config`. Sampling, artifact validation, and dashboard
 controls reuse these definitions. Custom search spaces are saved with studies.
 
 Evaluated records in `results/` and reusable tuning artifacts in `tuning/` are

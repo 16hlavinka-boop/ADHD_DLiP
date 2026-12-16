@@ -12,7 +12,7 @@ from adhd_dlip.services.experiments import (
     load_runs,
     record_json,
 )
-from adhd_dlip.services.training.tabular.config import BASELINE_CLASSIFIERS
+from adhd_dlip.services.modeling.sklearn.config import BASELINE_CLASSIFIERS
 
 
 def _show_result(run: RunResult, *, key: str) -> None:

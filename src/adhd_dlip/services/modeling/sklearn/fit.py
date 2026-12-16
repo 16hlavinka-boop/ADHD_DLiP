@@ -8,8 +8,6 @@ from numpy.typing import NDArray
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.pipeline import Pipeline
 
-from adhd_dlip.models.baseline import build_baseline
-from adhd_dlip.models.config import DEFAULT_RANDOM_STATE
 from adhd_dlip.services.experiments.records import (
     evaluate_predictions,
 )
@@ -17,14 +15,16 @@ from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     load_feature_dataset,
 )
-from adhd_dlip.services.training.tabular.config import (
+from adhd_dlip.services.modeling.config import DEFAULT_RANDOM_STATE
+from adhd_dlip.services.modeling.sklearn.config import (
     BASELINE_CLASSIFIERS,
     validate_classifiers,
 )
-from adhd_dlip.services.training.tabular.inputs import (
+from adhd_dlip.services.modeling.sklearn.inputs import (
     BaselineData,
     prepare_baseline_data,
 )
+from adhd_dlip.services.modeling.sklearn.models.estimators import build_baseline
 
 
 @dataclass

@@ -10,7 +10,6 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.metrics import classification_report
 
-from adhd_dlip.models.config import CNNConfig, LSTMConfig
 from adhd_dlip.services.data.provenance import dataset_fingerprint, read_source_id
 from adhd_dlip.services.experiments.compatibility import apply_tuning, package_versions
 from adhd_dlip.services.experiments.records import (
@@ -18,12 +17,13 @@ from adhd_dlip.services.experiments.records import (
     TuningResult,
     evaluate_predictions,
 )
-from adhd_dlip.services.training.inputs import (
+from adhd_dlip.services.modeling.keras.config import CNNConfig, LSTMConfig
+from adhd_dlip.services.modeling.keras.inputs import (
     load_sequence_data,
     make_subject_bags,
     prepare_sequence_inputs,
 )
-from adhd_dlip.services.training.split import split_subjects
+from adhd_dlip.services.modeling.split import split_subjects
 
 logger = logging.getLogger(__name__)
 

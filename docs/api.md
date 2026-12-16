@@ -14,13 +14,13 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ## Model configuration
 
-::: adhd_dlip.models
+::: adhd_dlip.services.modeling
 
 ## Search configuration
 
-::: adhd_dlip.services.training.config.CNNSearchSpace
+::: adhd_dlip.services.modeling.keras.config.CNNSearchSpace
 
-::: adhd_dlip.services.training.config.LSTMSearchSpace
+::: adhd_dlip.services.modeling.keras.config.LSTMSearchSpace
 
 ## Experiments and records
 
@@ -28,6 +28,6 @@ Use these modules from notebooks, reports, and the dashboard.
 
 ## Fitting models directly
 
-::: adhd_dlip.services.training.sequence.run_sequence_model
+::: adhd_dlip.services.modeling.keras.fit.run_sequence_model
 
-::: adhd_dlip.services.training.tabular.fit.run_baseline_models
+::: adhd_dlip.services.modeling.sklearn.fit.run_baseline_models

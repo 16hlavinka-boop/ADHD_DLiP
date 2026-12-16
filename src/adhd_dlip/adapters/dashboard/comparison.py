@@ -4,9 +4,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from adhd_dlip.services.experiments import (
-    NestedCVRunResult,
-)
+from adhd_dlip.services.experiments import NestedCVRunResult
 from adhd_dlip.services.experiments.comparison import compare_runs, load_comparison_runs
 
 

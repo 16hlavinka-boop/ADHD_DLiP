@@ -7,8 +7,6 @@ import numpy as np
 from numpy.typing import NDArray
 from sklearn.metrics import roc_auc_score
 
-from adhd_dlip.models.baseline import build_baseline
-from adhd_dlip.models.config import DEFAULT_RANDOM_STATE
 from adhd_dlip.services.data.provenance import feature_dataset_fingerprint
 from adhd_dlip.services.experiments.compatibility import package_versions
 from adhd_dlip.services.experiments.records import (
@@ -20,19 +18,24 @@ from adhd_dlip.services.features import (
     DEFAULT_FEATURE_DATASET_DIR,
     load_feature_dataset,
 )
-from adhd_dlip.services.training.config import DEFAULT_INNER_FOLDS, DEFAULT_OUTER_FOLDS
-from adhd_dlip.services.training.split import split_subjects_cv
-from adhd_dlip.services.training.tabular.config import (
+from adhd_dlip.services.modeling.config import (
+    DEFAULT_INNER_FOLDS,
+    DEFAULT_OUTER_FOLDS,
+    DEFAULT_RANDOM_STATE,
+)
+from adhd_dlip.services.modeling.sklearn.config import (
     BASELINE_CLASSIFIERS,
     BaselineGrid,
     validate_classifiers,
 )
-from adhd_dlip.services.training.tabular.fit import positive_class_probabilities
-from adhd_dlip.services.training.tabular.inputs import aggregate_feature_data
-from adhd_dlip.services.training.tabular.tune import (
+from adhd_dlip.services.modeling.sklearn.fit import positive_class_probabilities
+from adhd_dlip.services.modeling.sklearn.inputs import aggregate_feature_data
+from adhd_dlip.services.modeling.sklearn.models.estimators import build_baseline
+from adhd_dlip.services.modeling.sklearn.tune import (
     baseline_search_space,
     tune_parameters,
 )
+from adhd_dlip.services.modeling.split import split_subjects_cv
 
 
 def run_nested_baseline_models(

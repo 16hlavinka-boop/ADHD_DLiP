@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 from numpy.typing import NDArray
 
-from adhd_dlip.services.training.split import split_subjects
+from adhd_dlip.services.modeling.split import split_subjects
 
 
 @dataclass

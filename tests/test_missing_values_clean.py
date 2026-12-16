@@ -17,7 +17,7 @@ from adhd_dlip.services.data.preprocessing.transforms import (
     standardize_trials,
     subsample_trials,
 )
-from adhd_dlip.services.training.inputs import load_sequence_data
+from adhd_dlip.services.modeling.keras.inputs import load_sequence_data
 
 
 def test_remove_fully_missing_trials_keeps_labels_aligned():

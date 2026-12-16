@@ -12,14 +12,14 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import pyarrow.parquet as pq
 
-from adhd_dlip.models.config import (
+from adhd_dlip.services.modeling.keras.config import (
+    SHARED_TUNED_PARAMETERS,
     CNNConfig,
     LSTMConfig,
     TrialPooling,
     cnn_filter_profile,
 )
-from adhd_dlip.services.training.config import SHARED_TUNED_PARAMETERS
-from adhd_dlip.services.training.split import split_subjects
+from adhd_dlip.services.modeling.split import split_subjects
 
 if TYPE_CHECKING:
     from adhd_dlip.services.experiments.records import TuningResult
@@ -54,16 +54,16 @@ def tuning_conditions(
     model_file = {"1D CNN": "cnn.py", "LSTM": "lstm.py"}[model]
     digest = hashlib.sha256()
     for name in (
-        f"models/{model_file}",
-        "models/mil.py",
+        f"services/modeling/keras/models/{model_file}",
+        "services/modeling/keras/models/pooling.py",
         "services/data/loading.py",
         "services/data/preprocessing/transforms.py",
-        "services/training/inputs.py",
-        "models/config.py",
-        "services/training/sequence.py",
-        "services/training/split.py",
-        "services/training/tuning.py",
-        "services/training/config.py",
+        "services/modeling/keras/inputs.py",
+        "services/modeling/keras/config.py",
+        "services/modeling/keras/fit.py",
+        "services/modeling/split.py",
+        "services/modeling/keras/tune.py",
+        "services/modeling/config.py",
         "services/experiments/compatibility.py",
         "services/data/preprocessing/cleaning.py",
     ):
