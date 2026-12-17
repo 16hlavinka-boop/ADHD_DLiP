@@ -14,6 +14,7 @@ from typing import Any
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import plotly.graph_objects as go
+import plotly.io as pio
 from sklearn.metrics import roc_curve
 
 from adhd_dlip.services.experiments.derived import combine_splits
@@ -32,6 +33,8 @@ _LABELS = {
 
 def confusion_figure(matrix: list[list[int]]) -> go.Figure:
     """Counts and row percentages; optionally include an unanswered column."""
+    import plotstyles
+
     labels = ["Non-ADHD (0)", "ADHD (1)", "Unanswered"]
     text = [
         [
@@ -40,6 +43,9 @@ def confusion_figure(matrix: list[list[int]]) -> go.Figure:
         ]
         for row in matrix
     ]
+    with plotstyles.using():
+        template = pio.templates[pio.templates.default]
+        colorscale = plotstyles.ramp(count=9)
     figure = go.Figure(
         go.Heatmap(
             z=matrix,
@@ -47,7 +53,7 @@ def confusion_figure(matrix: list[list[int]]) -> go.Figure:
             y=labels[:2],
             text=text,
             texttemplate="%{text}",
-            colorscale="Blues",
+            colorscale=colorscale,
             showscale=False,
             hovertemplate="Actual: %{y}<br>Predicted: %{x}<br>%{text}<extra></extra>",
         )
@@ -58,6 +64,7 @@ def confusion_figure(matrix: list[list[int]]) -> go.Figure:
         width=120 + 95 * len(matrix[0]),
         height=210,
         margin={"l": 105, "r": 15, "t": 10, "b": 50},
+        template=template,
         font={"size": 11},
     )
     figure.update_yaxes(autorange="reversed")
@@ -557,6 +564,36 @@ def chart_colors() -> list[str]:
         return list(plotstyles.palette())
 
 
+def _ink() -> str:
+    """The project's secondary text color."""
+    import plotstyles
+
+    with plotstyles.using():
+        return str(plotstyles.theme().color.ink_subtle)
+
+
+def _vega_style() -> dict[str, Any]:
+    """The project's fonts, inks, and grid as a Vega-Lite configuration."""
+    import plotstyles
+
+    with plotstyles.using():
+        theme = plotstyles.theme()
+    inks = theme.color
+    text = {
+        "labelColor": inks.ink_muted,
+        "titleColor": inks.ink,
+        "titleFontWeight": "normal",
+    }
+    return {
+        "font": ", ".join([*theme.typography.family, "sans-serif"]),
+        "background": inks.background,
+        "view": {"stroke": None},
+        "axis": text
+        | {"gridColor": inks.rule, "domainColor": inks.rule, "tickColor": inks.rule},
+        "legend": text,
+    }
+
+
 def loss_chart(colors: list[str] | None = None) -> dict[str, Any]:
     """Loss per epoch: one line per fit, one color per trial, dotted training."""
     return {
@@ -590,7 +627,7 @@ def loss_chart(colors: list[str] | None = None) -> dict[str, Any]:
                 "title": "Loss",
                 "legend": {
                     "symbolType": "stroke",
-                    "symbolStrokeColor": "#667085",
+                    "symbolStrokeColor": _ink(),
                     "symbolSize": 400,
                     "symbolStrokeWidth": 2,
                     "symbolFillColor": "transparent",
@@ -646,7 +683,7 @@ def search_chart(unit: str, colors: list[str] | None = None) -> dict[str, Any]:
                 "title": None,
                 "legend": {
                     "symbolType": "stroke",
-                    "symbolStrokeColor": "#667085",
+                    "symbolStrokeColor": _ink(),
                     "symbolSize": 400,
                     "symbolStrokeWidth": 2,
                     "symbolFillColor": "transparent",
@@ -740,6 +777,7 @@ def with_data(spec: dict[str, Any], rows: pd.DataFrame) -> dict[str, Any]:
     """A complete Vega-Lite specification with the rows inlined."""
     return {
         "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+        "config": _vega_style(),
         **spec,
         "data": {"values": rows.to_dict("records")},
     }

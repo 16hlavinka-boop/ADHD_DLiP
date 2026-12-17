@@ -4,6 +4,7 @@ from collections.abc import Sequence
 
 import pandas as pd  # type: ignore[import-untyped]
 import plotly.graph_objects as go
+import plotly.io as pio
 from sklearn.metrics import roc_curve
 
 from adhd_dlip.services.experiments.evaluation import EvaluationRun
@@ -23,6 +24,8 @@ def compare_runs(runs: Sequence[ComparisonRun]) -> tuple[pd.DataFrame, go.Figure
         raise ValueError(
             "Comparisons require the same source data, participants, and labels."
         )
+    import plotstyles
+
     rows = []
     figure = go.Figure()
     for run in runs:
@@ -55,17 +58,21 @@ def compare_runs(runs: Sequence[ComparisonRun]) -> tuple[pd.DataFrame, go.Figure
         figure.add_trace(
             go.Scatter(x=fpr, y=tpr, name=f"{run.model} · {run.run_id}", mode="lines")
         )
-    figure.add_trace(
-        go.Scatter(x=[0, 1], y=[0, 1], name="Chance", line={"dash": "dash"})
-    )
-    figure.update_layout(
-        title="Out-of-fold ROC curves",
-        xaxis_title="False positive rate",
-        yaxis_title="True positive rate",
-        xaxis={"range": [0, 1]},
-        yaxis={"range": [0, 1]},
-        template="plotly_white",
-    )
+    with plotstyles.using():
+        chance = {"dash": "dot", "color": plotstyles.theme().color.semantic.neutral}
+        figure.add_trace(
+            go.Scatter(x=[0, 1], y=[0, 1], name="Chance", mode="lines", line=chance)
+        )
+        figure.update_layout(
+            title="Out-of-fold ROC curves",
+            xaxis_title="False positive rate",
+            yaxis_title="True positive rate",
+            xaxis={"range": [0, 1]},
+            yaxis={"range": [0, 1]},
+            template=pio.templates.default,
+            colorway=plotstyles.palette(),
+        )
+        plotstyles.finish(figure)
     return pd.DataFrame(rows), figure
 
 
