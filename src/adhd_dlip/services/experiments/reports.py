@@ -610,6 +610,14 @@ def chart_colors() -> list[str]:
         return list(plotstyles.palette())
 
 
+def trained_color() -> str:
+    """A pale fill for the parts of a network that are trained."""
+    import plotstyles
+
+    with plotstyles.using():
+        return str(plotstyles.tint("lavender"))
+
+
 def _ink() -> str:
     """The project's secondary text color."""
     import plotstyles
