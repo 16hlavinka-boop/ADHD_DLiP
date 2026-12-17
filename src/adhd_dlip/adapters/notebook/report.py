@@ -1,5 +1,6 @@
 """The finished report: the data, each model, and the comparison."""
 
+import base64
 from collections.abc import Mapping, Sequence
 from html import escape
 from itertools import groupby
@@ -12,6 +13,7 @@ import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 
 from adhd_dlip.adapters.notebook import html
+from adhd_dlip.services.data.images import image_directory
 from adhd_dlip.services.data.inspection import (
     InspectionReport,
     inspect_dataset,
@@ -134,13 +136,43 @@ def _run_details(run: Run) -> str:
 
 
 def _answers(run: APIRun) -> str:
-    """What the LLM answered for every held-out participant."""
+    """What the LLM saw and what it answered for every held-out participant."""
+    references = [
+        image
+        for image in run.responses[0].request["images"]
+        if image["role"] == "reference"
+    ]
+    folder = image_directory(
+        Path(run.dataset_path), row_order_seed=run.parameters["row_order_seed"]
+    )
+    images = []
+    for label, group in ((1, "ADHD"), (0, "Non-ADHD")):
+        for image in [image for image in references if image["label"] == label][:2]:
+            png = (folder / f"{image['subject_id']}.png").read_bytes()
+            data = base64.b64encode(png).decode()
+            images.append(
+                f'<div><img src="data:image/png;base64,{data}">'
+                f"{html.caption(group)}</div>"
+            )
     answers = pd.DataFrame(api_response_rows(run.responses)).drop(columns="status")
     answers.columns = [name.replace("_", " ").capitalize() for name in answers]
-    return html.section(
-        "Answers",
-        html.table(answers.rename(columns={"Adhd score": "ADHD score"}), wrap=True),
-        html.caption("Groups: ADHD = 1, non-ADHD = 0. Scores are uncalibrated."),
+    return "".join(
+        [
+            html.section(
+                "Example reference images",
+                f'<div class="columns">{"".join(images)}</div>',
+                html.caption("One row per trial, shuffled; gray is missing."),
+            ),
+            html.section(
+                "Answers",
+                html.table(
+                    answers.rename(columns={"Adhd score": "ADHD score"}), wrap=True
+                ),
+                html.caption(
+                    "Groups: ADHD = 1, non-ADHD = 0. Scores are uncalibrated."
+                ),
+            ),
+        ]
     )
 
 
