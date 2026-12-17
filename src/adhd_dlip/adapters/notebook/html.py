@@ -19,7 +19,7 @@ from plotly.offline import get_plotlyjs
 from adhd_dlip.services.experiments import reports
 
 RESIZE = "window.dispatchEvent(new Event('resize'))"
-"""Charts measure their width too early in closed sections."""
+"""Charts measure their width too early next to other content or in closed sections."""
 
 _STYLE = Path(__file__).with_name("report.css").read_text(encoding="utf-8")
 

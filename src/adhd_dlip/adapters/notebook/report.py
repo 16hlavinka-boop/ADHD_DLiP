@@ -18,6 +18,7 @@ from adhd_dlip.services.data.inspection import (
 from adhd_dlip.services.experiments import NestedCVRunResult, reports
 from adhd_dlip.services.experiments.api import api_response_rows
 from adhd_dlip.services.experiments.api_evaluation import APIRun
+from adhd_dlip.services.experiments.derived import combine_splits
 from adhd_dlip.services.experiments.evaluation import (
     EvaluationRun,
     evaluate_predictions,
@@ -221,9 +222,45 @@ def _score_formats(table: pd.DataFrame) -> dict[str, str]:
     }
 
 
+def _score_row(run: Run) -> dict[str, str]:
+    """Outer-fold mean ± sample SD of every metric, as text."""
+    row = {
+        name: f"{average:.3f} ± {spread:.3f}"
+        if name == "ROC-AUC"
+        else f"{average:.1%} ± {spread:.1%}"
+        for name, (average, spread) in run.metrics_summary.items()
+    }
+    if "Consistency" in run.folds[0].metrics:
+        # How often an LLM gave both images of a participant the same group.
+        row["Consistency"] = (
+            f"{mean(fold.metrics['Consistency'] for fold in run.folds):.1%}"
+        )
+    return row
+
+
 def show_model(splits: Sequence[Run]) -> None:
-    """One model, with each split's details folded away."""
-    parts = []
+    """One model: its scores over all splits, with each split's details folded away."""
+    rows = {str(number): run for number, run in enumerate(splits, start=1)}
+    rows["All"] = combine_splits(splits)
+    table = pd.DataFrame(
+        [{"Split": split} | _score_row(run) for split, run in rows.items()]
+    )
+    caption = "Mean ± sample standard deviation across outer folds."
+    plots = "Confusion matrix: share of the actual group, mean ± SD across splits."
+    tuned = [run for run in splits if isinstance(run, NestedCVRunResult)]
+    if not tuned:
+        caption += (
+            " Consistency: participants given the same group in both chats, with the "
+            "trials in another order."
+        )
+    total = f'<div class="total">{html.table(table, wrap=True)}</div>'
+    scores = total + html.caption(caption)
+    parts = [
+        scores,
+        html.plotly(reports.split_figure(splits)),
+        html.caption(plots),
+        f"<script>setTimeout(() => {html.RESIZE});</script>",
+    ]
     for number, run in enumerate(splits, start=1):
         view = (
             _evaluation_view(run)

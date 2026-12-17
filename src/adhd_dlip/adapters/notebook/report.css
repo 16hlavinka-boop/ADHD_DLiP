@@ -22,3 +22,6 @@
   text-align: left !important; white-space: nowrap; }
 .adhd th { background: #f7f8fa; position: sticky; top: 0; }
 .adhd .wrap td, .adhd .wrap th { white-space: normal; }
+.adhd .total td, .adhd .total th { padding: 5px; }
+.adhd .total td { white-space: nowrap; }
+.adhd .total tr:last-child td { font-weight: 700; }
