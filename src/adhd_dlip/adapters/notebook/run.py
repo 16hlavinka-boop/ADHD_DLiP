@@ -29,9 +29,11 @@ from adhd_dlip.services.features import FEATURE_DATA_FILENAME, prepare_feature_d
 from adhd_dlip.services.modeling import (
     APIConfig,
     SearchSpace,
+    TimEEConfig,
     run_api_batch,
     run_nested_baseline_experiment,
     run_nested_experiment,
+    run_timee_experiment,
 )
 from adhd_dlip.services.modeling.config import DEFAULT_WORKERS
 from adhd_dlip.services.modeling.keras.config import (
@@ -80,6 +82,7 @@ class Experiments:
     _: KW_ONLY
     baseline_grids: Mapping[str, BaselineGrid]
     llm_experiments: Mapping[str, APIConfig]
+    timee_experiments: Mapping[str, TimEEConfig]
     network_experiments: Mapping[str, tuple[KerasConfig, SearchSpace]]
     splits: Sequence[int]
     outer_folds: int
@@ -113,6 +116,10 @@ class Experiments:
                     self._baseline, classifier, grid
                 )
                 for classifier, grid in self.baseline_grids.items()
+            },
+            **{
+                name: partial(self._timee, config)
+                for name, config in self.timee_experiments.items()
             },
             **{
                 name: partial(self._network, name, config, space)
@@ -172,6 +179,18 @@ class Experiments:
             )[classifier]
             save_nested_cv_run(run, self.output_dir)
         return run
+
+    def _timee(self, config: TimEEConfig, split: int) -> NestedCVRunResult:
+        config = replace(config, random_state=split)
+        return run_timee_experiment(
+            self.cleaned,
+            config=config,
+            outer_folds=self.outer_folds,
+            inner_folds=self.inner_folds,
+            output_dir=self.output_dir,
+            weights_dir=self.cleaned.parent / "timee",
+            on_status=self.view.report,
+        )
 
     def _network(
         self, name: str, config: KerasConfig, space: SearchSpace, split: int

@@ -412,7 +412,8 @@ The SVM grid compares linear/RBF kernels and unweighted/balanced classes with
 ## Report notebook
 
 `notebooks/experiments.ipynb` is the final experiment setup. It loads the data, tunes
-the three baselines, 1D CNN, image CNN, and LSTM, asks two LLMs (Claude Sonnet 4.6 and GPT-5.1) to classify the same participants,
+the three baselines, 1D CNN, image CNN, LSTM, and the inputs of the pretrained network
+TimEE, asks two LLMs (Claude Sonnet 4.6 and GPT-5.1) to classify the same participants,
 and shows the dashboard's tables and charts. Everything, tuning included, is repeated on three splits of the participants,
 and each model's section shows the combined scores, ROC curves, participant scores,
 and confusion matrix; click a split to see its folds, parameters, and curves.
@@ -459,6 +460,7 @@ the unfinished network over.
 | Folds | 5 outer × 3 inner, by participant | Tuning needs its own inner folds; holding out 10–20% for testing is recommended [1]. |
 | Refits | 10 per network | A network's score also depends on its random start, so the final predictions average ten trainings. |
 | LLMs | all 40 training participants as labeled examples, same fixed prompt | The LLMs see the same labeled participants as the trained models; nothing is tuned. |
+| TimEE | pretrained; tunes subsampling (20, 40, 80), the missingness mask, and 8, 16, or 32 random trials of each training participant as labeled examples; averages 3 draws | TimEE learns from the examples in one pass [11]; its inputs are tuned like the 1D CNN's, with every combination tried as for the baselines. |
 | Trials | 40 per outer fold | 40 random draws have a 95% chance of reaching the best 7% of settings (1 − 0.93⁴⁰); the search also learns from earlier trials. |
 | Epochs, patience | up to 100, 10 | With a limit of 50, 15% of earlier fits were cut off before they stopped improving. |
 | Learning rate | 1e-4–1e-2 (LSTM from 3e-4), log | Upper part of the LSTM study's 1e-6–1e-2 [2]; lower rates would not finish in 100 epochs. |
@@ -488,6 +490,7 @@ setup as informed by pilot runs.
 8. Ilse et al. (2018), [Attention-based deep multiple instance learning](https://arxiv.org/abs/1802.04712)
 9. Hsu et al. (2003), [A practical guide to support vector classification](https://www.csie.ntu.edu.tw/~cjlin/papers/guide/guide.pdf)
 10. Probst et al. (2019), [Tunability](https://arxiv.org/abs/1802.09596)
+11. Küken and Hoo (2026), [TimEE](https://github.com/automl/timee)
 
 ## Report tables and figures
 
