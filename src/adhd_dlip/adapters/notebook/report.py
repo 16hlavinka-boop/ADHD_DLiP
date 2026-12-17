@@ -1,6 +1,8 @@
 """The finished report: the data, each model, and the comparison."""
 
 from collections.abc import Sequence
+from html import escape
+from itertools import groupby
 from pathlib import Path
 from statistics import mean
 from typing import Any
@@ -18,6 +20,7 @@ from adhd_dlip.services.data.inspection import (
 from adhd_dlip.services.experiments import NestedCVRunResult, effects, reports
 from adhd_dlip.services.experiments.api import api_response_rows
 from adhd_dlip.services.experiments.api_evaluation import APIRun
+from adhd_dlip.services.experiments.architecture import architecture_blocks
 from adhd_dlip.services.experiments.derived import combine_splits
 from adhd_dlip.services.experiments.evaluation import (
     EvaluationRun,
@@ -239,6 +242,38 @@ def _score_row(run: Run) -> dict[str, str]:
     return row
 
 
+def _architecture(runs: Sequence[NestedCVRunResult]) -> str:
+    """The network as a row of blocks; a dashed frame holds what every trial passes."""
+    blocks = architecture_blocks(runs)
+    trained = f'style="background:{reports.trained_color()}"'
+    steps = []
+    for shared, group in groupby(blocks, key=lambda block: block.per_trial):
+        row = "<span>→</span>".join(
+            f'<div class="step" {trained if block.trained else ""}>'
+            f"<b>{html.link(block.title, block.url)}</b>"
+            f"{'<br>'.join(map(escape, block.details))}"
+            "</div>"
+            for block in group
+        )
+        steps.append(f'<div class="shared">{row}</div>' if shared else row)
+    caption = (
+        "Purple steps have weights that are trained here; white steps have none. "
+        if any(block.trained for block in blocks)
+        else "The network is pretrained and not trained further. "
+    )
+    if any(block.per_trial for block in blocks):
+        caption += "The dashed frame is repeated for every trial. "
+    folds = sum(len(run.folds) for run in runs)
+    return (
+        "<h3>Architecture</h3>"
+        f'<div class="network">{"<span>→</span>".join(steps)}</div>'
+        + html.caption(
+            f"{caption}Values are those chosen in the {folds} outer folds; "
+            "× counts folds."
+        )
+    )
+
+
 def _parameters(runs: Sequence[NestedCVRunResult]) -> str:
     """What each tuned parameter changes."""
     score = "higher the ROC-AUC" if runs[0].grid_search else "lower the validation loss"
@@ -263,6 +298,7 @@ def show_model(splits: Sequence[Run]) -> None:
     plots = "Confusion matrix: share of the actual group, mean ± SD across splits."
     tuned = [run for run in splits if isinstance(run, NestedCVRunResult)]
     importance = None
+    about = ""
     if not tuned:
         caption += (
             " Consistency: participants given the same group in both chats, with the "
@@ -275,10 +311,12 @@ def show_model(splits: Sequence[Run]) -> None:
             "features (group size in brackets) is shuffled between them; near 0, "
             "other features make up for it."
         )
+    else:
+        about = _architecture(tuned)
     total = f'<div class="total">{html.table(table, wrap=True)}</div>'
     scores = total + html.caption(caption)
     parts = [
-        scores,
+        html.columns(scores, about, "summary") if about else scores,
         html.plotly(reports.split_figure(splits, importance)),
         html.caption(plots),
         f'<div class="split">{_parameters(tuned)}</div>' if tuned else "",

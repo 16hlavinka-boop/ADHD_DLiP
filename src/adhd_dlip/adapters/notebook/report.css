@@ -13,6 +13,8 @@
 /* Content side by side, or below each other on a narrow screen. */
 .adhd .columns { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .adhd .columns > div { flex: 1 1 440px; min-width: 0; }
+.adhd .columns h3 { margin-top: 0; }
+.adhd .summary > :first-child { flex: 0 0 auto; min-width: 370px; width: min-content; }
 .adhd .folds > :last-child { flex: 0 0 320px; }
 
 /* Tables scroll inside their frame and keep their header in view. */
@@ -25,3 +27,11 @@
 .adhd .total td, .adhd .total th { padding: 5px; }
 .adhd .total td { white-space: nowrap; }
 .adhd .total tr:last-child td { font-weight: 700; }
+
+/* Network blocks; a dashed frame holds the steps that every trial passes. */
+.adhd .network, .adhd .network .shared { align-items: center; display: flex; gap: 5px; }
+.adhd .network { flex-wrap: wrap; }
+.adhd .network .shared { border: 1px dashed #98a2b3; padding: 6px; }
+.adhd .network .step { align-self: stretch; border: 1px solid #e4e7ec;
+  font-size: 11.5px; padding: 5px 8px; }
+.adhd .network .step b { display: block; }

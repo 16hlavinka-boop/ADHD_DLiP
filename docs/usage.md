@@ -418,6 +418,9 @@ and shows the dashboard's tables and charts. Everything, tuning included, is rep
 and each model's section shows the combined scores, ROC curves, participant scores,
 and confusion matrix; click a split to see its folds, parameters, and curves.
 
+The network sections, TimEE included, draw the architecture as a row of blocks with the
+values chosen in the outer folds.
+
 Click **Parameters** to see what each tuned parameter changes: the inner-fold result of
 every setting tried, compared with the median setting of the same outer fold. Baselines
 also show feature importance: the drop in ROC-AUC on held-out participants when a group of

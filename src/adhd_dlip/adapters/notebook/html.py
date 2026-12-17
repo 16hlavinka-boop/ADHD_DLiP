@@ -143,3 +143,9 @@ def section(title: str, *content: str) -> str:
 
 def columns(left: str, right: str, style: str = "") -> str:
     return f'<div class="columns {style}"><div>{left}</div><div>{right}</div></div>'
+
+
+def link(text: str, url: str) -> str:
+    if not url:
+        return escape(text)
+    return f'<a href="{escape(url)}" target="_blank" rel="noopener">{escape(text)}</a>'
