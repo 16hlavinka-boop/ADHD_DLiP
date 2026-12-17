@@ -12,6 +12,7 @@ from adhd_dlip.adapters.notebook import html
 from adhd_dlip.services.data.inspection import (
     InspectionReport,
     inspect_dataset,
+    plot_inspections,
     summary_table,
 )
 from adhd_dlip.services.experiments import NestedCVRunResult, reports
@@ -27,7 +28,7 @@ type Run = NestedCVRunResult | EvaluationRun
 
 
 def show_data(prepared: Path, cleaned: Path, features: Path) -> None:
-    """The Data tab: one summary of all datasets."""
+    """The Data tab: one summary of all datasets and the missingness plots."""
     inspections: dict[str, InspectionReport] = {
         "Before cleaning": inspect_dataset(prepared),
         "After cleaning": inspect_dataset(cleaned),
@@ -38,7 +39,10 @@ def show_data(prepared: Path, cleaned: Path, features: Path) -> None:
     for name, value in summarize_feature_dataset(features).items():
         if name.startswith("Features"):
             summary.loc[name] = ["", value]
-    html.show(html.table(summary.T, index=True, wrap=True))
+    html.show(
+        html.table(summary.T, index=True, wrap=True)
+        + html.plotly(plot_inspections(inspections))
+    )
 
 
 def _learning_curves(run: NestedCVRunResult) -> str:
