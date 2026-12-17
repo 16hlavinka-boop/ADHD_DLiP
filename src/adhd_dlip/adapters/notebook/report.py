@@ -15,8 +15,15 @@ from adhd_dlip.services.data.inspection import (
     summary_table,
 )
 from adhd_dlip.services.experiments import NestedCVRunResult, reports
-from adhd_dlip.services.experiments.evaluation import evaluate_predictions
+from adhd_dlip.services.experiments.api import api_response_rows
+from adhd_dlip.services.experiments.api_evaluation import APIRun
+from adhd_dlip.services.experiments.evaluation import (
+    EvaluationRun,
+    evaluate_predictions,
+)
 from adhd_dlip.services.features import summarize_feature_dataset
+
+type Run = NestedCVRunResult | EvaluationRun
 
 
 def show_data(prepared: Path, cleaned: Path, features: Path) -> None:
@@ -97,18 +104,52 @@ def _learning_curves(run: NestedCVRunResult) -> str:
     ) + html.caption(caption)
 
 
-def _confusion(run: NestedCVRunResult) -> str:
+def _confusion(run: Run) -> str:
     figure = reports.confusion_figure(reports.pooled_confusion(run))
     return html.plotly(figure) + html.caption(
         "Held-out participants pooled over outer folds."
     )
 
 
-def _run_details(run: NestedCVRunResult) -> str:
+def _run_details(run: Run) -> str:
     settings = pd.DataFrame(
         reports.run_settings(run).items(), columns=["Setting", "Value"]
     )
     return html.section("Run details", html.table(settings, wrap=True))
+
+
+def _answers(run: APIRun) -> str:
+    """What the LLM answered for every held-out participant."""
+    answers = pd.DataFrame(api_response_rows(run.responses)).drop(columns="status")
+    answers.columns = [name.replace("_", " ").capitalize() for name in answers]
+    return html.section(
+        "Answers",
+        html.table(answers.rename(columns={"Adhd score": "ADHD score"}), wrap=True),
+        html.caption("Groups: ADHD = 1, non-ADHD = 0. Scores are uncalibrated."),
+    )
+
+
+def _evaluation_view(run: EvaluationRun) -> str:
+    """A run without its own search: scores, confusion, and settings."""
+    folds = pd.DataFrame(
+        [
+            {
+                "Outer fold": fold.outer_fold,
+                "Test participants": len(fold.test_subjects),
+                **fold.metrics,
+            }
+            for fold in run.folds
+        ]
+    )
+    return "".join(
+        [
+            html.columns(
+                html.table(folds, _score_formats(folds)), _confusion(run), "folds"
+            ),
+            _answers(run) if isinstance(run, APIRun) else "",
+            _run_details(run),
+        ]
+    )
 
 
 def _refit_caption(run: NestedCVRunResult) -> str:
@@ -167,11 +208,24 @@ def _nested_view(run: NestedCVRunResult) -> str:
     return "".join([*parts, _run_details(run)])
 
 
-def show_model(splits: Sequence[NestedCVRunResult]) -> None:
+def _score_formats(table: pd.DataFrame) -> dict[str, str]:
+    percent = ("Accuracy", "Balanced accuracy", "Consistency", "Coverage")
+    return {
+        column: "{:.1%}" if column.startswith(percent) else "{:.3f}"
+        for column in table
+        if column.startswith((*percent, "ROC-AUC", "Split "))
+    }
+
+
+def show_model(splits: Sequence[Run]) -> None:
     """One model, with each split's details folded away."""
     parts = []
     for number, run in enumerate(splits, start=1):
-        view = _nested_view(run)
+        view = (
+            _evaluation_view(run)
+            if isinstance(run, EvaluationRun)
+            else _nested_view(run)
+        )
         parts.append(
             f'<div class="split">{html.section(f"Split {number}", view)}</div>'
         )

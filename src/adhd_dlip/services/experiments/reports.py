@@ -254,8 +254,8 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
         "Random seed": parameters.get("random_state"),
         "Outer fold split": run.comparison_key[:8],
         "Candidates per fold": parameters["n_trials"],
-        "Aggregation": parameters.get("input_representation")
-        or parameters.get("feature_aggregation", "participant trial bag"),
+        "Aggregation": parameters.get("feature_aggregation")
+        or parameters.get("input_representation", "participant trial bag"),
     }
     if "refits" in parameters:
         settings["Refits averaged"] = parameters["refits"]
