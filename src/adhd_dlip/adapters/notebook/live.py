@@ -81,6 +81,7 @@ class LiveView(_LiveOutput):
         self.columns = {split: f"Split {i}" for i, split in enumerate(splits, start=1)}
         self.table = pd.DataFrame("–", index=models, columns=[*self.columns.values()])
         self.table.index.name = "Model"
+        self.problems: dict[str, str] = {}
 
     def begin_run(self, model: str, split: int) -> None:
         """Start following a run; the previous run's charts disappear."""
@@ -95,7 +96,19 @@ class LiveView(_LiveOutput):
 
     def finish_run(self, model: str, split: int, score: float) -> None:
         self.table.loc[model, self.columns[split]] = f"✓ {score:.3f}"
+        self.problems.pop(self.title, None)
         self._show_status()
+
+    def fail_run(self, model: str, split: int, problem: str) -> None:
+        """Note a run that will be tried again after the others."""
+        self.table.loc[model, self.columns[split]] = "Stopped"
+        self.problems[self.title] = problem
+        self._show_status()
+
+    def report(self, message: str, share: float) -> None:
+        """Show the progress of a run that does not train anything."""
+        self.bars = [(message, share)]
+        self._show_status(wait=True)
 
     def update(self, event: TrainingProgress) -> None:
         """Show one event; a drawing problem must never stop the training."""
@@ -150,6 +163,10 @@ class LiveView(_LiveOutput):
                 f"{finished} of {self.table.size} runs finished · "
                 f"{duration(now - self.start)} elapsed. "
                 "✓ shows a finished run's mean ROC-AUC."
+            ),
+            *(
+                html.note(f"{run}: {problem} It is tried again after the other runs.")
+                for run, problem in self.problems.items()
             ),
             html.heading(self.title),
             *(html.bar(text, share) for text, share in self.bars),

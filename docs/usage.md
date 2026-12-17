@@ -412,8 +412,15 @@ The SVM grid compares linear/RBF kernels and unweighted/balanced classes with
 ## Report notebook
 
 `notebooks/experiments.ipynb` is the final experiment setup. It loads the data, tunes
-the three baselines, 1D CNN, image CNN, and LSTM, and shows the dashboard's tables and charts. Everything, tuning included, is repeated on three splits of the participants,
+the three baselines, 1D CNN, image CNN, and LSTM, asks two LLMs (Claude Sonnet 4.6 and GPT-5.1) to classify the same participants,
+and shows the dashboard's tables and charts. Everything, tuning included, is repeated on three splits of the participants,
 and each model has its own section; click a split to see its folds, parameters, and curves.
+
+Start the [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy) first: running the
+notebook sends the LLM requests, 30 in total (one per model, outer fold, and split; each takes two
+chats). They come first, while the sign-in is fresh. If they stop, for example at a quota
+limit, the training continues and they are tried again at the end. To leave an LLM out,
+remove it from `LLM_EXPERIMENTS` and delete its section.
 
 Open the notebook in Jupyter and choose **Run → Run All Cells** to follow the training
 live below the experiments cell: finished runs, time left, loss curves, and the trials
@@ -432,7 +439,7 @@ To save the notebook as one interactive HTML page, run it once with:
 uv run --with nbconvert jupyter nbconvert --execute --to html notebooks/experiments.ipynb --output-dir results/final
 ```
 
-Runs are saved in `results/final/nested-cv/`. Saved runs that match the
+Runs are saved in `results/final/nested-cv/` and `results/final/api/`. Saved runs that match the
 notebook's data, settings, and code are reused; anything else is run again. Reruns give
 the same models on the same machine and worker count.
 
@@ -450,6 +457,7 @@ the unfinished network over.
 | Splits | 3 | Scores depend on who is held out; repeating splits is recommended [1]. |
 | Folds | 5 outer × 3 inner, by participant | Tuning needs its own inner folds; holding out 10–20% for testing is recommended [1]. |
 | Refits | 10 per network | A network's score also depends on its random start, so the final predictions average ten trainings. |
+| LLMs | all 40 training participants as labeled examples, same fixed prompt | The LLMs see the same labeled participants as the trained models; nothing is tuned. |
 | Trials | 40 per outer fold | 40 random draws have a 95% chance of reaching the best 7% of settings (1 − 0.93⁴⁰); the search also learns from earlier trials. |
 | Epochs, patience | up to 100, 10 | With a limit of 50, 15% of earlier fits were cut off before they stopped improving. |
 | Learning rate | 1e-4–1e-2 (LSTM from 3e-4), log | Upper part of the LSTM study's 1e-6–1e-2 [2]; lower rates would not finish in 100 epochs. |

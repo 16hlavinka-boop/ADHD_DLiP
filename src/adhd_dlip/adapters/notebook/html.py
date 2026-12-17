@@ -129,6 +129,10 @@ def heading(text: str) -> str:
     return f"<h3>{escape(text)}</h3>"
 
 
+def note(text: str) -> str:
+    return f'<div class="note">{escape(text)}</div>'
+
+
 def section(title: str, *content: str) -> str:
     """Closed until it is clicked; charts inside get their width when it opens."""
     return (
