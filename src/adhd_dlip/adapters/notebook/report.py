@@ -325,6 +325,18 @@ def _parameters(runs: Sequence[NestedCVRunResult]) -> str:
     )
 
 
+def _prompt(run: Run) -> str:
+    """The text an LLM got with the images."""
+    proxy = html.link("UvA AI proxy", "https://github.com/immischein/UvA-AI-proxy")
+    return (
+        f'<h3>Prompt</h3><div class="prompt">{escape(run.parameters["prompt"])}</div>'
+        + html.caption(
+            "Sent with the images of 40 labeled training participants and of the "
+            f"held-out participants, through the {proxy}."
+        )
+    )
+
+
 def show_model(splits: Sequence[Run]) -> None:
     """One model: its scores over all splits, with each split's details folded away."""
     rows = {str(number): run for number, run in enumerate(splits, start=1)}
@@ -338,6 +350,7 @@ def show_model(splits: Sequence[Run]) -> None:
     importance = None
     about = ""
     if not tuned:
+        about = _prompt(splits[0])
         caption += (
             " Consistency: participants given the same group in both chats, with the "
             "trials in another order."

@@ -5,6 +5,7 @@
 .adhd .caption { color: #667085; font-size: 12.5px; margin: 4px 0 10px; }
 .adhd .note { background: #fff7e0; padding: 8px 12px; }
 .adhd .split { border-top: 1px solid #e4e7ec; }
+.adhd .prompt { font-size: 12px; max-height: 170px; overflow: auto; white-space: pre-wrap; }
 .adhd .bar { background: #eef0f3; margin: 2px 0 10px; }
 .adhd .bar div { height: 8px; }
 .adhd .chart { width: 100%; }
