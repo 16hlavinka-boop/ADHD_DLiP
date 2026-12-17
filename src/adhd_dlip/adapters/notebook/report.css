@@ -27,6 +27,9 @@
 .adhd .total td, .adhd .total th { padding: 5px; }
 .adhd .total td { white-space: nowrap; }
 .adhd .total tr:last-child td { font-weight: 700; }
+.adhd .fixed table { font-size: 11px; table-layout: fixed; width: 100%; }
+.adhd .fixed td, .adhd .fixed th { overflow-wrap: anywhere; padding: 4px;
+  white-space: normal; }
 
 /* Network blocks; a dashed frame holds the steps that every trial passes. */
 .adhd .network, .adhd .network .shared { align-items: center; display: flex; gap: 5px; }

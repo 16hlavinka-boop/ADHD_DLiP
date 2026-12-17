@@ -5,6 +5,7 @@ from html import escape
 from itertools import groupby
 from pathlib import Path
 from statistics import mean
+from textwrap import shorten
 from typing import Any
 
 import numpy as np
@@ -365,7 +366,7 @@ def _ranking(runs: Mapping[str, Run]) -> str:
 
 
 def show_comparison(models: Mapping[str, Sequence[Run]]) -> None:
-    """The Compare tab over all splits: scores, ranking, and ROC curves."""
+    """The Compare tab over all splits: scores, ranking, ROC curves, and settings."""
     runs = {name: combine_splits(splits) for name, splits in models.items()}
     _, figure = compare_runs(list(runs.values()))
     table = pd.DataFrame(
@@ -402,6 +403,12 @@ def show_comparison(models: Mapping[str, Sequence[Run]]) -> None:
             "bgcolor": "rgba(255, 255, 255, 0.7)",
         },
     )
+    differences = reports.differences_table([splits[0] for splits in models.values()])
+    differences.columns = ["Setting", *models]
+    differences = differences[differences["Setting"] != "Model"].map(
+        # The invisible spaces let long names break after an underscore.
+        lambda value: shorten(value, 90, placeholder=" …").replace("_", "_\u200b")
+    )
     html.show(
         "".join(
             [
@@ -431,6 +438,14 @@ def show_comparison(models: Mapping[str, Sequence[Run]]) -> None:
                 html.caption(
                     "Distribution of the participants' mean scores over the splits; "
                     "the dashed line is the group's mean, the dotted line the cutoff."
+                ),
+                html.section(
+                    "Differences",
+                    f'<div class="fixed">{html.table(differences)}</div>',
+                    html.caption(
+                        "Settings that differ between the models. Long values are "
+                        "shortened; each split's run details show them in full."
+                    ),
                 ),
             ]
         )
