@@ -832,8 +832,23 @@ def metric_ranking(
     return table.reset_index(drop=True)
 
 
-def ranking_chart(metric: str, color: str | None = None) -> dict[str, Any]:
-    """Mean ± 1 SD per run as a dot with an error bar, best first."""
+def ranking_chart(
+    metric: str, colors: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """Mean ± 1 SD per run as a dot with an error bar, best first.
+
+    ``colors`` gives every run its own color, for example as in another chart.
+    """
+    color: dict[str, Any] = (
+        {
+            "field": "Run",
+            "type": "nominal",
+            "legend": None,
+            "scale": {"domain": list(colors), "range": list(colors.values())},
+        }
+        if colors
+        else {"value": chart_colors()[0]}
+    )
     y = {
         "field": "Run",
         "type": "nominal",
@@ -847,12 +862,12 @@ def ranking_chart(metric: str, color: str | None = None) -> dict[str, Any]:
         {"field": "SD", "type": "quantitative", "format": ".3f"},
         {"field": "Outer folds", "type": "quantitative"},
     ]
-    color = color or chart_colors()[0]
     return {
         "layer": [
             {
-                "mark": {"type": "rule", "strokeWidth": 2, "color": color},
+                "mark": {"type": "rule", "strokeWidth": 2},
                 "encoding": {
+                    "color": color,
                     "y": y,
                     "x": {
                         "field": "Low",
@@ -865,8 +880,9 @@ def ranking_chart(metric: str, color: str | None = None) -> dict[str, Any]:
                 },
             },
             {
-                "mark": {"type": "point", "filled": True, "size": 110, "color": color},
+                "mark": {"type": "point", "filled": True, "size": 110, "opacity": 1},
                 "encoding": {
+                    "color": color,
                     "y": y,
                     "x": {"field": "Mean", "type": "quantitative"},
                     "tooltip": tooltip,
