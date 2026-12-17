@@ -21,7 +21,9 @@ from adhd_dlip.services.modeling.keras.config import (
 from adhd_dlip.services.modeling.run import (
     run_nested_baseline_experiment,
     run_nested_experiment,
+    run_timee_experiment,
 )
+from adhd_dlip.services.modeling.timee.config import TimEEConfig
 
 __all__ = [
     "APIConfig",
@@ -38,4 +40,6 @@ __all__ = [
     "default_search_space",
     "run_nested_experiment",
     "run_nested_baseline_experiment",
+    "TimEEConfig",
+    "run_timee_experiment",
 ]
