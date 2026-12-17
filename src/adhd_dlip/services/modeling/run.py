@@ -28,7 +28,6 @@ from adhd_dlip.services.modeling.timee.config import TimEEConfig
 if TYPE_CHECKING:
     import keras
 
-    from adhd_dlip.services.experiments.evaluation import EvaluationRun
     from adhd_dlip.services.experiments.records import NestedCVRunResult
 
 # Keras seeds and session state are shared across dashboard sessions.
@@ -113,13 +112,14 @@ def run_timee_experiment(
     *,
     config: TimEEConfig,
     outer_folds: int = DEFAULT_OUTER_FOLDS,
+    inner_folds: int = DEFAULT_INNER_FOLDS,
     output_dir: Path = Path("results"),
     weights_dir: Path = Path("data/timee"),
     on_status: Callable[[str, float], None] | None = None,
-) -> EvaluationRun:
-    """Evaluate the pretrained TimEE on outer participant folds, without training.
+) -> NestedCVRunResult:
+    """Choose TimEE's inputs and examples on inner folds and evaluate the outer folds.
 
-    Trials are prepared as for the trained networks. A saved run in ``output_dir`` with
+    The pretrained network itself is not trained. A saved run in ``output_dir`` with
     the same data, settings, and code is reused. The weights are downloaded once to
     ``weights_dir``. ``on_status`` receives a message and the finished share.
     """
@@ -129,6 +129,7 @@ def run_timee_experiment(
         input_dir,
         config=config,
         outer_folds=outer_folds,
+        inner_folds=inner_folds,
         output_dir=output_dir,
         weights_dir=weights_dir,
         on_status=on_status,
