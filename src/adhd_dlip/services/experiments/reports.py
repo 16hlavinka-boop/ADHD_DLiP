@@ -95,10 +95,12 @@ def participant_scores(run: NestedCVRunResult | EvaluationRun) -> pd.DataFrame:
 
 def split_figure(
     runs: Sequence[NestedCVRunResult | EvaluationRun],
+    importance: pd.DataFrame | None = None,
 ) -> go.Figure:
     """One model over its splits: ROC curves, participant scores, and confusion.
 
     Confusion cells show the mean share of the actual group ± sample SD over splits.
+    ``importance`` adds a panel with the drop in ROC-AUC per feature group.
     """
     import plotstyles
     from plotly.subplots import make_subplots
@@ -122,9 +124,18 @@ def split_figure(
         shades = cycle((amber, orchid, mint, butter, wine, blush))
         splits = {number: next(shades) for number in range(1, len(runs) + 1)}
         titles = ["ROC curve", "Score per participant", "Confusion matrix"]
+        panels: list[dict[str, Any] | None] = [{}, {}, {}]
+        widths = [1.0, 1.0, 1.0]
+        if importance is not None:
+            # The empty column leaves room for the names of the feature groups.
+            titles.append("Feature importance")
+            panels += [None, {}]
+            widths += [0.5, 1.5]
         figure = make_subplots(
             rows=1,
-            cols=3,
+            cols=len(panels),
+            specs=[panels],
+            column_widths=widths,
             subplot_titles=titles,
             horizontal_spacing=0.06,
         )
@@ -183,6 +194,36 @@ def split_figure(
             row=1,
             col=3,
         )
+        if importance is not None:
+            table = importance.assign(
+                Label=importance["Group"]
+                + " ("
+                + importance["Features"].astype(str)
+                + ")"
+            )
+            means = table.groupby("Label")["Drop"].mean().sort_values()
+            figure.add_bar(
+                x=means,
+                y=means.index,
+                orientation="h",
+                showlegend=False,
+                marker_color=plotstyles.rgba(indigo, 0.35),
+                hovertemplate="%{y}<br>All splits: %{x:.3f}<extra></extra>",
+                row=1,
+                col=5,
+            )
+            for number, color in splits.items():
+                drops = table[table["Split"] == number].groupby("Label")["Drop"].mean()
+                figure.add_scatter(
+                    x=drops,
+                    y=drops.index,
+                    mode="markers",
+                    showlegend=False,
+                    marker={"color": color, "size": 6},
+                    hovertemplate=f"Split {number}: %{{x:.3f}}<extra></extra>",
+                    row=1,
+                    col=5,
+                )
         plotstyles.finish(figure)
         figure.update_layout(
             height=240,
@@ -214,6 +255,11 @@ def split_figure(
             row=1,
             col=3,
         )
+        if importance is not None:
+            figure.update_xaxes(
+                title_text="Drop in ROC-AUC", **title, showgrid=True, row=1, col=5
+            )
+            figure.update_yaxes(tickfont_size=10, showgrid=False, row=1, col=5)
     return figure
 
 
