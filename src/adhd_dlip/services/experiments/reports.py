@@ -7,13 +7,16 @@ notebook. The dashboard renders the same tables and specifications.
 """
 
 from collections.abc import Sequence
+from itertools import cycle
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import plotly.graph_objects as go
+from sklearn.metrics import roc_curve
 
+from adhd_dlip.services.experiments.derived import combine_splits
 from adhd_dlip.services.experiments.evaluation import (
     EvaluationRun,
     evaluate_predictions,
@@ -68,6 +71,143 @@ def pooled_confusion(run: NestedCVRunResult | EvaluationRun) -> list[list[int]]:
         np.asarray([p for fold in run.folds for p in fold.y_prob], dtype=np.float64),
         allow_unanswered=True,
     )[1]
+
+
+def participant_scores(run: NestedCVRunResult | EvaluationRun) -> pd.DataFrame:
+    """Every participant's group and mean held-out score, over repeated splits."""
+    rows = [
+        (subject, "ADHD" if label else "Control", score)
+        for fold in run.folds
+        for subject, label, score in zip(
+            fold.test_subjects, fold.y_true, fold.y_prob, strict=True
+        )
+    ]
+    table = pd.DataFrame(rows, columns=["Participant", "Group", "Score"])
+    return table.groupby(["Participant", "Group"], as_index=False)["Score"].mean()
+
+
+def split_figure(
+    runs: Sequence[NestedCVRunResult | EvaluationRun],
+) -> go.Figure:
+    """One model over its splits: ROC curves, participant scores, and confusion.
+
+    Confusion cells show the mean share of the actual group ± sample SD over splits.
+    """
+    import plotstyles
+    from plotly.subplots import make_subplots
+
+    combined = combine_splits(runs)
+    scores = participant_scores(combined)
+    counts = np.asarray([pooled_confusion(run) for run in runs], dtype=np.float64)
+    shares = counts / counts.sum(axis=2, keepdims=True)
+    spread = shares.std(axis=0, ddof=1) if len(runs) > 1 else None
+    cells = [
+        [
+            f"{shares.mean(axis=0)[row, column]:.0%}"
+            + ("" if spread is None else f" ± {spread[row, column]:.0%}")
+            for column in range(shares.shape[2])
+        ]
+        for row in range(2)
+    ]
+    with plotstyles.using():
+        colors = plotstyles.palette(2, tier="strong")
+        _, _, _, butter, orchid, mint, indigo, amber, wine, blush = plotstyles.palette()
+        shades = cycle((amber, orchid, mint, butter, wine, blush))
+        splits = {number: next(shades) for number in range(1, len(runs) + 1)}
+        titles = ["ROC curve", "Score per participant", "Confusion matrix"]
+        figure = make_subplots(
+            rows=1,
+            cols=3,
+            subplot_titles=titles,
+            horizontal_spacing=0.06,
+        )
+        for name, run, line in (
+            *(
+                (f"Split {number}", run, {"color": splits[number], "width": 1.5})
+                for number, run in enumerate(runs, 1)
+            ),
+            ("All splits", combined, {"color": indigo, "width": 2.5}),
+        ):
+            answered = [
+                (label, score)
+                for fold in run.folds
+                for label, score in zip(fold.y_true, fold.y_prob, strict=True)
+                if score is not None
+            ]
+            fpr, tpr, _ = roc_curve(*zip(*answered, strict=True))
+            figure.add_scatter(
+                x=fpr, y=tpr, name=name, mode="lines", line=line, row=1, col=1
+            )
+        neutral = plotstyles.theme().color.semantic.neutral
+        chance = {"dash": "dot", "color": neutral, "width": 1}
+        figure.add_shape(type="line", x0=0, y0=0, x1=1, y1=1, line=chance, row=1, col=1)
+        figure.add_hline(y=0.5, line=chance, row=1, col=2)
+        for group, color in zip(("Control", "ADHD"), colors, strict=True):
+            members = scores[scores["Group"] == group]
+            figure.add_trace(
+                go.Box(
+                    y=members["Score"],
+                    text=[
+                        f"Participant {subject}" for subject in members["Participant"]
+                    ],
+                    name=group,
+                    showlegend=False,
+                    boxpoints="all",
+                    pointpos=0,
+                    jitter=0.5,
+                    fillcolor=plotstyles.rgba(color, 0.25),
+                    marker={"color": color, "size": 5},
+                    line={"color": color, "width": 1.5},
+                ),
+                row=1,
+                col=2,
+            )
+        figure.add_heatmap(
+            z=shares.mean(axis=0),
+            x=["Control", "ADHD", "Unanswered"][: shares.shape[2]],
+            y=["Control", "ADHD"],
+            text=cells,
+            texttemplate="%{text}",
+            colorscale=plotstyles.ramp(count=9),
+            zmin=0,
+            zmax=1,
+            showscale=False,
+            hovertemplate="Actual: %{y}<br>Predicted: %{x}<br>%{text}<extra></extra>",
+            row=1,
+            col=3,
+        )
+        plotstyles.finish(figure)
+        figure.update_layout(
+            height=240,
+            autosize=True,
+            legend={
+                "x": figure.layout.xaxis.domain[1],
+                "y": 0.02,
+                "xanchor": "right",
+                "yanchor": "bottom",
+                "bgcolor": "rgba(255, 255, 255, 0.7)",
+                "font_size": 10,
+                "title_text": "",
+            },
+            margin={"l": 45, "r": 10, "t": 25, "b": 35, "autoexpand": False},
+            font_size=11,
+        )
+        figure.update_annotations(font_size=12)
+        axis = {"range": [-0.02, 1.02], "title_font_size": 11, "title_standoff": 4}
+        figure.update_xaxes(title_text="False positive rate", **axis, row=1, col=1)
+        figure.update_yaxes(title_text="True positive rate", **axis, row=1, col=1)
+        figure.update_yaxes(title_text="ADHD score", **axis, row=1, col=2)
+        title = {"title_font_size": 11, "title_standoff": 4}
+        figure.update_xaxes(title_text="Predicted", **title, row=1, col=3)
+        figure.update_yaxes(
+            title_text="Actual",
+            **title,
+            autorange="reversed",
+            tickangle=-90,
+            row=1,
+            col=3,
+        )
+    return figure
 
 
 def parameter_label(name: str) -> str:

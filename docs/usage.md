@@ -522,6 +522,7 @@ from adhd_dlip.services.experiments import reports
 
 runs, _ = load_nested_cv_runs(Path("results"))
 run = runs[0]
+reports.split_figure([run])  # ROC curve, scores, and confusion, also over splits
 reports.fold_table(run)  # outer-fold scores
 reports.candidate_table(run)  # every candidate, selected marked
 reports.selected_parameter_table(run)  # tuned values per fold
