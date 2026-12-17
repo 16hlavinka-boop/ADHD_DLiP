@@ -432,7 +432,7 @@ Start the [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy) first: runn
 notebook sends the LLM requests, 30 in total (one per model, outer fold, and split; each takes two
 chats). They come first, while the sign-in is fresh. If they stop, for example at a quota
 limit, the training continues and they are tried again at the end. To leave an LLM out,
-remove it from `LLM_EXPERIMENTS` and delete its section.
+remove it from `LLM_EXPERIMENTS` and `ORDER`, and delete its section.
 
 Open the notebook in Jupyter and choose **Run → Run All Cells** to follow the training
 live below the experiments cell: finished runs, time left, loss curves, and the trials

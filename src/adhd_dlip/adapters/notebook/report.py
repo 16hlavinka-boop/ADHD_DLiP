@@ -1,6 +1,6 @@
 """The finished report: the data, each model, and the comparison."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from html import escape
 from itertools import groupby
 from pathlib import Path
@@ -17,7 +17,12 @@ from adhd_dlip.services.data.inspection import (
     plot_inspections,
     summary_table,
 )
-from adhd_dlip.services.experiments import NestedCVRunResult, effects, reports
+from adhd_dlip.services.experiments import (
+    NestedCVRunResult,
+    compare_runs,
+    effects,
+    reports,
+)
 from adhd_dlip.services.experiments.api import api_response_rows
 from adhd_dlip.services.experiments.api_evaluation import APIRun
 from adhd_dlip.services.experiments.architecture import architecture_blocks
@@ -332,3 +337,101 @@ def show_model(splits: Sequence[Run]) -> None:
             f'<div class="split">{html.section(f"Split {number}", view)}</div>'
         )
     html.show("".join(parts))
+
+
+def _ranking(runs: Mapping[str, Run]) -> str:
+    """The dashboard's ranking chart with its metric selector."""
+    names = {run.run_id: name for name, run in runs.items()}
+    metrics = list(next(iter(runs.values())).metrics_summary)
+    rows = pd.concat(
+        [
+            reports.metric_ranking(list(runs.values()), metric).assign(Metric=metric)
+            for metric in metrics
+        ]
+    )
+    rows["Run"] = [names[label.rsplit(" · ", 1)[1]] for label in rows["Run"]]
+    colors = dict(zip(runs, reports.chart_colors(), strict=False))
+    spec = reports.ranking_chart("Score", colors) | {
+        "params": [
+            {
+                "name": "metric",
+                "value": "ROC-AUC",
+                "bind": {"input": "radio", "options": metrics, "name": "Metric"},
+            }
+        ],
+        "transform": [{"filter": "datum.Metric == metric"}],
+    }
+    return html.vega(spec, rows)
+
+
+def show_comparison(models: Mapping[str, Sequence[Run]]) -> None:
+    """The Compare tab over all splits: scores, ranking, and ROC curves."""
+    runs = {name: combine_splits(splits) for name, splits in models.items()}
+    _, figure = compare_runs(list(runs.values()))
+    table = pd.DataFrame(
+        [
+            {"Model": name}
+            | {
+                column: value
+                for metric, (average, spread) in run.metrics_summary.items()
+                for column, value in ((metric, average), (f"{metric} SD", spread))
+            }
+            | {
+                f"Split {number}": split.metrics_summary["ROC-AUC"][0]
+                for number, split in enumerate(models[name], start=1)
+            }
+            for name, run in runs.items()
+        ]
+    )
+    names = {run.run_id: name for name, run in runs.items()}
+    figure.for_each_trace(
+        lambda trace: trace.update(
+            name=names.get(trace.name.rsplit(" · ", 1)[-1], trace.name)
+        )
+    )
+    figure.update_layout(
+        title=None,
+        height=380,
+        margin={"l": 50, "r": 10, "t": 10, "b": 45},
+        font_size=11,
+        legend={
+            "x": 1,
+            "y": 0.02,
+            "xanchor": "right",
+            "yanchor": "bottom",
+            "bgcolor": "rgba(255, 255, 255, 0.7)",
+        },
+    )
+    html.show(
+        "".join(
+            [
+                html.table(table, _score_formats(table)),
+                html.caption(
+                    "All models use the same participants and the same folds within "
+                    "each split. Scores are means over all outer folds; SD columns "
+                    "show sample standard deviations, and split columns each split's "
+                    "ROC-AUC."
+                ),
+                html.columns(
+                    "<h3>Ranking</h3>"
+                    + _ranking(runs)
+                    + html.caption(
+                        "Models ranked by outer-fold mean; bars span ± 1 sample SD. "
+                        "Heavily overlapping bars mean the ranking is uncertain."
+                    ),
+                    "<h3>Out-of-fold ROC curves</h3>"
+                    + html.plotly(figure)
+                    + html.caption(
+                        "Predictions pooled over splits, so each participant counts "
+                        "once per split."
+                    ),
+                ),
+                "<h3>Score per participant</h3>",
+                html.plotly(reports.score_figure(runs)),
+                html.caption(
+                    "Distribution of the participants' mean scores over the splits; "
+                    "the dashed line is the group's mean, the dotted line the cutoff."
+                ),
+            ]
+        )
+    )
