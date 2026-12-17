@@ -24,6 +24,7 @@ from adhd_dlip.services.experiments.evaluation import (
     evaluate_predictions,
 )
 from adhd_dlip.services.features import summarize_feature_dataset
+from adhd_dlip.services.modeling.sklearn.importance import feature_importance
 
 type Run = NestedCVRunResult | EvaluationRun
 
@@ -248,16 +249,24 @@ def show_model(splits: Sequence[Run]) -> None:
     caption = "Mean ± sample standard deviation across outer folds."
     plots = "Confusion matrix: share of the actual group, mean ± SD across splits."
     tuned = [run for run in splits if isinstance(run, NestedCVRunResult)]
+    importance = None
     if not tuned:
         caption += (
             " Consistency: participants given the same group in both chats, with the "
             "trials in another order."
         )
+    elif tuned[0].parameters.get("model_family") == "baseline":
+        importance = feature_importance(tuned)
+        plots += (
+            " Feature importance: drop on held-out participants when a group of "
+            "features (group size in brackets) is shuffled between them; near 0, "
+            "other features make up for it."
+        )
     total = f'<div class="total">{html.table(table, wrap=True)}</div>'
     scores = total + html.caption(caption)
     parts = [
         scores,
-        html.plotly(reports.split_figure(splits)),
+        html.plotly(reports.split_figure(splits, importance)),
         html.caption(plots),
         f"<script>setTimeout(() => {html.RESIZE});</script>",
     ]

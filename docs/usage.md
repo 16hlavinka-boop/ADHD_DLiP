@@ -418,6 +418,11 @@ and shows the dashboard's tables and charts. Everything, tuning included, is rep
 and each model's section shows the combined scores, ROC curves, participant scores,
 and confusion matrix; click a split to see its folds, parameters, and curves.
 
+Baselines show feature importance: the drop in ROC-AUC on held-out participants when a group of
+features is shuffled between them. Features are grouped because many are nearly copies of
+each other, so shuffling one at a time changes little; `FEATURE_GROUPS` in
+`services/modeling/sklearn/importance.py` defines the groups. It combines all splits.
+
 Start the [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy) first: running the
 notebook sends the LLM requests, 30 in total (one per model, outer fold, and split; each takes two
 chats). They come first, while the sign-in is fresh. If they stop, for example at a quota
