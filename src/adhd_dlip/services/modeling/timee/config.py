@@ -1,22 +1,39 @@
 """Settings of the TimEE evaluation."""
 
 from dataclasses import dataclass
+from itertools import product
+from typing import Any
 
 from adhd_dlip.services.modeling.config import DEFAULT_RANDOM_STATE
-from adhd_dlip.services.modeling.keras.config import SequenceConfig
 
 
 @dataclass
 class TimEEConfig:
-    """The trained networks' default trial inputs, and the examples TimEE is shown."""
+    """The options compared on the inner folds; a single option is simply used.
 
-    subsample_factor: int = SequenceConfig.subsample_factor
-    include_missingness_mask: bool = SequenceConfig.include_missingness_mask
-    examples_per_participant: int = 16
+    Trials are prepared as for the trained networks.
+    """
+
+    subsample_factor: tuple[int, ...] = (20, 40, 80)
+    include_missingness_mask: tuple[bool, ...] = (True, False)
+    examples_per_participant: tuple[int, ...] = (8, 16, 32)
     draws: int = 3
-    """Scores are averaged over this many random choices of examples."""
+    """The held-out scores average this many random choices of examples."""
     random_state: int = DEFAULT_RANDOM_STATE
 
     def __post_init__(self) -> None:
-        if min(self.subsample_factor, self.examples_per_participant, self.draws) < 1:
-            raise ValueError("TimEE settings must be positive.")
+        sizes = (*self.subsample_factor, *self.examples_per_participant, self.draws)
+        if min(sizes) < 1 or not self.candidates():
+            raise ValueError("TimEE settings must be positive and have options.")
+
+    def candidates(self) -> list[dict[str, Any]]:
+        """Every combination of the options."""
+        options = {
+            "subsample_factor": self.subsample_factor,
+            "include_missingness_mask": self.include_missingness_mask,
+            "examples_per_participant": self.examples_per_participant,
+        }
+        return [
+            dict(zip(options, values, strict=True))
+            for values in product(*options.values())
+        ]

@@ -46,7 +46,7 @@ def _show_nested_cv_result(run: NestedCVRunResult, *, key: str) -> None:
         "Mean ± sample standard deviation across outer folds. "
         "Metrics are participant-level; each participant is held out once."
     )
-    if run.parameters.get("model_family") != "baseline":
+    if not run.grid_search:
         with st.expander("Candidates per fold"):
             st.dataframe(candidate_table(run), hide_index=True)
             st.caption(
