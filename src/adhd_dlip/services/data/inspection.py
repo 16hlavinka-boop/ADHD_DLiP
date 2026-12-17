@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -165,9 +166,12 @@ def summary_table(report: InspectionReport) -> dict[str, str]:
     }
 
 
-def plot_inspection(report: InspectionReport) -> tuple[Figure, Figure]:
-    """Build two styled Plotly figures for the quality report and group comparison."""
-    import plotly.express as px
+def plot_inspections(reports: Mapping[str, InspectionReport]) -> Figure:
+    """Compare datasets, such as before and after cleaning, in one Plotly figure.
+
+    The upper row compares their trials and gaps; the lower row compares the groups'
+    participants on one shared scale, whose square root keeps small fractions readable.
+    """
     import plotly.graph_objects as go
     import plotstyles
     from plotly.subplots import make_subplots
@@ -177,101 +181,144 @@ def plot_inspection(report: InspectionReport) -> tuple[Figure, Figure]:
         "short_gap_fraction": "Short gap fraction",
         "long_gap_fraction": "Long gap fraction",
     }
+    ticks = np.array([0, 0.002, 0.01, 0.025, 0.05, 0.1, 0.2, 0.4, 0.7, 1])
+    upper, lower = 12 // (2 + len(reports)), 12 // len(metrics)
+    samples = max(report.summary["samples_per_trial"] for report in reports.values())
+    fractions = np.linspace(0, 1, 41)
+    lengths = np.geomspace(1, max(samples, 2), 41)
     with plotstyles.using():
         colors = plotstyles.palette(2, tier="strong")
-        titles = ("Missing fraction per trial", "Gap lengths", "Trial normalization")
-        quality = make_subplots(rows=1, cols=3, subplot_titles=titles)
-        trials = report.trials
-        edges = np.geomspace(1, max(report.summary["samples_per_trial"], 2), 50)
-        counts, edges = np.histogram(report.gaps, bins=edges)
-        nonempty = counts > 0
-        quality.add_traces(
-            [
-                go.Histogram(
-                    x=trials["missing_fraction"],
-                    nbinsx=50,
-                ),
-                go.Bar(
-                    x=((edges[:-1] + edges[1:]) / 2)[nonempty],
-                    y=counts[nonempty],
-                    width=np.diff(edges)[nonempty],
-                ),
-                go.Scatter(
-                    x=trials["mean"],
-                    y=trials["std"],
-                    mode="markers",
-                    marker={"size": 4, "opacity": 0.35},
-                ),
+        _, _, lavender, *_, indigo, amber, _, _ = plotstyles.palette()
+        shades = (lavender, indigo, amber)
+        figure = make_subplots(
+            rows=2,
+            cols=12,
+            specs=[
+                [
+                    {"colspan": width} if not column % width else None
+                    for column in range(12)
+                ]
+                for width in (upper, lower)
             ],
-            rows=[1, 1, 1],
-            cols=[1, 2, 3],
+            subplot_titles=(
+                "Missing fraction per trial",
+                "Gap lengths",
+                *(f"Trial normalization {name.lower()}" for name in reports),
+                *metrics.values(),
+            ),
+            row_heights=[0.37, 0.63],
+            horizontal_spacing=0.05,
+            vertical_spacing=0.15,
         )
-        for column, x_label, y_label in (
-            (1, "Fraction NaN", "Trials"),
-            (2, "Samples", "Gaps"),
-            (3, "Mean", "Standard deviation"),
+        for index, ((name, report), shade) in enumerate(
+            zip(reports.items(), shades, strict=False)
         ):
-            quality.update_xaxes(title_text=x_label, row=1, col=column)
-            quality.update_yaxes(title_text=y_label, row=1, col=column)
-        quality.update_xaxes(tickformat=".0%", row=1, col=1)
-        quality.update_traces(marker_color=colors[0])
-        quality.update_layout(title_text="Pupil data quality", showlegend=False)
-        if len(report.gaps):
-            quality.update_xaxes(type="log", row=1, col=2)
-            quality.update_yaxes(type="log", row=1, col=2)
-        else:
-            quality.add_annotation(
-                text="No missing gaps",
-                x=0.5,
-                y=0.5,
-                xref="paper",
-                yref="paper",
-                showarrow=False,
+            trials = report.trials
+            for column, values, edges, centers in (
+                (
+                    1,
+                    trials["missing_fraction"],
+                    fractions,
+                    (fractions[:-1] + fractions[1:]) / 2,
+                ),
+                (1 + upper, report.gaps, lengths, np.sqrt(lengths[:-1] * lengths[1:])),
+            ):
+                figure.add_scatter(
+                    x=centers,
+                    y=np.histogram(values, bins=edges)[0],
+                    mode="lines",
+                    line={"shape": "hvh", "color": shade, "width": 1.5},
+                    fill="tozeroy",
+                    fillcolor=plotstyles.rgba(shade, 0.25),
+                    name=name,
+                    legendgroup=name,
+                    showlegend=column == 1,
+                    row=1,
+                    col=column,
+                )
+            figure.add_scatter(
+                x=trials["mean"],
+                y=trials["std"],
+                mode="markers",
+                marker={"size": 3, "opacity": 0.4, "color": shade},
+                name=name,
+                legendgroup=name,
+                showlegend=False,
+                row=1,
+                col=1 + (2 + index) * upper,
             )
-
-        subjects = report.subjects.rename(columns=metrics).assign(
-            group=report.subjects["label"].map({0: "Control", 1: "ADHD"})
-        )
-        values = subjects.melt(
-            id_vars="group",
-            value_vars=list(metrics.values()),
-            var_name="metric",
-            value_name="fraction",
-        )
-        groups = px.box(
-            values,
-            x="group",
-            y="fraction",
-            color="group",
-            facet_col="metric",
-            points="all",
-            color_discrete_sequence=colors,
-            category_orders={
-                "group": ["Control", "ADHD"],
-                "metric": list(metrics.values()),
-            },
-        ).update_traces(jitter=0.25)
-        for annotation in groups.layout.annotations:
-            annotation.text = annotation.text.split("=", 1)[-1]
-        if values["fraction"].isna().all():
-            groups.add_annotation(
-                text="No valid trials",
-                x=0.5,
-                y=0.5,
-                xref="paper",
-                yref="paper",
-                showarrow=False,
+            figure.update_xaxes(
+                title_text="Mean", matches="x3", row=1, col=1 + (2 + index) * upper
             )
-        groups.update_xaxes(title_text=None)
-        groups.update_yaxes(
-            matches=None, tickformat=".0%", showticklabels=True, title_text=None
-        )
-        groups.update_layout(title_text="Missingness by group", legend_title_text=None)
-        _, height = plotstyles.figsize_px("wide", cols=3)
-        for figure in (quality, groups):
-            figure.update_layout(height=max(height, 420), autosize=True)
-            figure.update_annotations(
-                font=figure.layout.template.layout.annotationdefaults.font
+            figure.update_yaxes(
+                title_text="SD", matches="y3", row=1, col=1 + (2 + index) * upper
             )
-            plotstyles.finish(figure)
-        return quality, groups
+        for column, metric in zip(range(1, 13, lower), metrics, strict=True):
+            for label, (group, color) in enumerate(
+                zip(("Control", "ADHD"), colors, strict=True)
+            ):
+                values = pd.concat(
+                    {
+                        name: report.subjects.loc[
+                            report.subjects["label"] == label, metric
+                        ]
+                        for name, report in reports.items()
+                    }
+                )
+                figure.add_trace(
+                    go.Box(
+                        x=values.index.get_level_values(0),
+                        y=np.sqrt(values),
+                        text=[
+                            f"Participant {subject}: {value:.2%}"
+                            for (_, subject), value in values.items()
+                        ],
+                        hoveron="points",
+                        hoverinfo="text",
+                        name=group,
+                        legendgroup=group,
+                        legend="legend2",
+                        showlegend=column == 1,
+                        offsetgroup=group,
+                        boxpoints="all",
+                        pointpos=0,
+                        jitter=0.5,
+                        fillcolor=plotstyles.rgba(color, 0.25),
+                        marker={"color": color, "size": 4},
+                        line={"color": color, "width": 1.5},
+                    ),
+                    row=2,
+                    col=column,
+                )
+        figure.update_xaxes(
+            title_text="Fraction NaN", tickformat=".0%", dtick=0.25, row=1, col=1
+        )
+        figure.update_yaxes(title_text="Trials", row=1, col=1)
+        figure.update_xaxes(
+            title_text="Samples", type="log", dtick=1, row=1, col=1 + upper
+        )
+        figure.update_yaxes(title_text="Gaps", row=1, col=1 + upper)
+        largest = max(
+            report.subjects[list(metrics)].max().max() for report in reports.values()
+        )
+        figure.update_yaxes(
+            range=[-0.01, np.sqrt(largest) + 0.015],
+            tickvals=np.sqrt(ticks),
+            ticktext=[f"{100 * tick:g}%" for tick in ticks],
+            row=2,
+        )
+        figure.update_yaxes(title_text="Participant mean (√ scale)", row=2, col=1)
+        plotstyles.finish(figure)
+        figure.update_layout(
+            height=560,
+            autosize=True,
+            boxmode="group",
+            margin={"l": 55, "r": 140, "t": 25, "b": 25, "autoexpand": False},
+            font_size=11,
+            legend={"x": 1.01, "y": 1},
+            legend2={"x": 1.01, "y": 0.53},
+        )
+        figure.update_annotations(font_size=12)
+        figure.update_xaxes(title_font_size=11, title_standoff=4)
+        figure.update_yaxes(title_font_size=11, title_standoff=4)
+    return figure
