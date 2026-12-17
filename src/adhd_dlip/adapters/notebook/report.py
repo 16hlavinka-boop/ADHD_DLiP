@@ -15,7 +15,7 @@ from adhd_dlip.services.data.inspection import (
     plot_inspections,
     summary_table,
 )
-from adhd_dlip.services.experiments import NestedCVRunResult, reports
+from adhd_dlip.services.experiments import NestedCVRunResult, effects, reports
 from adhd_dlip.services.experiments.api import api_response_rows
 from adhd_dlip.services.experiments.api_evaluation import APIRun
 from adhd_dlip.services.experiments.derived import combine_splits
@@ -239,6 +239,19 @@ def _score_row(run: Run) -> dict[str, str]:
     return row
 
 
+def _parameters(runs: Sequence[NestedCVRunResult]) -> str:
+    """What each tuned parameter changes."""
+    score = "higher the ROC-AUC" if runs[0].grid_search else "lower the validation loss"
+    return html.section(
+        "Parameters",
+        html.plotly(effects.effects_figure(effects.parameter_effects(runs))),
+        html.caption(
+            f"How much {score} on the inner folds is than for the median setting of "
+            "the same outer fold. Parameters that change most come first."
+        ),
+    )
+
+
 def show_model(splits: Sequence[Run]) -> None:
     """One model: its scores over all splits, with each split's details folded away."""
     rows = {str(number): run for number, run in enumerate(splits, start=1)}
@@ -268,6 +281,7 @@ def show_model(splits: Sequence[Run]) -> None:
         scores,
         html.plotly(reports.split_figure(splits, importance)),
         html.caption(plots),
+        f'<div class="split">{_parameters(tuned)}</div>' if tuned else "",
         f"<script>setTimeout(() => {html.RESIZE});</script>",
     ]
     for number, run in enumerate(splits, start=1):
