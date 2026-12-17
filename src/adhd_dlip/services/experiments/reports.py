@@ -6,9 +6,10 @@ renderer, for example ``altair.Chart.from_dict(with_data(spec, rows))`` in a
 notebook. The dashboard renders the same tables and specifications.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from itertools import cycle
 from pathlib import Path
+from textwrap import wrap
 from typing import Any
 
 import numpy as np
@@ -91,6 +92,55 @@ def participant_scores(run: NestedCVRunResult | EvaluationRun) -> pd.DataFrame:
     ]
     table = pd.DataFrame(rows, columns=["Participant", "Group", "Score"])
     return table.groupby(["Participant", "Group"], as_index=False)["Score"].mean()
+
+
+def score_figure(runs: Mapping[str, NestedCVRunResult | EvaluationRun]) -> go.Figure:
+    """Distribution of the participants' scores per model: control left, ADHD right."""
+    import plotstyles
+
+    with plotstyles.using():
+        figure = go.Figure()
+        colors = plotstyles.palette(2, tier="strong")
+        for name, run in runs.items():
+            scores = participant_scores(run)
+            for group, side, color in zip(
+                ("Control", "ADHD"), ("negative", "positive"), colors, strict=True
+            ):
+                values = scores.loc[scores["Group"] == group, "Score"]
+                figure.add_violin(
+                    x=["<br>".join(wrap(name, 15))] * len(values),
+                    y=values,
+                    name=group,
+                    legendgroup=group,
+                    showlegend=name == next(iter(runs)),
+                    side=side,
+                    width=0.95,
+                    spanmode="manual",
+                    span=[0, 1],
+                    points=False,
+                    meanline={"visible": True},
+                    fillcolor=plotstyles.rgba(color, 0.35),
+                    line={"color": color, "width": 1.5},
+                    hoverinfo="skip",
+                )
+        neutral = plotstyles.theme().color.semantic.neutral
+        figure.add_hline(y=0.5, line={"dash": "dot", "color": neutral, "width": 1})
+        plotstyles.finish(figure)
+        figure.update_layout(
+            height=270,
+            autosize=True,
+            violinmode="overlay",
+            margin={"l": 45, "r": 100, "t": 10, "b": 45, "autoexpand": False},
+            font_size=11,
+            legend={"x": 1.01, "y": 1},
+        )
+        figure.update_yaxes(
+            title_text="ADHD score",
+            title_font_size=11,
+            title_standoff=4,
+            range=[-0.02, 1.02],
+        )
+    return figure
 
 
 def split_figure(
