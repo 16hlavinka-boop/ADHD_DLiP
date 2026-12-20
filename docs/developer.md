@@ -29,7 +29,7 @@ controls and presentation. Services do not import adapters.
 | `services.modeling.api` | Reference/assessment fold images and isolated UvA proxy requests; provider code lives in `models/`. |
 | `services.modeling.timee` | Weights download, tuning, and evaluation of the pretrained TimEE, which is not trained here and gets the networks' trial inputs. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
-| `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. `derived` joins repeated splits. |
+| `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. `derived` joins repeated splits; `published` matches the results of a release. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
 | `adapters.notebook` | What the report notebook shows: `run` loads the data and runs the models, `live` shows the progress, and `report` draws the finished results from the pieces in `html`. |
 | `adapters.progress` | Progress bookkeeping shared by both live views. |
@@ -137,3 +137,24 @@ limit is sent because this proxy ignores those settings. Returned model IDs must
 match the full requested ID. Raw Chat Completions responses and the proxy thread
 ID are saved; only stopped, valid prediction sets qualify for reuse.
 Prepared images and response records share atomic file writes.
+
+## Publish new results
+
+Changing the model code, the settings, or the prompt makes the published results of the
+report notebook outdated: they are then not used anymore and everything runs again. To
+publish new ones, run the notebook with `RUN_EVERYTHING_AGAIN = True` and pack the runs:
+
+```python
+from pathlib import Path
+
+from adhd_dlip.services.experiments.published import pack_results
+
+checksum = pack_results(
+    Path("results/final/rerun"), Path("data/prepared"), Path("results/results.zip")
+)
+print(checksum)
+```
+
+Attach `results.zip` to the GitHub release `report` and put the printed checksum in the
+notebook's download cell. The file contains no images, folder names, or chat numbers of
+the LLM proxy.
