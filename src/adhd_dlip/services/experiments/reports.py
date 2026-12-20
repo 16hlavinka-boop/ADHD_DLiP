@@ -105,7 +105,25 @@ def fold_table(run: NestedCVRunResult) -> pd.DataFrame:
 
 
 def candidate_table(run: NestedCVRunResult) -> pd.DataFrame:
-    """Every evaluated CNN or LSTM candidate with its searched values and loss."""
+    """Every evaluated candidate with its searched values and inner score."""
+    if run.grid_search:
+        return pd.DataFrame(
+            [
+                {"Outer fold": fold.outer_fold, "Candidate": trial["trial"] + 1}
+                | {
+                    name: format_cell(value)
+                    for name, value in trial["parameters"].items()
+                }
+                | {
+                    "Mean inner ROC-AUC": trial["validation_score"],
+                    "Selected": "✓"
+                    if trial["trial"] == fold.study["best_trial"]
+                    else "",
+                }
+                for fold in run.folds
+                for trial in fold.study["trials"]
+            ]
+        )
     searched = run.parameters["search_space"]
     unit = candidate_unit(run)
     rows = []
