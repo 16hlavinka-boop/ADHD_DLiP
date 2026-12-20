@@ -12,12 +12,6 @@ from adhd_dlip.services.experiments.records import NestedCVRunResult
 ComparisonRun = NestedCVRunResult | EvaluationRun
 
 
-def prediction_coverage(run: ComparisonRun) -> float:
-    """Fraction of held-out participants with a valid score, including abstentions."""
-    scores = [score for fold in run.folds for score in fold.y_prob]
-    return sum(score is not None for score in scores) / len(scores)
-
-
 def compare_runs(runs: Sequence[ComparisonRun]) -> tuple[pd.DataFrame, go.Figure]:
     """Compare runs on the same source data, participants, labels, and scoring.
 
@@ -48,7 +42,6 @@ def compare_runs(runs: Sequence[ComparisonRun]) -> tuple[pd.DataFrame, go.Figure
                 "Outer folds": len(run.folds),
                 "Inner folds": run.parameters.get("inner_folds"),
                 "Trials per fold": run.parameters.get("n_trials"),
-                "Coverage": prediction_coverage(run),
                 **{
                     column: value
                     for name, (average, spread) in run.metrics_summary.items()
@@ -58,8 +51,6 @@ def compare_runs(runs: Sequence[ComparisonRun]) -> tuple[pd.DataFrame, go.Figure
         )
         y_true = [value for fold in run.folds for value in fold.y_true]
         y_prob = [value for fold in run.folds for value in fold.y_prob]
-        if any(value is None for value in y_prob):
-            continue
         fpr, tpr, _ = roc_curve(y_true, y_prob)
         figure.add_trace(
             go.Scatter(x=fpr, y=tpr, name=f"{run.model} · {run.run_id}", mode="lines")

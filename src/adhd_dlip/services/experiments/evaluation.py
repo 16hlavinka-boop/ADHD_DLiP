@@ -17,7 +17,7 @@ def evaluate_predictions(
     y_true: NDArray[np.int64],
     y_prob: NDArray[np.floating[Any]],
     *,
-    allow_abstentions: bool = False,
+    allow_unanswered: bool = False,
 ) -> tuple[dict[str, float], list[list[int]]]:
     """Score at 0.5; optional NaNs count as failures and suppress ROC-AUC.
 
@@ -30,7 +30,7 @@ def evaluate_predictions(
         or y_true.shape != y_prob.shape
         or not np.array_equal(np.unique(y_true), [0, 1])
         or np.isinf(y_prob).any()
-        or (not allow_abstentions and not answered.all())
+        or (not allow_unanswered and not answered.all())
         or not ((y_prob[answered] >= 0) & (y_prob[answered] <= 1)).all()
     ):
         raise ValueError("Evaluation requires both classes and valid probabilities.")

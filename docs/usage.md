@@ -108,7 +108,7 @@ To inspect sensitivity, select **Prepare three row orders for a sensitivity chec
 in Data, then **Exp: LLM → Row-order check → Check row orders** after previewing a
 fold. This explicitly sends one request at each of three predeclared seeds
 (default: 42, 43, 44), reusing completed matches. The fold, references, and prompt
-stay fixed. The table shows group agreement, disagreements, and abstentions;
+stay fixed. The table shows group agreement and disagreements;
 partial checks stay marked incomplete. Responses are saved normally. This does
 not select a best seed, and model variability can also affect agreement.
 Library users can call `run_api_row_order_check` and report
@@ -122,6 +122,11 @@ cd /path/to/UvA-AI-proxy
 source .venv/bin/activate
 HOST=127.0.0.1 bash start.sh
 ```
+
+The proxy must pass inline images on to the model as images and report their number as
+`images_sent`. Requests stop with an error if it does not, because the original
+version stores images as documents and the models then only get a short text
+description.
 
 Follow the proxy's browser sign-in if requested. Its `SESSION_TOKEN` stays with
 the proxy; do not copy it into this project. Access uses your UvA account and its
@@ -142,29 +147,30 @@ take precedence. `.env` is ignored by Git. Library imports do not load `.env`;
 notebooks can export the variable, call `dotenv.load_dotenv()`, or pass
 `APIConfig(proxy_url="http://127.0.0.1:8000")`. No API key is needed in this project.
 
-Requests start only through **Run fold**, **Run fold again**, or **Run all folds**.
-Every attempt uploads all PNGs by anonymous filename into a fresh conversation,
-then submits the prompt and filename-to-role mapping. An unconfirmed upload stops
-the request before classification. Upload progress, attempt numbers and retry
-countdowns appear for both single-fold and batch runs. Temporary HTTP 408, 500,
-502, 503, and 504 errors and connection/read timeouts receive up to three retries
-with 2, 4, and 8 second base waits plus 0–2 seconds of jitter. Authentication and
-quota errors stop immediately. Each upload/completion uses a 120-second network
-timeout. The proxy ignores temperature and token-limit settings, so none are sent.
-Each request contains:
+In the dashboard, requests start only through **Run fold**, **Run fold again**, or
+**Run all folds**.
+Every attempt starts a fresh chat and attaches the PNGs to its messages, each directly
+after its anonymous name and role. UvA accepts 10 images per message, so the
+references go first and the held-out participants follow in further messages, the last
+of which asks for the answer. Message numbers, attempts and retry countdowns appear
+for both single-fold and batch runs. Temporary HTTP 408, 500, 502, 503, and 504 errors
+and connection/read timeouts receive up to three retries with 2, 4, and 8 second base
+waits plus 0–2 seconds of jitter. Authentication and quota errors stop immediately.
+Each message uses a 300-second network timeout. The proxy ignores temperature and
+token-limit settings, so none are sent. A fold takes two chats. Each contains:
 
-- A balanced, seeded sample of labeled **training** participants: three per group
-  by default, capped at the smaller available training class.
-- Every **held-out** participant in one outer fold, with labels withheld.
+- All labeled **training** participants, the same ones the other models learn from.
+- Every **held-out** participant in one outer fold, with labels withheld. The second
+  chat shows their trials in another order (the next row-order seed).
 
-Outer folds use the shared stratified participant splitter, matching CNN/LSTM
-when the dataset, fold count, and seed match. Training and assessment participants
-are disjoint within each request. All trials of a participant stay together, and
-each participant is assessed once across all folds. Prompt and reference settings
-are fixed before evaluation; there is no inner tuning for these API requests.
-Images use request-local names (`reference_1`, `assessment_1`, etc.); participant
-IDs are attached locally, never sent. The preview includes every reference and
-assessment image and shows reference labels separately from the PNG.
+Outer folds use the shared stratified participant splitter, matching CNN/LSTM when the
+dataset, fold count, and seed match. Training and assessment participants are disjoint
+within each request. All trials of a participant stay together, and each participant
+is assessed in one fold. The prompt is fixed before evaluation; there
+is no inner tuning for these API requests. Images use request-local names
+(`reference_1`, `assessment_1`, etc.); participant IDs are attached locally, never
+sent. The preview includes every reference and assessment image and shows reference
+labels separately from the PNG.
 
 Select **All folds** under **Run for** to assess the whole dataset.
 **Run all folds** reports fold progress and saves each response immediately.
@@ -174,24 +180,26 @@ the batch while keeping saved responses. Run it again to resume through complete
 matches. Cached batches need no running proxy; an uncached fold requires an
 active proxy session. Editing controls never starts a request.
 
-The default prompt describes the encoding and reference-based task. It requests
-one JSON object with a `predictions` array: exactly one entry per assessment image,
-with its request-local name as `participant_id`, `predicted_group` (ADHD = 1,
-non-ADHD = 0), an uncalibrated `adhd_score`, and a brief `explanation`.
-Abstentions use null for both group and score. Missing, duplicate, or unexpected
-IDs and invalid groups or scores make the response incomplete for reuse; raw
-outputs remain inspectable. The participant table shows only held-out participants
-and maps names back to local IDs. Blank predictions mean abstention or an
-incomplete/invalid response. **Inspect a fold response** shows the full record.
-The prompt restricts judgments to reference-supported visible patterns and forbids
-inferring eye movements or making unsupported precise measurements. These are
+The default prompt describes the encoding and reference-based task. It requests one
+JSON object with a `predictions` array: exactly one entry per assessment image, with
+its request-local name as `participant_id`, `predicted_group` (ADHD = 1, non-ADHD =
+0), an uncalibrated `adhd_score`, and a brief `explanation`. Every participant must be
+judged; weak evidence shows as a score near 0.5. Text around the JSON object is
+ignored. Missing, duplicate, or unexpected IDs and invalid groups or scores make the
+response incomplete for reuse; raw outputs remain inspectable. The participant table
+shows only held-out participants and maps names back to local IDs. Blank predictions
+mean an incomplete or invalid response. **Inspect a fold response** shows the full
+record. The prompt restricts judgments to reference-supported visible patterns and
+forbids inferring eye movements or making unsupported precise measurements. These are
 exploratory research outputs, not diagnoses.
 
-Held-out accuracy and prediction coverage summarize the displayed folds. Accuracy
-uses every held-out participant as its denominator: abstentions and invalid
-outputs count as unanswered failures. The confusion matrix shows counts and
-percentages within each actual group, with an unanswered column when needed.
-True labels are attached locally for scoring and never enter the UvA proxy request.
+Held-out accuracy and prediction coverage summarize the displayed folds. A
+participant's score is the average of its two answers, and consistency is the share of
+participants given the same group both times. Accuracy uses every held-out participant
+as its denominator: invalid outputs count as unanswered failures. The confusion matrix
+shows counts and percentages within each actual group, with an unanswered column when
+needed. True labels are attached locally for scoring and never enter the UvA proxy
+request.
 
 Responses and all input PNGs are saved under `results/api/<request-id>/`.
 Matching requires the exact ordered images, reference labels, partitions, fold
@@ -206,15 +214,13 @@ API revision, token limit, timestamps, and the full provider response including
 any usage information. Local evaluation fields also retain held-out labels and
 the dataset path, separately from the request. Keys are never saved.
 
-The **Compare** tab includes complete LLM outer-fold evaluations alongside CNN,
-LSTM, and baselines from the same source, participants, and true labels. It groups
-the latest valid response per fold under identical model, prompt, reference,
-split, and image settings; incomplete fold sets are omitted. Comparison scores
-are fold means and sample SDs, while the LLM tab shows pooled accuracy for the
-displayed folds. Coverage makes abstentions explicit. ROC-AUC and ROC curves are
-available only with scores for every participant; rankings omit unavailable
-metrics. API evaluations keep their own response records without artificial
-inner folds or fitted-model metadata.
+The **Compare** tab includes complete LLM outer-fold evaluations alongside CNN, LSTM,
+and baselines from the same source, participants, and true labels. It groups the
+latest valid response per fold under identical model, prompt, reference, split, and
+image settings; incomplete fold sets are omitted. Comparison scores are fold means and
+sample SDs, while the LLM tab shows pooled accuracy for the displayed folds. API
+evaluations keep their own response records without artificial inner folds or
+fitted-model metadata.
 
 From a notebook or report:
 
@@ -227,7 +233,7 @@ from adhd_dlip.services.modeling import (
     run_api_experiment,
 )
 
-config = APIConfig(outer_folds=5, references_per_group=3, random_state=42)
+config = APIConfig(outer_folds=5, random_state=42)
 prepare_image_dataset(Path("data/cleaned"), row_order_seed=config.row_order_seed)
 fold = next(prepare_api_folds(Path("data/cleaned"), config=config, outer_fold=1))
 response = run_api_experiment(fold, config=config)

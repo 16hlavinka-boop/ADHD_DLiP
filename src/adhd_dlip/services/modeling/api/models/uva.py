@@ -1,29 +1,31 @@
-"""Named image uploads and isolated fold requests through the UvA AI proxy."""
+"""Isolated fold requests with named images through the UvA AI proxy."""
 
+import base64
 import json
 import random
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from adhd_dlip.services.modeling.api.config import APIConfig
-from adhd_dlip.services.modeling.api.inputs import APIFold
+from adhd_dlip.services.modeling.api.inputs import APIFold, NamedImage
 
-API_PROTOCOL = "uva-upload-chat-v1"
-NETWORK_TIMEOUT = 120
+API_PROTOCOL = "uva-image-chat-v3"  # v3 shows all training participants, twice
+IMAGES_PER_MESSAGE = 10  # UvA refuses more
+NETWORK_TIMEOUT = 300
 RETRY_DELAYS = (2, 4, 8)
 RETRYABLE_ERRORS = {408, 500, 502, 503, 504}
 
 
-def _post(url: str, data: bytes, content_type: str) -> dict[str, Any]:
+def _post(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     request = Request(
         url,
-        data=data,
-        headers={"Content-Type": content_type},
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
         method="POST",
     )
     with urlopen(request, timeout=NETWORK_TIMEOUT) as response:
@@ -33,91 +35,121 @@ def _post(url: str, data: bytes, content_type: str) -> dict[str, Any]:
     return result
 
 
-def _upload(config: APIConfig, thread: str, name: str, png: bytes) -> None:
-    boundary = uuid4().hex
-    body = (
-        (
-            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; '
-            f'filename="{name}.png"\r\nContent-Type: image/png\r\n\r\n'
-        ).encode()
-        + png
-        + f"\r\n--{boundary}--\r\n".encode()
-    )
-    result = _post(
-        f"{config.proxy_url}/upload?chat_thread_id={thread}",
-        body,
-        f"multipart/form-data; boundary={boundary}",
-    )
-    events = result.get("uva_response")
-    if (
-        result.get("thread_id") != thread
-        or result.get("filename") != f"{name}.png"
-        or result.get("size") != len(png)
-        or not isinstance(events, list)
-        or not events
-        or any(
-            isinstance(event, dict)
-            and (
-                event.get("error")
-                or event.get("type") == "error"
-                or event.get("status") in ("error", "failed")
+def fold_chats(fold: APIFold, prompt: str) -> list[list[list[dict[str, Any]]]]:
+    """Two chats with the same references, one per trial order of the held-out fold.
+
+    A chat shows every held-out participant once, so the two answers are independent.
+    """
+    images = fold.named_images
+    first = len(fold.references)
+    second = first + len(fold.test_subjects)
+    return [
+        _messages(images[:first], assessments, prompt)
+        for assessments in (images[first:second], images[second:])
+    ]
+
+
+def _messages(
+    references: Sequence[NamedImage], assessments: Sequence[NamedImage], prompt: str
+) -> list[list[dict[str, Any]]]:
+    """Message contents of one chat: references first, then the held-out images.
+
+    Each image directly follows its name, because the model never sees filenames.
+    Only the last message asks for the answer.
+    """
+    batches = [
+        group[start : start + IMAGES_PER_MESSAGE]
+        for group in (references, assessments)
+        for start in range(0, len(group), IMAGES_PER_MESSAGE)
+    ]
+    messages = []
+    for number, batch in enumerate(batches, start=1):
+        heading = f"IMAGES, MESSAGE {number} OF {len(batches)}"
+        texts = [f"{prompt}\n\n{heading}" if number == 1 else heading]
+        content: list[dict[str, Any]] = []
+        for name, image, label in batch:
+            texts.append(
+                f"ASSESSMENT {name}.png: participant_id = {name}; label withheld."
+                if label is None
+                else f"REFERENCE {name}.png: research group = {label} "
+                "(ADHD=1, non-ADHD=0)."
             )
-            for event in events
+            png = base64.b64encode(image.png).decode()
+            content += [
+                {"type": "text", "text": "\n".join(texts)},
+                {
+                    "type": "image_url",
+                    "image_url": {"url": f"data:image/png;base64,{png}"},
+                },
+            ]
+            texts = []
+        content.append(
+            {
+                "type": "text",
+                "text": "All images are attached. Return the JSON object now."
+                if number == len(batches)
+                else "More images follow in the next message. Reply only with: READY",
+            }
         )
-    ):
-        raise ValueError(f"The UvA proxy did not confirm upload of {name}.png.")
+        messages.append(content)
+    return messages
 
 
-def generate_response(
+def generate_responses(
     fold: APIFold,
     config: APIConfig,
     *,
     on_status: Callable[[str], None] | None = None,
+) -> list[dict[str, Any]]:
+    """Judge the held-out fold in two separate chats; labels stay training-only."""
+    chats = fold_chats(fold, config.prompt)
+    responses = []
+    for number, messages in enumerate(chats, start=1):
+
+        def report(message: str, *, chat: int = number) -> None:
+            if on_status is not None:
+                on_status(f"Chat {chat}/{len(chats)}: {message}")
+
+        responses.append(_chat(messages, config, report))
+    return responses
+
+
+def _chat(
+    messages: list[list[dict[str, Any]]],
+    config: APIConfig,
+    report: Callable[[str], None],
 ) -> dict[str, Any]:
-    """Upload every named image before classifying; labels stay training-only.
+    """Show every image of one chat, then classify.
 
     A fresh conversation per attempt prevents context crossing folds or retries.
     The proxy manages the UvA session; this client never receives its credentials.
     """
-
-    def report(message: str) -> None:
-        if on_status is not None:
-            on_status(message)
-
-    descriptions = [config.prompt, "ATTACHED PNG FILES"]
-    for name, _, label in fold.named_images:
-        descriptions.append(
-            f"ASSESSMENT {name}.png: participant_id = {name}; label withheld."
-            if label is None
-            else f"REFERENCE {name}.png: research group = {label} (ADHD=1, non-ADHD=0)."
-        )
     retries = len(RETRY_DELAYS)
     for attempt in range(retries + 1):
         thread = uuid4().hex
         prefix = f"Attempt {attempt + 1}/{retries + 1}"
         try:
-            images = fold.named_images
-            for index, (name, image, _) in enumerate(images, start=1):
-                report(f"{prefix}: uploading {name}.png ({index}/{len(images)})…")
-                _upload(config, thread, name, image.png)
-            report(
-                f"Waiting for UvA proxy ({prefix.lower()}; "
-                f"network timeout {NETWORK_TIMEOUT}s)…"
-            )
-            result = _post(
-                f"{config.proxy_url}/v1/chat/completions",
-                json.dumps(
+            for number, content in enumerate(messages, start=1):
+                report(
+                    f"{prefix}: message {number}/{len(messages)} sent; waiting for "
+                    f"the reply (up to {NETWORK_TIMEOUT} s)…"
+                )
+                result = _post(
+                    f"{config.proxy_url}/v1/chat/completions",
                     {
                         "model": config.model,
-                        "messages": [
-                            {"role": "user", "content": "\n".join(descriptions)}
-                        ],
+                        "messages": [{"role": "user", "content": content}],
                         "thread_id": thread,
+                        "new_thread": number == 1,
                         "stream": False,
-                    }
-                ).encode(),
-                "application/json",
-            )
+                    },
+                )
+                images = sum(part["type"] == "image_url" for part in content)
+                if result.get("images_sent") != images:
+                    raise ValueError(
+                        "This UvA proxy does not show images to the model. "
+                        "Update and restart the proxy."
+                    )
             response_text(result)
             if result.get("model") != config.model:
                 raise ValueError(

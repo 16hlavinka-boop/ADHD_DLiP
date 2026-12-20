@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,14 @@ from adhd_dlip.services.experiments.api import (
     load_api_response,
 )
 from adhd_dlip.services.experiments.evaluation import EvaluationFold, EvaluationRun
+from adhd_dlip.services.modeling.api.models.uva import API_PROTOCOL
+
+
+@dataclass
+class APIRun(EvaluationRun):
+    """An API evaluation with the saved answers it was built from."""
+
+    responses: list[APIResponse] = field(default_factory=list)
 
 
 def _settings(record: APIResponse) -> dict[str, Any]:
@@ -30,7 +39,6 @@ def _settings(record: APIResponse) -> dict[str, Any]:
             "outer_folds",
             "random_state",
             "row_order_seed",
-            "references_per_group",
             "api_protocol",
         )
     }
@@ -38,7 +46,7 @@ def _settings(record: APIResponse) -> dict[str, Any]:
         {
             key: value
             for key, value in image["representation"].items()
-            if key not in {"size", "saturation_fraction"}
+            if key not in {"size", "saturation_fraction", "row_order_seed"}
         }
         for image in record.request["images"]
     ]
@@ -50,7 +58,7 @@ def _settings(record: APIResponse) -> dict[str, Any]:
 def row_order_stability(
     records: Sequence[APIResponse], *, base_seed: int = HEATMAP_ROW_SEED
 ) -> list[dict[str, Any]]:
-    """Compare group assignments/abstentions, keeping missing variants explicit.
+    """Compare group assignments, keeping missing variants explicit.
 
     This is a sensitivity diagnostic, not validation or seed selection. Provider
     variability can also affect agreement. No held-out scores rank the seeds.
@@ -60,12 +68,7 @@ def row_order_stability(
     expected = None
     for record in records:
         seed = record.request["row_order_seed"]
-        settings = _settings(record)
-        if (
-            seed not in seeds
-            or seed in by_seed
-            or settings["image_encoding"].get("row_order_seed") != seed
-        ):
+        if seed not in seeds or seed in by_seed:
             raise ValueError("Use one response per predeclared row-order seed.")
         # Compare exact inputs apart from the row permutation and its PNG hash.
         request = json.loads(json.dumps(record.request))
@@ -79,11 +82,7 @@ def row_order_stability(
         expected = signature
         by_seed[seed] = {
             row["participant_id"]: (
-                "Invalid"
-                if not record.complete
-                else "Abstained"
-                if row["predicted_group"] is None
-                else f"Group {row['predicted_group']}"
+                f"Group {row['predicted_group']}" if record.complete else "Invalid"
             )
             for row in api_response_rows([record])
         }
@@ -96,8 +95,6 @@ def row_order_stability(
             if {"Pending", "Invalid"}.intersection(predictions)
             else "Disagreement"
             if len(set(predictions)) > 1
-            else "Consistent abstention"
-            if predictions[0] == "Abstained"
             else "Consistent group"
         )
         rows.append(
@@ -113,8 +110,8 @@ def row_order_stability(
     return rows
 
 
-def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
-    """Require a consistent complete fold set, including explicit abstentions."""
+def api_evaluation(records: Sequence[APIResponse]) -> APIRun:
+    """Require a consistent complete fold set."""
     if not records:
         raise ValueError("API evaluation requires saved fold responses.")
     ordered = sorted(records, key=lambda record: record.request["outer_fold"])
@@ -134,7 +131,7 @@ def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
     truth = {row["participant_id"]: row["true_group"] for row in rows}
     if len(truth) != len(rows):
         raise ValueError("API outer folds must assess each participant once.")
-    image_ids: dict[int, str] = {}
+    image_ids: dict[tuple[int, int], str] = {}
     folds = []
     for record in ordered:
         request = record.request
@@ -146,7 +143,7 @@ def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
         ]
         if (
             not train
-            or assessments != test
+            or sorted(assessments) != sorted(2 * test)
             or set(train) & set(test)
             or set(train) | set(test) != set(truth)
             or len(set(train)) != len(train)
@@ -154,7 +151,8 @@ def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
             raise ValueError("Invalid API outer participant partitions.")
         for image in request["images"]:
             subject = image["subject_id"]
-            if image_ids.setdefault(subject, image["image_id"]) != image["image_id"]:
+            shown = subject, image["representation"]["row_order_seed"]
+            if image_ids.setdefault(shown, image["image_id"]) != image["image_id"]:
                 raise ValueError("Participant images differ between API folds.")
             if image["role"] == "reference" and (
                 subject not in train or image["label"] != truth[subject]
@@ -172,7 +170,7 @@ def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
             )
         )
     response_ids = [record.run_id for record in ordered]
-    return EvaluationRun(
+    return APIRun(
         model=f"LLM: {settings['model']}",
         run_id=hashlib.sha256(json.dumps(response_ids).encode()).hexdigest()[:12],
         created_at=max(record.created_at for record in ordered),
@@ -181,10 +179,11 @@ def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
         source_id=settings["source_id"],
         parameters={**settings, "model_family": "api", "response_ids": response_ids},
         folds=folds,
+        responses=ordered,
     )
 
 
-def load_api_runs(output_dir: Path) -> tuple[list[EvaluationRun], list[str]]:
+def load_api_runs(output_dir: Path) -> tuple[list[APIRun], list[str]]:
     """Group the latest valid response per fold, keeping distinct settings separate.
 
     Partial fold sets are not comparative runs. Unreadable records and inconsistent
@@ -195,7 +194,8 @@ def load_api_runs(output_dir: Path) -> tuple[list[EvaluationRun], list[str]]:
     for path in sorted((output_dir / "api").glob("*/*.json")):
         try:
             record = load_api_response(path)
-            if not record.complete:
+            current = record.request["api_protocol"] == API_PROTOCOL
+            if not current or not record.complete:
                 continue
             evaluate_api_responses([record])
             key = json.dumps(_settings(record), sort_keys=True, allow_nan=False)

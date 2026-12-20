@@ -14,6 +14,7 @@ from uuid import uuid4
 import numpy as np
 
 from adhd_dlip.services.artifacts import atomic_write
+from adhd_dlip.services.data.heatmaps import row_order_seeds
 from adhd_dlip.services.experiments.evaluation import evaluate_predictions
 from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.api.inputs import APIFold
@@ -25,10 +26,11 @@ from adhd_dlip.services.modeling.api.models.uva import (
 
 @dataclass
 class APIResponse:
-    """Exact request settings and provider response; credentials are never stored."""
+    """Exact request settings and provider responses; credentials are never stored."""
 
     request: dict[str, Any]
-    response: dict[str, Any]
+    responses: list[dict[str, Any]]
+    """One per chat: the held-out fold in each trial order."""
     run_id: str = field(default_factory=lambda: uuid4().hex)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     y_true: list[int] = field(default_factory=list)
@@ -41,7 +43,7 @@ class APIResponse:
 
     @property
     def text(self) -> str:
-        return response_text(self.response)
+        return "\n\n".join(response_text(response) for response in self.responses)
 
     @property
     def predictions(self) -> dict[str, dict[str, Any]]:
@@ -61,36 +63,28 @@ class APIResponse:
         return None
 
     def _validated_predictions(self) -> dict[str, dict[str, Any]]:
-        text = self.text.strip()
-        if self.response.get("model") != self.request["model"]:
-            raise ValueError("Returned model does not match the requested model.")
-        if self.response["choices"][0].get("finish_reason") != "stop":
-            raise ValueError("The completion did not finish normally.")
-        lines = text.splitlines()
-        fences = [
-            index for index, line in enumerate(lines) if line.strip().startswith("```")
-        ]
-        if (
-            len(fences) == 2
-            and lines[fences[0]].strip().lower() in {"```", "```json"}
-            and lines[fences[1]].strip() == "```"
-        ):
-            text = "\n".join(lines[fences[0] + 1 : fences[1]])
-        try:
-            payload = json.loads(text)
-        except json.JSONDecodeError:
-            raise ValueError(
-                "Expected a JSON object or a single fenced JSON block."
-            ) from None
-        if not isinstance(payload, dict) or not isinstance(
-            payload.get("predictions"), list
-        ):
-            raise ValueError("Response must contain a predictions array.")
-        expected = {
+        names = [
             image["name"]
             for image in self.request["images"]
             if image["role"] == "assessment"
-        }
+        ]
+        half = len(names) // 2
+        first, second = self.responses
+        return self._chat_predictions(first, set(names[:half])) | (
+            self._chat_predictions(second, set(names[half:]))
+        )
+
+    def _chat_predictions(
+        self, response: dict[str, Any], expected: set[str]
+    ) -> dict[str, dict[str, Any]]:
+        text = response_text(response).strip()
+        if response.get("model") != self.request["model"]:
+            raise ValueError("Returned model does not match the requested model.")
+        if response["choices"][0].get("finish_reason") != "stop":
+            raise ValueError("The completion did not finish normally.")
+        payload = _answer_object(text)
+        if not isinstance(payload["predictions"], list):
+            raise ValueError("Response must contain a predictions array.")
         parsed = {}
         for prediction in payload["predictions"]:
             if not isinstance(prediction, dict):
@@ -112,25 +106,17 @@ class APIResponse:
             if not isinstance(prediction["explanation"], str):
                 raise ValueError(f"{name}: explanation must be text.")
             group, score = prediction["predicted_group"], prediction["adhd_score"]
-            if group is None:
-                if score is not None:
-                    raise ValueError(f"{name}: abstentions require a null adhd_score.")
-            else:
-                if type(group) is not int or group not in (0, 1):
-                    raise ValueError(f"{name}: predicted_group must be 0, 1, or null.")
-                if (
-                    not isinstance(score, (int, float))
-                    or isinstance(score, bool)
-                    or not 0 <= score <= 1
-                    or not math.isfinite(score)
-                ):
-                    raise ValueError(
-                        f"{name}: adhd_score must be a number from 0 to 1."
-                    )
-                if group != int(score >= 0.5):
-                    raise ValueError(
-                        f"{name}: group disagrees with score threshold 0.5."
-                    )
+            if type(group) is not int or group not in (0, 1):
+                raise ValueError(f"{name}: predicted_group must be 0 or 1.")
+            if (
+                not isinstance(score, (int, float))
+                or isinstance(score, bool)
+                or not 0 <= score <= 1
+                or not math.isfinite(score)
+            ):
+                raise ValueError(f"{name}: adhd_score must be a number from 0 to 1.")
+            if group != int(score >= 0.5):
+                raise ValueError(f"{name}: group disagrees with score threshold 0.5.")
             parsed[name] = prediction
         if set(parsed) != expected:
             raise ValueError(
@@ -149,6 +135,25 @@ class APIResponse:
         return _request_id(self.request)
 
 
+def _answer_object(text: str) -> dict[str, Any]:
+    """The one JSON object with predictions; models often add an analysis around it."""
+    decoder = json.JSONDecoder()
+    answers = []
+    start = text.find("{")
+    while start != -1:
+        try:
+            value, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            end = start + 1
+        else:
+            if "predictions" in value:
+                answers.append(value)
+        start = text.find("{", end)
+    if len(answers) != 1:
+        raise ValueError("Expected exactly one JSON object with predictions.")
+    return dict(answers[0])
+
+
 def _request_id(request: dict[str, Any]) -> str:
     return hashlib.sha256(
         json.dumps(request, sort_keys=True, allow_nan=False).encode()
@@ -156,10 +161,12 @@ def _request_id(request: dict[str, Any]) -> str:
 
 
 def _request_metadata(fold: APIFold, config: APIConfig) -> dict[str, Any]:
+    orders = row_order_seeds(config.row_order_seed)[:2]
     if any(
         image.representation.get("trial_order") != "seeded_shuffle"
-        or image.representation.get("row_order_seed") != config.row_order_seed
-        for _, image, _ in fold.named_images
+        or image.representation.get("row_order_seed")
+        not in (orders if label is None else orders[:1])
+        for _, image, label in fold.named_images
     ):
         raise ValueError("Fold images must match the configured trial row order.")
     first_image = fold.references[0][0]
@@ -176,9 +183,8 @@ def _request_metadata(fold: APIFold, config: APIConfig) -> dict[str, Any]:
         "outer_folds": config.outer_folds,
         "random_state": config.random_state,
         "row_order_seed": config.row_order_seed,
-        "references_per_group": config.references_per_group,
         "train_subjects": fold.train_subjects,
-        "test_subjects": [image.subject_id for image in fold.assessments],
+        "test_subjects": fold.test_subjects,
         "images": [
             {
                 "name": name,
@@ -233,9 +239,10 @@ def find_api_response(
 def load_api_response(path: Path) -> APIResponse:
     """Read a response and verify its request identity and saved PNG hashes."""
     record = APIResponse(**json.loads(path.read_text(encoding="utf-8")))
-    if not isinstance(record.response, dict) or not isinstance(record.request, dict):
+    if len(record.responses) != 2 or not isinstance(record.request, dict):
         raise ValueError("Invalid saved API response.")
-    response_text(record.response)
+    for response in record.responses:
+        response_text(response)
     if not isinstance(record.run_id, str) or not isinstance(record.created_at, str):
         raise ValueError("Invalid response identifier or timestamp.")
     datetime.fromisoformat(record.created_at)
@@ -276,13 +283,13 @@ def prepare_api_response_directory(
 def save_api_response(
     fold: APIFold,
     config: APIConfig,
-    response: dict[str, Any],
+    responses: list[dict[str, Any]],
     output_dir: Path,
 ) -> APIResponse:
-    """Save the provider envelope and exact images, including incomplete responses."""
+    """Save the provider envelopes and exact images, including incomplete responses."""
     record = APIResponse(
         _request_metadata(fold, config),
-        response,
+        responses,
         y_true=fold.y_true,
         dataset_path=fold.dataset_path,
     )
@@ -292,26 +299,55 @@ def save_api_response(
 
 
 def api_response_rows(records: Sequence[APIResponse]) -> list[dict[str, Any]]:
-    """Return one row per held-out participant, excluding all reference predictions."""
+    """Return one row per held-out participant, averaging its two answers.
+
+    Each participant was shown in two chats, with the trials in another order;
+    ``same_group`` tells whether both answers chose the same group.
+    """
     rows = []
     for record in records:
         predictions = record.predictions
-        images = [
-            image for image in record.request["images"] if image["role"] == "assessment"
-        ]
         if any(
             type(label) is not int or label not in (0, 1) for label in record.y_true
         ):
             raise ValueError("Held-out evaluation requires valid local labels.")
-        for image, truth in zip(images, record.y_true, strict=True):
-            prediction = predictions.get(image["name"], {})
+        for subject, truth in zip(
+            record.request["test_subjects"], record.y_true, strict=True
+        ):
+            # The image in the configured order comes first, then its shuffled copy.
+            first, second = sorted(
+                (
+                    image
+                    for image in record.request["images"]
+                    if image["role"] == "assessment" and image["subject_id"] == subject
+                ),
+                key=lambda image: (
+                    image["representation"]["row_order_seed"]
+                    != record.request["row_order_seed"]
+                ),
+            )
+            answer = predictions.get(first["name"], {})
+            copy = predictions.get(second["name"], {})
+            score = (
+                round((answer["adhd_score"] + copy["adhd_score"]) / 2, 6)
+                if predictions
+                else None
+            )
             rows.append(
                 {
                     "outer_fold": record.request["outer_fold"],
-                    "participant_id": image["subject_id"],
+                    "participant_id": subject,
                     "true_group": truth,
-                    "predicted_group": prediction.get("predicted_group"),
-                    "adhd_score": prediction.get("adhd_score"),
+                    "predicted_group": None if score is None else int(score >= 0.5),
+                    "adhd_score": score,
+                    "first_score": answer.get("adhd_score"),
+                    "shuffled_score": copy.get("adhd_score"),
+                    "same_group": (
+                        answer["predicted_group"] == copy["predicted_group"]
+                        if predictions
+                        else None
+                    ),
+                    "explanation": answer.get("explanation"),
                     "status": "completed" if predictions else "incomplete_or_invalid",
                 }
             )
@@ -321,7 +357,9 @@ def api_response_rows(records: Sequence[APIResponse]) -> list[dict[str, Any]]:
 def evaluate_api_responses(
     records: Sequence[APIResponse],
 ) -> tuple[dict[str, float], list[list[int]]]:
-    """Pool held-out results; abstentions and invalid outputs count as unanswered.
+    """Pool held-out results; invalid outputs count as unanswered.
+
+    Consistency is the share of participants given the same group in both orders.
 
     Duplicate held-out participants are rejected to prevent scoring reruns twice.
     """
@@ -335,6 +373,11 @@ def evaluate_api_responses(
     metrics, matrix = evaluate_predictions(
         np.asarray([row["true_group"] for row in rows], dtype=np.int64),
         scores,
-        allow_abstentions=True,
+        allow_unanswered=True,
     )
-    return {**metrics, "Coverage": float(np.isfinite(scores).mean())}, matrix
+    same = [row["same_group"] for row in rows if row["same_group"] is not None]
+    return {
+        **metrics,
+        "Coverage": float(np.isfinite(scores).mean()),
+        "Consistency": float(np.mean(same)) if same else math.nan,
+    }, matrix

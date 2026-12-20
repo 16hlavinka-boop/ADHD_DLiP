@@ -20,13 +20,12 @@ def default_proxy_url() -> str:
 
 @dataclass(frozen=True)
 class APIConfig:
-    """Model, fold/reference settings, and the exact prompt sent with fold images."""
+    """Model, fold settings, and the exact prompt sent with fold images."""
 
     model: str = "claude-sonnet-4.6"
     proxy_url: str = field(default_factory=default_proxy_url)
     outer_folds: int = DEFAULT_OUTER_FOLDS
     random_state: int = DEFAULT_RANDOM_STATE
-    references_per_group: int = 3
     row_order_seed: int = HEATMAP_ROW_SEED
     prompt: str = (
         "You are assisting with an exploratory research analysis of pupillometry "
@@ -36,9 +35,9 @@ class APIConfig:
         "You receive REFERENCE heatmaps from training participants with known "
         "research-group labels, followed by ASSESSMENT heatmaps for every "
         "participant in one held-out fold. Assessment labels are withheld. "
-        "The attachment list gives each PNG filename, role and request-local "
-        "name, such as reference_1.png or assessment_1.png. Match images by "
-        "filename and return participant_id without the .png extension. "
+        "Each image directly follows its role and request-local name, such as "
+        "reference_1.png or assessment_1.png. Match images by that name "
+        "and return participant_id without the .png extension. "
         "These names are not personal "
         "identifiers. Use the labeled references to identify visual patterns "
         "that may distinguish the groups, then assess each held-out image.\n\n"
@@ -71,19 +70,19 @@ class APIConfig:
         "Do not assert that a visual feature distinguishes these groups unless "
         "the reference participants support that interpretation. Any group "
         "assignment is only an exploratory research hypothesis, not a diagnosis. "
-        "If the references and assessment image provide insufficient support, "
-        "abstain rather than guess.\n\n"
+        "Assign every assessment image to one of the two groups, even when the "
+        "evidence is weak; never abstain. Express weak evidence with an "
+        "adhd_score close to 0.5.\n\n"
         "OUTPUT\n"
         "Return exactly one JSON object with a predictions array, without "
         "Markdown fences or extra text. Include exactly one entry for every "
         "ASSESSMENT image, using its request-local name as participant_id. "
         "Do not return predictions for reference images or invent identifiers. "
-        "Each entry must have participant_id, predicted_group (integer 0 or 1, "
-        "or null when abstaining), adhd_score (an uncalibrated research score "
-        "from 0 to 1, or null when abstaining), and explanation (a brief string "
-        "describing reference-supported visible evidence, uncertainty, and "
-        "limitations). When providing a score, use group 1 for scores at least "
-        "0.5 and group 0 otherwise."
+        "Each entry must have participant_id, predicted_group (integer 0 or 1), "
+        "adhd_score (an uncalibrated research score from 0 to 1), and "
+        "explanation (a brief string describing reference-supported visible "
+        "evidence, uncertainty, and limitations). Use group 1 for scores at "
+        "least 0.5 and group 0 otherwise."
     )
 
     def __post_init__(self) -> None:
@@ -102,8 +101,8 @@ class APIConfig:
         object.__setattr__(self, "proxy_url", self.proxy_url.strip().rstrip("/"))
         if not self.model.strip() or not self.prompt.strip():
             raise ValueError("Model and prompt must not be empty.")
-        if self.outer_folds < 2 or self.references_per_group < 1:
-            raise ValueError("Use at least two folds and one reference per group.")
+        if self.outer_folds < 2:
+            raise ValueError("Use at least two folds.")
         if not 0 <= self.random_state < 2**32:
             raise ValueError("Random state must be between 0 and 2**32 - 1.")
         if type(self.row_order_seed) is not int or not 0 <= self.row_order_seed < 2**32:

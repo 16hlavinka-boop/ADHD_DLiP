@@ -1,5 +1,6 @@
 """Held-out fold controls, reference previews, and saved UvA proxy results."""
 
+import math
 from pathlib import Path
 
 import streamlit as st
@@ -30,12 +31,17 @@ def _show_results(records: list[APIResponse]) -> None:
     """Show only held-out predictions, retaining raw outputs for inspection."""
     st.subheader("Held-out participant results")
     metrics, matrix = evaluate_api_responses(records)
-    columns = st.columns(2)
+    columns = st.columns(3)
     columns[0].metric("Held-out accuracy", f"{metrics['Accuracy']:.1%}")
     columns[1].metric("Prediction coverage", f"{metrics['Coverage']:.1%}")
+    if not math.isnan(metrics["Consistency"]):
+        columns[2].metric("Consistency", f"{metrics['Consistency']:.1%}")
     st.caption(
         "Accuracy includes all participants in the displayed folds; unanswered "
-        "predictions count as failures. Coverage is the fraction with valid scores."
+        "predictions count as failures. Coverage is the fraction with valid scores. "
+        "Every participant is judged in two chats, with the trials in another order: "
+        "the score is the average, and consistency the share given the same group both "
+        "times."
     )
     st.subheader("Held-out confusion matrix")
     st.plotly_chart(confusion_figure(matrix))
@@ -46,8 +52,8 @@ def _show_results(records: list[APIResponse]) -> None:
         column_config={"predicted_group": st.column_config.NumberColumn(format="%d")},
     )
     st.caption(
-        "Research groups: ADHD = 1, non-ADHD = 0. Blank predictions mean abstention "
-        "or an incomplete/invalid response. Scores are uncalibrated, not diagnoses."
+        "Research groups: ADHD = 1, non-ADHD = 0. Blank predictions mean an "
+        "incomplete or invalid response. Scores are uncalibrated, not diagnoses."
     )
     with st.expander("Inspect a fold response"):
         selected = st.selectbox(
@@ -62,7 +68,7 @@ def _show_results(records: list[APIResponse]) -> None:
         st.text(record.text or "No text returned.")
         if not record.complete:
             st.warning(record.validation_error or "No valid assessment predictions.")
-        st.json({"request": record.request, "response": record.response})
+        st.json({"request": record.request, "responses": record.responses})
         st.download_button(
             "Download fold record",
             record.to_json(),
@@ -77,7 +83,7 @@ def _batch_experiment(
 ) -> None:
     rerun = st.checkbox("Rerun completed folds", key="api_rerun_all")
     st.caption(
-        f"{config.outer_folds} folds; one request per fold. Completed matching "
+        f"{config.outer_folds} folds; two chats per fold. Completed matching "
         "responses are reused unless rerunning. The first error stops the batch; "
         "saved responses allow resuming."
     )
@@ -173,7 +179,7 @@ def _row_order_check(
                 hide_index=True,
             )
             st.caption(
-                "Group 1 = ADHD, group 0 = non-ADHD. Abstentions are explicit; "
+                "Group 1 = ADHD, group 0 = non-ADHD; "
                 "incomplete checks cannot establish agreement. "
                 "Responses are saved with their seed in the usual results folder."
             )
@@ -199,7 +205,7 @@ def render_api_experiment(input_dir: Path) -> None:
     )
     prompt = st.text_area("Prompt", APIConfig.prompt, height=180, key="api_prompt")
     with st.expander("Validation"):
-        columns = st.columns(3)
+        columns = st.columns(2)
         outer_folds = columns[0].number_input(
             "Outer folds",
             min_value=2,
@@ -213,30 +219,17 @@ def render_api_experiment(input_dir: Path) -> None:
             value=APIConfig.random_state,
             key="api_seed",
         )
-        references = columns[2].number_input(
-            "References per group",
-            min_value=1,
-            value=APIConfig.references_per_group,
-            help=(
-                "Balanced, seeded selection from outer training participants; "
-                "capped at the smaller available training class."
-            ),
-            key="api_references",
-        )
     row_seed = st.number_input(
         "Row-order seed",
         min_value=0,
         max_value=2**32 - 1,
         value=APIConfig.row_order_seed,
         key="api_row_seed",
-        help=(
-            "Use the seed prepared in Data. "
-            "This does not change validation folds or references."
-        ),
+        help=("Use the seed prepared in Data. This does not change validation folds."),
     )
     output_dir = _run_storage(key="api")
     st.caption(
-        "Each request contains labeled training references and one held-out fold. "
+        "Each chat contains all labeled training participants and one held-out fold. "
         "Start the UvA AI proxy with your UvA session first. "
         "No API key is needed here; requests stop on quota errors."
     )
@@ -247,7 +240,6 @@ def render_api_experiment(input_dir: Path) -> None:
             prompt=prompt,
             outer_folds=int(outer_folds),
             random_state=int(seed),
-            references_per_group=int(references),
             row_order_seed=int(row_seed),
         )
         if not all(
@@ -274,7 +266,6 @@ def render_api_experiment(input_dir: Path) -> None:
             number,
             config.outer_folds,
             config.random_state,
-            config.references_per_group,
             config.row_order_seed,
         )
         if st.button("Preview fold", key="api_preview_button"):
@@ -290,7 +281,7 @@ def render_api_experiment(input_dir: Path) -> None:
         fold = preview[1]
         st.caption(
             f"{len(fold.references)} labeled training references · "
-            f"{len(fold.assessments)} held-out assessments. "
+            f"{len(fold.test_subjects)} held-out participants, each in two chats. "
             "Assessment labels are never sent."
         )
         images = fold.named_images

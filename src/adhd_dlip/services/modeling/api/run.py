@@ -14,7 +14,7 @@ from adhd_dlip.services.experiments.api import (
 )
 from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.api.inputs import APIFold, prepare_api_folds
-from adhd_dlip.services.modeling.api.models.uva import generate_response
+from adhd_dlip.services.modeling.api.models.uva import generate_responses
 
 
 def run_api_experiment(
@@ -48,9 +48,9 @@ def run_api_experiment(
     report("Preparing request files…")
     prepare_api_response_directory(fold, config, output_dir)
     report("Waiting for UvA proxy…")
-    response = generate_response(fold, config, on_status=report)
+    responses = generate_responses(fold, config, on_status=report)
     report("Saving response…")
-    return save_api_response(fold, config, response, output_dir)
+    return save_api_response(fold, config, responses, output_dir)
 
 
 def run_api_batch(
@@ -63,9 +63,9 @@ def run_api_batch(
 ) -> Iterator[APIResponse]:
     """Yield one saved response per outer fold; resume through completed matches.
 
-    Each request includes balanced labeled training references and the entire
-    held-out fold. The first error stops the batch; preceding responses remain
-    saved. No prompts or reference-selection settings are tuned on test data.
+    Each chat includes all labeled training participants and the entire held-out
+    fold. The first error stops the batch; preceding responses remain saved. The
+    prompt is not tuned on test data.
     """
     folds = prepare_api_folds(input_dir, config=config)
     for index in range(1, config.outer_folds + 1):
