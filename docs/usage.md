@@ -306,6 +306,12 @@ missingness mask, only the pupil signal counts. `TimEEConfig` holds the options,
 single value is simply used: `TimEEConfig(subsample_factor=(20,))`. It uses the GPU when
 there is one; the saved run names the device.
 
+The default grid averages trials down by 20, 40, or 80 samples (50–12.5 Hz), with and
+without the missingness mask, and shows 8, 16, or 32 random trials of each training
+participant. The held-out scores average three random draws of these examples.
+`reports.candidate_table(timee_run)` lists every combination tried. The network and its
+weights come from [TimEE](https://github.com/automl/timee) (Küken and Hoo, 2026).
+
 Nothing has to be installed or downloaded by hand. The first run downloads one fixed
 version of the weights (18 MB) to `data/timee/` and verifies its checksum. Runs are saved
 in `results/nested-cv/` and reused when the data, settings, and code match.
