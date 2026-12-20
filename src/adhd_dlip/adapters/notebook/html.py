@@ -14,7 +14,7 @@ import pandas as pd  # type: ignore[import-untyped]
 import plotly.graph_objects as go
 import vl_convert
 from IPython.display import HTML, display
-from plotly.offline import get_plotlyjs
+from plotly.offline import get_plotlyjs, get_plotlyjs_version
 
 from adhd_dlip.services.experiments import reports
 
@@ -22,6 +22,7 @@ RESIZE = "window.dispatchEvent(new Event('resize'))"
 """Charts measure their width too early next to other content or in closed sections."""
 
 _STYLE = Path(__file__).with_name("report.css").read_text(encoding="utf-8")
+_IN_COLAB = "COLAB_NOTEBOOK_ID" in os.environ
 
 
 def page(content: str) -> str:
@@ -30,18 +31,37 @@ def page(content: str) -> str:
 
 
 def show(content: str) -> None:
-    display(HTML(page(content)))  # type: ignore[no-untyped-call]
+    libraries = _online_libraries() if _IN_COLAB else ""
+    display(HTML(libraries + page(content)))  # type: ignore[no-untyped-call]
 
 
 def setup() -> None:
     """Embed the chart libraries once for all outputs."""
     # Every training process would print TensorFlow's start-up notes in the notebook.
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "3")
+    if _IN_COLAB:
+        return
     vega = vl_convert.javascript_bundle()  # type: ignore[call-arg]
-    scripts = (
-        f"<script>{get_plotlyjs()}</script><script>(function(){{{vega}}})();</script>"
+    # Hiding "define" stops a module loader, as on Kaggle, from taking the libraries.
+    scripts = "".join(
+        f"<script>(function(define) {{{code}}}).call(window);</script>"
+        for code in (get_plotlyjs(), vega)
     )
     display(HTML(scripts))  # type: ignore[no-untyped-call]
+
+
+def _online_libraries() -> str:
+    """Colab shows every output in its own frame, so each one loads the libraries."""
+    packages = {
+        "vega": vl_convert.get_vega_version(),
+        "vega-lite": vl_convert.get_vegalite_versions()[-1],
+        "vega-embed": vl_convert.get_vega_embed_version(),
+    }
+    urls = [f"https://cdn.plot.ly/plotly-{get_plotlyjs_version()}.min.js"] + [
+        f"https://cdn.jsdelivr.net/npm/{name}@{version}"
+        for name, version in packages.items()
+    ]
+    return "".join(f'<script src="{url}"></script>' for url in urls)
 
 
 def _script(value: Any) -> str:

@@ -438,6 +438,13 @@ each other, so shuffling one at a time changes little; `FEATURE_GROUPS` in
 - `True` trains everything on your computer, in about 10 hours, and saves it in
   `results/final/rerun/`.
 
+To run it without installing anything, open it in
+[Colab](https://colab.research.google.com/github/16hlavinka-boop/ADHD_DLiP/blob/main/notebooks/experiments.ipynb)
+or
+[Kaggle](https://kaggle.com/kernels/welcome?src=https://github.com/16hlavinka-boop/ADHD_DLiP/blob/main/notebooks/experiments.ipynb)
+(turn on Internet in Kaggle's settings) and choose **Run all**. The first cell installs
+the project; if it asks for a restart, restart the session and choose **Run all** again.
+
 To ask the LLMs yourself, start the
 [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy) first: the notebook then sends
 the LLM requests, 30 in total (one per model, outer fold, and split; each takes two
