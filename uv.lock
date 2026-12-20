@@ -99,7 +99,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'test'" },
     { name = "python-dotenv", marker = "extra == 'dashboard'", specifier = ">=1.2" },
     { name = "ruff", marker = "extra == 'quality'" },
-    { name = "scikit-learn", specifier = ">=1.9.1" },
+    { name = "scikit-learn", specifier = ">=1.9.1,<1.10" },
     { name = "scipy", specifier = ">=1.18.1" },
     { name = "streamlit", marker = "extra == 'dashboard'", specifier = ">=1.67.0" },
     { name = "tensorflow", specifier = ">=2.22.0" },

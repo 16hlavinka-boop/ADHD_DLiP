@@ -25,7 +25,7 @@ dependencies = [
     "plotly>=6.1.1",
     "plotstyles[plotly] @ git+https://github.com/thatmariia/plot-styles.git@8358808f1f3a96d063df86eefd56741c4c5a5389",
     "pyarrow>=26.0.1",
-    "scikit-learn>=1.9.1",
+    "scikit-learn>=1.9.1,<1.10",
     "scipy>=1.18.1",
     "tensorflow>=2.22.0",
     "timee-ts>=0.1.1",
