@@ -66,25 +66,8 @@ class APIResponse:
             raise ValueError("Returned model does not match the requested model.")
         if self.response["choices"][0].get("finish_reason") != "stop":
             raise ValueError("The completion did not finish normally.")
-        lines = text.splitlines()
-        fences = [
-            index for index, line in enumerate(lines) if line.strip().startswith("```")
-        ]
-        if (
-            len(fences) == 2
-            and lines[fences[0]].strip().lower() in {"```", "```json"}
-            and lines[fences[1]].strip() == "```"
-        ):
-            text = "\n".join(lines[fences[0] + 1 : fences[1]])
-        try:
-            payload = json.loads(text)
-        except json.JSONDecodeError:
-            raise ValueError(
-                "Expected a JSON object or a single fenced JSON block."
-            ) from None
-        if not isinstance(payload, dict) or not isinstance(
-            payload.get("predictions"), list
-        ):
+        payload = _answer_object(text)
+        if not isinstance(payload["predictions"], list):
             raise ValueError("Response must contain a predictions array.")
         expected = {
             image["name"]
@@ -147,6 +130,25 @@ class APIResponse:
     @property
     def request_id(self) -> str:
         return _request_id(self.request)
+
+
+def _answer_object(text: str) -> dict[str, Any]:
+    """The one JSON object with predictions; models often add an analysis around it."""
+    decoder = json.JSONDecoder()
+    answers = []
+    start = text.find("{")
+    while start != -1:
+        try:
+            value, end = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            end = start + 1
+        else:
+            if "predictions" in value:
+                answers.append(value)
+        start = text.find("{", end)
+    if len(answers) != 1:
+        raise ValueError("Expected exactly one JSON object with predictions.")
+    return dict(answers[0])
 
 
 def _request_id(request: dict[str, Any]) -> str:

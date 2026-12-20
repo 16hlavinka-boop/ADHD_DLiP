@@ -123,6 +123,11 @@ source .venv/bin/activate
 HOST=127.0.0.1 bash start.sh
 ```
 
+The proxy must pass inline images on to the model as images and report their number as
+`images_sent`. Requests stop with an error if it does not, because the original
+version stores images as documents and the models then only get a short text
+description.
+
 Follow the proxy's browser sign-in if requested. Its `SESSION_TOKEN` stays with
 the proxy; do not copy it into this project. Access uses your UvA account and its
 limits. Leave the proxy running, then launch the dashboard from this repository:
@@ -142,15 +147,17 @@ take precedence. `.env` is ignored by Git. Library imports do not load `.env`;
 notebooks can export the variable, call `dotenv.load_dotenv()`, or pass
 `APIConfig(proxy_url="http://127.0.0.1:8000")`. No API key is needed in this project.
 
-Requests start only through **Run fold**, **Run fold again**, or **Run all folds**.
-Every attempt uploads all PNGs by anonymous filename into a fresh conversation,
-then submits the prompt and filename-to-role mapping. An unconfirmed upload stops
-the request before classification. Upload progress, attempt numbers and retry
-countdowns appear for both single-fold and batch runs. Temporary HTTP 408, 500,
-502, 503, and 504 errors and connection/read timeouts receive up to three retries
-with 2, 4, and 8 second base waits plus 0–2 seconds of jitter. Authentication and
-quota errors stop immediately. Each upload/completion uses a 120-second network
-timeout. The proxy ignores temperature and token-limit settings, so none are sent.
+In the dashboard, requests start only through **Run fold**, **Run fold again**, or
+**Run all folds**.
+Every attempt starts a fresh chat and attaches the PNGs to its messages, each directly
+after its anonymous name and role. UvA accepts 10 images per message, so the
+references go first and the held-out participants follow in a second message, which
+asks for the answer. Message numbers, attempts and retry countdowns appear for both
+single-fold and batch runs. Temporary HTTP 408, 500, 502, 503, and 504 errors and
+connection/read timeouts receive up to three retries with 2, 4, and 8 second base
+waits plus 0–2 seconds of jitter. Authentication and quota errors stop immediately.
+Each message uses a 300-second network timeout. The proxy ignores temperature and
+token-limit settings, so none are sent.
 Each request contains:
 
 - A balanced, seeded sample of labeled **training** participants: three per group
@@ -174,16 +181,16 @@ the batch while keeping saved responses. Run it again to resume through complete
 matches. Cached batches need no running proxy; an uncached fold requires an
 active proxy session. Editing controls never starts a request.
 
-The default prompt describes the encoding and reference-based task. It requests
-one JSON object with a `predictions` array: exactly one entry per assessment image,
-with its request-local name as `participant_id`, `predicted_group` (ADHD = 1,
-non-ADHD = 0), an uncalibrated `adhd_score`, and a brief `explanation`.
-Abstentions use null for both group and score. Missing, duplicate, or unexpected
-IDs and invalid groups or scores make the response incomplete for reuse; raw
-outputs remain inspectable. The participant table shows only held-out participants
+The default prompt describes the encoding and reference-based task. It requests one
+JSON object with a `predictions` array: exactly one entry per assessment image, with
+its request-local name as `participant_id`, `predicted_group` (ADHD = 1, non-ADHD =
+0), an uncalibrated `adhd_score`, and a brief `explanation`. Abstentions use null for
+both group and score. Text around the JSON object is ignored. Missing, duplicate, or
+unexpected IDs and invalid groups or scores make the response incomplete for reuse;
+raw outputs remain inspectable. The participant table shows only held-out participants
 and maps names back to local IDs. Blank predictions mean abstention or an
-incomplete/invalid response. **Inspect a fold response** shows the full record.
-The prompt restricts judgments to reference-supported visible patterns and forbids
+incomplete/invalid response. **Inspect a fold response** shows the full record. The
+prompt restricts judgments to reference-supported visible patterns and forbids
 inferring eye movements or making unsupported precise measurements. These are
 exploratory research outputs, not diagnoses.
 

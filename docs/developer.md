@@ -118,13 +118,15 @@ metadata record the row seed separately from the fold/reference seed.
 `run_api_row_order_check` holds all other request settings fixed and checks one
 fold at three predeclared row seeds. `row_order_stability` reports assignments
 and abstentions without selecting a seed or combining them into a CV run.
-The UvA client uploads named PNGs through `/upload?chat_thread_id=...`, checks
-acknowledgements, then calls `/v1/chat/completions` with the same thread ID and a
-filename-to-role mapping. It avoids inline attachments because the proxy assigns
-them identical filenames and logs upload errors without failing the request.
+The UvA client attaches PNGs to `/v1/chat/completions` messages as `image_url` blocks
+with `data:` URLs, each directly after a text block with its name and role. It never
+uses the proxy's `/upload`, which only gives the model a text description of an image.
+`fold_messages` splits a fold into messages of at most 10 images. The first message
+sets `new_thread`, and the next ones repeat its `thread_id`. The proxy's `images_sent`
+must match the attached images.
 Every attempt starts a fresh conversation, keeping folds and retries isolated.
 The client retries temporary HTTP failures at most three times with exponential
-backoff and jitter. Status callbacks report uploads, attempts and countdowns
+backoff and jitter. Status callbacks report messages, attempts and countdowns
 without coupling services to Streamlit. Upstream authentication/quota errors
 wrapped in proxy HTTP 502 responses are not retried. No temperature or output
 limit is sent because this proxy ignores those settings. Returned model IDs must

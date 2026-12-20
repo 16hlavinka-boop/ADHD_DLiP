@@ -15,6 +15,7 @@ from adhd_dlip.services.experiments.api import (
     load_api_response,
 )
 from adhd_dlip.services.experiments.evaluation import EvaluationFold, EvaluationRun
+from adhd_dlip.services.modeling.api.models.uva import API_PROTOCOL
 
 
 @dataclass
@@ -204,7 +205,9 @@ def load_api_runs(output_dir: Path) -> tuple[list[APIRun], list[str]]:
     for path in sorted((output_dir / "api").glob("*/*.json")):
         try:
             record = load_api_response(path)
-            if not record.complete:
+            # Older protocols only gave the models text descriptions of the images.
+            current = record.request["api_protocol"] == API_PROTOCOL
+            if not current or not record.complete:
                 continue
             evaluate_api_responses([record])
             key = json.dumps(_settings(record), sort_keys=True, allow_nan=False)
