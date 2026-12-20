@@ -1,5 +1,6 @@
 """Held-out fold controls, reference previews, and saved UvA proxy results."""
 
+import math
 from pathlib import Path
 
 import streamlit as st
@@ -30,12 +31,16 @@ def _show_results(records: list[APIResponse]) -> None:
     """Show only held-out predictions, retaining raw outputs for inspection."""
     st.subheader("Held-out participant results")
     metrics, matrix = evaluate_api_responses(records)
-    columns = st.columns(2)
+    columns = st.columns(3)
     columns[0].metric("Held-out accuracy", f"{metrics['Accuracy']:.1%}")
     columns[1].metric("Prediction coverage", f"{metrics['Coverage']:.1%}")
+    if not math.isnan(metrics["Consistency"]):
+        columns[2].metric("Consistency", f"{metrics['Consistency']:.1%}")
     st.caption(
         "Accuracy includes all participants in the displayed folds; unanswered "
-        "predictions count as failures. Coverage is the fraction with valid scores."
+        "predictions count as failures. Coverage is the fraction with valid scores. "
+        "Every participant is shown twice with the trials in another order: the score "
+        "is the average, and consistency the share given the same group both times."
     )
     st.subheader("Held-out confusion matrix")
     st.plotly_chart(confusion_figure(matrix))
@@ -290,7 +295,7 @@ def render_api_experiment(input_dir: Path) -> None:
         fold = preview[1]
         st.caption(
             f"{len(fold.references)} labeled training references · "
-            f"{len(fold.assessments)} held-out assessments. "
+            f"{len(fold.test_subjects)} held-out participants, each shown twice. "
             "Assessment labels are never sent."
         )
         images = fold.named_images

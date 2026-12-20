@@ -7,7 +7,12 @@ from pathlib import Path
 import numpy as np
 import pyarrow.parquet as pq
 
-from adhd_dlip.services.data.images import ParticipantImage, load_image_dataset
+from adhd_dlip.services.data.heatmaps import row_order_seeds
+from adhd_dlip.services.data.images import (
+    ParticipantImage,
+    load_image_dataset,
+    prepare_image_dataset,
+)
 from adhd_dlip.services.data.provenance import dataset_fingerprint
 from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.split import split_subjects_cv
@@ -15,28 +20,38 @@ from adhd_dlip.services.modeling.split import split_subjects_cv
 
 @dataclass(frozen=True)
 class APIFold:
-    """Labeled training references and unlabeled assessments for one outer fold."""
+    """Labeled training references and unlabeled assessments for one outer fold.
+
+    Assessments show every test participant twice, in two trial orders.
+    """
 
     outer_fold: int
     train_subjects: list[int]
     references: list[tuple[ParticipantImage, int]]
     assessments: list[ParticipantImage]
+    test_subjects: list[int]
     y_true: list[int]
     dataset_path: str
 
     def __post_init__(self) -> None:
         reference_ids = [image.subject_id for image, _ in self.references]
         assessment_ids = [image.subject_id for image in self.assessments]
+        orders = {
+            (image.subject_id, image.representation["row_order_seed"])
+            for image in self.assessments
+        }
         if (
             self.outer_fold < 1
             or not self.assessments
-            or len(self.y_true) != len(self.assessments)
+            or len(self.y_true) != len(self.test_subjects)
             or any(
                 type(label) is not int or label not in (0, 1) for label in self.y_true
             )
             or {label for _, label in self.references} != {0, 1}
             or len(set(reference_ids)) != len(reference_ids)
-            or len(set(assessment_ids)) != len(assessment_ids)
+            or len(set(self.test_subjects)) != len(self.test_subjects)
+            or sorted(assessment_ids) != sorted(2 * self.test_subjects)
+            or len(orders) != len(assessment_ids)
             or not set(reference_ids).issubset(self.train_subjects)
             or set(self.train_subjects) & set(assessment_ids)
         ):
@@ -64,10 +79,15 @@ def prepare_api_folds(
     """Use shared outer splits and seeded, balanced training-only references.
 
     References per group are capped at the smaller available training class.
+    Every held-out participant is shown twice: the second image has the same trials
+    in another order, and all images are mixed, to see how consistent the model is.
     Saved images are loaded once and reused across folds within this iterator.
     No prompt or reference selection is tuned on held-out participants.
     """
     images = load_image_dataset(input_dir, row_order_seed=config.row_order_seed)
+    copy_seed = row_order_seeds(config.row_order_seed)[1]
+    prepare_image_dataset(input_dir, row_order_seed=copy_seed)
+    copies = load_image_dataset(input_dir, row_order_seed=copy_seed)
     fingerprint = next(iter(images.values())).dataset_id
     trials = pq.read_table(
         input_dir / "trials.parquet", columns=["subject_id", "adhd_label"]
@@ -96,6 +116,9 @@ def prepare_api_folds(
             for subject in rng.choice(group, size=count, replace=False)
         ]
         rng.shuffle(references)
+        tests = [int(subject) for subject in test]
+        shown = [source[subject] for source in (images, copies) for subject in tests]
+        mixed = [shown[position] for position in rng.permutation(len(shown))]
         if dataset_fingerprint(input_dir) != fingerprint:
             raise ValueError("Dataset changed while preparing API folds.")
         yield APIFold(
@@ -105,7 +128,8 @@ def prepare_api_folds(
                 (images[subject], int(subject_labels[subject]))
                 for subject in references
             ],
-            assessments=[images[int(subject)] for subject in test],
-            y_true=[int(subject_labels[subject]) for subject in test],
+            assessments=mixed,
+            test_subjects=tests,
+            y_true=[int(subject_labels[subject]) for subject in tests],
             dataset_path=str(input_dir.resolve()),
         )

@@ -151,27 +151,28 @@ In the dashboard, requests start only through **Run fold**, **Run fold again**, 
 **Run all folds**.
 Every attempt starts a fresh chat and attaches the PNGs to its messages, each directly
 after its anonymous name and role. UvA accepts 10 images per message, so the
-references go first and the held-out participants follow in a second message, which
-asks for the answer. Message numbers, attempts and retry countdowns appear for both
-single-fold and batch runs. Temporary HTTP 408, 500, 502, 503, and 504 errors and
-connection/read timeouts receive up to three retries with 2, 4, and 8 second base
+references go first and the held-out participants follow in further messages, the last
+of which asks for the answer. Message numbers, attempts and retry countdowns appear
+for both single-fold and batch runs. Temporary HTTP 408, 500, 502, 503, and 504 errors
+and connection/read timeouts receive up to three retries with 2, 4, and 8 second base
 waits plus 0–2 seconds of jitter. Authentication and quota errors stop immediately.
 Each message uses a 300-second network timeout. The proxy ignores temperature and
-token-limit settings, so none are sent.
-Each request contains:
+token-limit settings, so none are sent. Each request contains:
 
 - A balanced, seeded sample of labeled **training** participants: three per group
   by default, capped at the smaller available training class.
-- Every **held-out** participant in one outer fold, with labels withheld.
+- Every **held-out** participant in one outer fold, with labels withheld. Each is shown
+  twice, the second time with the trials in another order (the next row-order seed).
 
-Outer folds use the shared stratified participant splitter, matching CNN/LSTM
-when the dataset, fold count, and seed match. Training and assessment participants
-are disjoint within each request. All trials of a participant stay together, and
-each participant is assessed once across all folds. Prompt and reference settings
-are fixed before evaluation; there is no inner tuning for these API requests.
-Images use request-local names (`reference_1`, `assessment_1`, etc.); participant
-IDs are attached locally, never sent. The preview includes every reference and
-assessment image and shows reference labels separately from the PNG.
+Outer folds use the shared stratified participant splitter, matching CNN/LSTM when the
+dataset, fold count, and seed match. Training and assessment participants are disjoint
+within each request. All trials of a participant stay together, and each participant
+is assessed in one fold. Its two images are mixed among the others, and the model is
+not told about them. Prompt and reference settings are fixed before evaluation; there
+is no inner tuning for these API requests. Images use request-local names
+(`reference_1`, `assessment_1`, etc.); participant IDs are attached locally, never
+sent. The preview includes every reference and assessment image and shows reference
+labels separately from the PNG.
 
 Select **All folds** under **Run for** to assess the whole dataset.
 **Run all folds** reports fold progress and saves each response immediately.
@@ -194,11 +195,13 @@ record. The prompt restricts judgments to reference-supported visible patterns a
 forbids inferring eye movements or making unsupported precise measurements. These are
 exploratory research outputs, not diagnoses.
 
-Held-out accuracy and prediction coverage summarize the displayed folds. Accuracy uses
-every held-out participant as its denominator: invalid outputs count as unanswered
-failures. The confusion matrix shows counts and percentages within each actual group,
-with an unanswered column when needed. True labels are attached locally for scoring
-and never enter the UvA proxy request.
+Held-out accuracy and prediction coverage summarize the displayed folds. A
+participant's score is the average of its two answers, and consistency is the share of
+participants given the same group both times. Accuracy uses every held-out participant
+as its denominator: invalid outputs count as unanswered failures. The confusion matrix
+shows counts and percentages within each actual group, with an unanswered column when
+needed. True labels are attached locally for scoring and never enter the UvA proxy
+request.
 
 Responses and all input PNGs are saved under `results/api/<request-id>/`.
 Matching requires the exact ordered images, reference labels, partitions, fold

@@ -14,6 +14,7 @@ from uuid import uuid4
 import numpy as np
 
 from adhd_dlip.services.artifacts import atomic_write
+from adhd_dlip.services.data.heatmaps import row_order_seeds
 from adhd_dlip.services.experiments.evaluation import evaluate_predictions
 from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.api.inputs import APIFold
@@ -150,10 +151,12 @@ def _request_id(request: dict[str, Any]) -> str:
 
 
 def _request_metadata(fold: APIFold, config: APIConfig) -> dict[str, Any]:
+    orders = row_order_seeds(config.row_order_seed)[:2]
     if any(
         image.representation.get("trial_order") != "seeded_shuffle"
-        or image.representation.get("row_order_seed") != config.row_order_seed
-        for _, image, _ in fold.named_images
+        or image.representation.get("row_order_seed")
+        not in (orders if label is None else orders[:1])
+        for _, image, label in fold.named_images
     ):
         raise ValueError("Fold images must match the configured trial row order.")
     first_image = fold.references[0][0]
@@ -172,7 +175,7 @@ def _request_metadata(fold: APIFold, config: APIConfig) -> dict[str, Any]:
         "row_order_seed": config.row_order_seed,
         "references_per_group": config.references_per_group,
         "train_subjects": fold.train_subjects,
-        "test_subjects": [image.subject_id for image in fold.assessments],
+        "test_subjects": fold.test_subjects,
         "images": [
             {
                 "name": name,
@@ -286,27 +289,55 @@ def save_api_response(
 
 
 def api_response_rows(records: Sequence[APIResponse]) -> list[dict[str, Any]]:
-    """Return one row per held-out participant, excluding all reference predictions."""
+    """Return one row per held-out participant, averaging its two answers.
+
+    Each participant was shown twice with the trials in another order; ``same_group``
+    tells whether both answers chose the same group.
+    """
     rows = []
     for record in records:
         predictions = record.predictions
-        images = [
-            image for image in record.request["images"] if image["role"] == "assessment"
-        ]
         if any(
             type(label) is not int or label not in (0, 1) for label in record.y_true
         ):
             raise ValueError("Held-out evaluation requires valid local labels.")
-        for image, truth in zip(images, record.y_true, strict=True):
-            prediction = predictions.get(image["name"], {})
+        for subject, truth in zip(
+            record.request["test_subjects"], record.y_true, strict=True
+        ):
+            # The image in the configured order comes first, then its shuffled copy.
+            first, second = sorted(
+                (
+                    image
+                    for image in record.request["images"]
+                    if image["role"] == "assessment" and image["subject_id"] == subject
+                ),
+                key=lambda image: (
+                    image["representation"]["row_order_seed"]
+                    != record.request["row_order_seed"]
+                ),
+            )
+            answer = predictions.get(first["name"], {})
+            copy = predictions.get(second["name"], {})
+            score = (
+                round((answer["adhd_score"] + copy["adhd_score"]) / 2, 6)
+                if predictions
+                else None
+            )
             rows.append(
                 {
                     "outer_fold": record.request["outer_fold"],
-                    "participant_id": image["subject_id"],
+                    "participant_id": subject,
                     "true_group": truth,
-                    "predicted_group": prediction.get("predicted_group"),
-                    "adhd_score": prediction.get("adhd_score"),
-                    "explanation": prediction.get("explanation"),
+                    "predicted_group": None if score is None else int(score >= 0.5),
+                    "adhd_score": score,
+                    "first_score": answer.get("adhd_score"),
+                    "shuffled_score": copy.get("adhd_score"),
+                    "same_group": (
+                        answer["predicted_group"] == copy["predicted_group"]
+                        if predictions
+                        else None
+                    ),
+                    "explanation": answer.get("explanation"),
                     "status": "completed" if predictions else "incomplete_or_invalid",
                 }
             )
@@ -317,6 +348,8 @@ def evaluate_api_responses(
     records: Sequence[APIResponse],
 ) -> tuple[dict[str, float], list[list[int]]]:
     """Pool held-out results; invalid outputs count as unanswered.
+
+    Consistency is the share of participants given the same group in both orders.
 
     Duplicate held-out participants are rejected to prevent scoring reruns twice.
     """
@@ -332,4 +365,9 @@ def evaluate_api_responses(
         scores,
         allow_unanswered=True,
     )
-    return {**metrics, "Coverage": float(np.isfinite(scores).mean())}, matrix
+    same = [row["same_group"] for row in rows if row["same_group"] is not None]
+    return {
+        **metrics,
+        "Coverage": float(np.isfinite(scores).mean()),
+        "Consistency": float(np.mean(same)) if same else math.nan,
+    }, matrix

@@ -47,7 +47,7 @@ def _settings(record: APIResponse) -> dict[str, Any]:
         {
             key: value
             for key, value in image["representation"].items()
-            if key not in {"size", "saturation_fraction"}
+            if key not in {"size", "saturation_fraction", "row_order_seed"}
         }
         for image in record.request["images"]
     ]
@@ -69,12 +69,7 @@ def row_order_stability(
     expected = None
     for record in records:
         seed = record.request["row_order_seed"]
-        settings = _settings(record)
-        if (
-            seed not in seeds
-            or seed in by_seed
-            or settings["image_encoding"].get("row_order_seed") != seed
-        ):
+        if seed not in seeds or seed in by_seed:
             raise ValueError("Use one response per predeclared row-order seed.")
         # Compare exact inputs apart from the row permutation and its PNG hash.
         request = json.loads(json.dumps(record.request))
@@ -137,7 +132,7 @@ def api_evaluation(records: Sequence[APIResponse]) -> APIRun:
     truth = {row["participant_id"]: row["true_group"] for row in rows}
     if len(truth) != len(rows):
         raise ValueError("API outer folds must assess each participant once.")
-    image_ids: dict[int, str] = {}
+    image_ids: dict[tuple[int, int], str] = {}
     folds = []
     for record in ordered:
         request = record.request
@@ -149,7 +144,7 @@ def api_evaluation(records: Sequence[APIResponse]) -> APIRun:
         ]
         if (
             not train
-            or assessments != test
+            or sorted(assessments) != sorted(2 * test)
             or set(train) & set(test)
             or set(train) | set(test) != set(truth)
             or len(set(train)) != len(train)
@@ -157,7 +152,8 @@ def api_evaluation(records: Sequence[APIResponse]) -> APIRun:
             raise ValueError("Invalid API outer participant partitions.")
         for image in request["images"]:
             subject = image["subject_id"]
-            if image_ids.setdefault(subject, image["image_id"]) != image["image_id"]:
+            shown = subject, image["representation"]["row_order_seed"]
+            if image_ids.setdefault(shown, image["image_id"]) != image["image_id"]:
                 raise ValueError("Participant images differ between API folds.")
             if image["role"] == "reference" and (
                 subject not in train or image["label"] != truth[subject]
@@ -199,7 +195,7 @@ def load_api_runs(output_dir: Path) -> tuple[list[APIRun], list[str]]:
     for path in sorted((output_dir / "api").glob("*/*.json")):
         try:
             record = load_api_response(path)
-            # Older protocols only gave the models text descriptions of the images.
+            # Older protocols asked a different question, e.g. without shuffled copies.
             current = record.request["api_protocol"] == API_PROTOCOL
             if not current or not record.complete:
                 continue

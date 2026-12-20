@@ -95,7 +95,8 @@ API experiments use the [UvA AI proxy](https://github.com/immischein/UvA-AI-prox
 and reuse generic data loading, provenance, and outer participant splits. The API
 backend loads participant PNGs from `services.data.images`, selects balanced,
 seeded training references, and sends their labeled
-heatmaps together with one entire unlabeled held-out fold. Anonymous image names
+heatmaps together with one entire unlabeled held-out fold, every participant twice
+with the trials in another order. Anonymous image names
 are mapped to local participant IDs only in the saved manifest. No reference or
 prompt settings are selected on held-out data. `experiments.api` validates complete
 assessment prediction sets and owns response storage and matching. Held-out labels

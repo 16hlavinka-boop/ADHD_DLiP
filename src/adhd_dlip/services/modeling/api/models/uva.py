@@ -14,7 +14,7 @@ from uuid import uuid4
 from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.api.inputs import APIFold
 
-API_PROTOCOL = "uva-image-chat-v1"
+API_PROTOCOL = "uva-image-chat-v2"  # v2 shows every participant twice
 IMAGES_PER_MESSAGE = 10  # UvA refuses more
 NETWORK_TIMEOUT = 300
 RETRY_DELAYS = (2, 4, 8)
