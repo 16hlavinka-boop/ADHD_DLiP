@@ -29,8 +29,10 @@ controls and presentation. Services do not import adapters.
 | `services.modeling.api` | Reference/assessment fold images and isolated UvA proxy requests; provider code lives in `models/`. |
 | `services.modeling.timee` | Weights download, tuning, and evaluation of the pretrained TimEE, which is not trained here and gets the networks' trial inputs. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
-| `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
+| `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. `derived` joins repeated splits; `published` matches the results of a release. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |
+| `adapters.notebook` | What the report notebook shows: `run` loads the data and runs the models, `live` shows the progress, and `report` draws the finished results from the pieces in `html`. |
+| `adapters.progress` | Progress bookkeeping shared by both live views. |
 
 Each modeling backend has a `models/` subpackage for model construction.
 The remaining module conventions are `config`, `inputs`, `fit`, `tune`, and
@@ -65,7 +67,8 @@ the caller. Workers receive dataset paths, partitions, configuration and an
 importable model builder, then load their own inputs. Each owns a sequential
 Optuna study and Keras state; local custom builders can use `workers=1`.
 TensorFlow intra-op threads are limited by CPUs divided by active worker count,
-with one inter-op thread per worker. Progress travels through a queue; only the
+with one inter-op thread per worker. Their operations are deterministic, so a rerun
+with the same worker count gives the same models. Progress travels through a queue; only the
 parent calls the adapter callback, counts completed folds, and sorts results by
 fold number. Failure cancels pending work and kills the pool's workers before
 joining them, including when submission fails or a fit is blocked. The
@@ -134,3 +137,24 @@ limit is sent because this proxy ignores those settings. Returned model IDs must
 match the full requested ID. Raw Chat Completions responses and the proxy thread
 ID are saved; only stopped, valid prediction sets qualify for reuse.
 Prepared images and response records share atomic file writes.
+
+## Publish new results
+
+Changing the model code, the settings, or the prompt makes the published results of the
+report notebook outdated: they are then not used anymore and everything runs again. To
+publish new ones, run the notebook with `RUN_EVERYTHING_AGAIN = True` and pack the runs:
+
+```python
+from pathlib import Path
+
+from adhd_dlip.services.experiments.published import pack_results
+
+checksum = pack_results(
+    Path("results/final/rerun"), Path("data/prepared"), Path("results/results.zip")
+)
+print(checksum)
+```
+
+Attach `results.zip` to the GitHub release `report` and put the printed checksum in the
+notebook's download cell. The file contains no images, folder names, or chat numbers of
+the LLM proxy.

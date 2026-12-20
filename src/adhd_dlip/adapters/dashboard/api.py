@@ -44,7 +44,7 @@ def _show_results(records: list[APIResponse]) -> None:
         "times."
     )
     st.subheader("Held-out confusion matrix")
-    st.plotly_chart(confusion_figure(matrix))
+    st.plotly_chart(confusion_figure(matrix), width="content")
     st.caption("Counts and percentages within each actual research group.")
     st.dataframe(
         api_response_rows(records),

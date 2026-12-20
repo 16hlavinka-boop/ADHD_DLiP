@@ -3,7 +3,7 @@ site_name = "ADHD_DLiP"
 site_description = "A research prototype comparing neural networks and an LLM on ADHD classification from children\u0027s pupil responses."
 docs_dir = "docs"
 copyright = "Copyright ADHD_DLiP contributors."
-site_url = "https://16hlavinka-boop.github.io/adhd_dlip"
+site_url = "https://16hlavinka-boop.github.io/ADHD_DLiP"
 repo_url = "https://github.com/16hlavinka-boop/ADHD_DLiP"
 repo_name = "ADHD_DLiP"
 

@@ -101,4 +101,5 @@ participants = trials["subject_id"].to_numpy()
 The loader follows `signal_row` and preserves missing samples. Labels are `0`
 for controls and `1` for ADHD off medication. Split by participant to keep each
 child's trials together. `inspect_dataset` returns summaries and per-trial and
-participant tables; `plot_inspection` returns quality figures for a report.
+participant tables; `plot_inspections` compares datasets, such as before and after
+cleaning, in one figure.

@@ -8,6 +8,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from adhd_dlip.services.modeling.config import DEFAULT_REFITS
 from adhd_dlip.services.modeling.keras.config import (
     ImageCNNConfig,
     KerasConfig,
@@ -55,6 +56,7 @@ def implementation_fingerprint(model: str) -> str:
         "services/modeling/keras/tune.py",
         "services/modeling/keras/validate.py",
         "services/modeling/keras/parallel.py",
+        "services/modeling/keras/checkpoint.py",
         "services/modeling/split.py",
         "services/modeling/config.py",
         "services/experiments/compatibility.py",
@@ -86,6 +88,7 @@ def find_nested_run(
     outer_folds: int,
     inner_folds: int,
     n_trials: int,
+    refits: int = DEFAULT_REFITS,
 ) -> "NestedCVRunResult | None":
     """Match the whole nested protocol, including the search and per-fold budget."""
     versions = package_versions()
@@ -102,6 +105,7 @@ def find_nested_run(
             or record.parameters["outer_folds"] != outer_folds
             or record.parameters["inner_folds"] != inner_folds
             or record.parameters["n_trials"] != (n_trials if search_space else 1)
+            or record.parameters["refits"] != refits
             or (record.parameters["input_length"] != config.input_length)
             or (
                 isinstance(config, ImageCNNConfig)

@@ -351,6 +351,10 @@ CNN and LSTM enable the missingness mask and use mean trial pooling.
 | LSTM | 2, 32 units | 80 | 0.003 |
 | Image CNN | 3, ReLU, widths 8/16/32 | 16 | 0.001 |
 
+Each fold's winner is trained once by default. `run_nested_experiment(..., refits=10)`
+trains it ten times with different seeds and averages the predictions, which makes
+scores less dependent on one random start.
+
 The default search budget is 30 trials per outer fold. Searches include zero
 dropout, participant batches 1/2/4/8, and model-specific sampling and depth
 ranges. CNN widths include 8/16/32/64 and LSTM units include 16/32/64/128.
@@ -405,6 +409,117 @@ come from sklearn; the logistic regression iteration limit remains explicit.
 The SVM grid compares linear/RBF kernels and unweighted/balanced classes with
 `gamma="scale"`; Gaussian NB and logistic regression include strong regularization.
 
+## Report notebook
+
+`notebooks/experiments.ipynb` is the final experiment setup. It loads the data, tunes
+the three baselines, 1D CNN, image CNN, LSTM, and the inputs of the pretrained network
+TimEE, asks two LLMs (Claude Sonnet 4.6 and GPT-5.1) to classify the same participants,
+and shows the dashboard's tables and charts. Everything, tuning included, is repeated on three splits of the participants,
+and each model's section shows the combined scores, ROC curves, participant scores,
+and confusion matrix; click a split to see its folds, parameters, and curves.
+
+The network sections, TimEE included, draw the architecture as a row of blocks with the
+values chosen in the outer folds.
+
+Click **Parameters** to see what each tuned parameter changes: the inner-fold result of
+every setting tried, compared with the median setting of the same outer fold. Baselines
+also show feature importance: the drop in ROC-AUC on held-out participants when a group of
+features is shuffled between them. Features are grouped because many are nearly copies of
+each other, so shuffling one at a time changes little; `FEATURE_GROUPS` in
+`services/modeling/sklearn/importance.py` defines the groups. Both combine all splits.
+
+`RUN_EVERYTHING_AGAIN` in the setup cell decides where the results come from:
+
+- `False` (default) downloads our saved runs (5 MB) from the
+  [`report` release](https://github.com/16hlavinka-boop/ADHD_DLiP/releases/tag/report).
+  Only the original data is still downloaded and prepared. A run from the release is used
+  if the original data, the settings, and the model code are the same; package versions
+  may differ. Without a match, or without the release, a run starts on your computer.
+- `True` trains everything on your computer, in about 10 hours, and saves it in
+  `results/final/rerun/`.
+
+To run it without installing anything, open it in
+[Colab](https://colab.research.google.com/github/16hlavinka-boop/ADHD_DLiP/blob/main/notebooks/experiments.ipynb)
+or
+[Kaggle](https://kaggle.com/kernels/welcome?src=https://github.com/16hlavinka-boop/ADHD_DLiP/blob/main/notebooks/experiments.ipynb)
+(turn on Internet in Kaggle's settings) and choose **Run all**. The first cell installs
+the project; if it asks for a restart, restart the session and choose **Run all** again.
+
+To ask the LLMs yourself, start the
+[UvA AI proxy](https://github.com/immischein/UvA-AI-proxy) first: the notebook then sends
+the LLM requests, 30 in total (one per model, outer fold, and split; each takes two
+chats). They come first, while the sign-in is fresh. If they stop, for example at a quota
+limit, the training continues and they are tried again at the end. To leave an LLM out,
+remove it from `LLM_EXPERIMENTS` and `ORDER`, and delete its section.
+
+Open the notebook in Jupyter and choose **Run → Run All Cells** to follow the training
+live below the experiments cell: finished runs, time left, loss curves, and the trials
+so far. The data cell shows the download and preparation the same way.
+
+```bash
+caffeinate -i uv run --with jupyterlab jupyter lab notebooks/experiments.ipynb
+```
+
+Keep the browser tab open. After a reload the training goes on, but the live view does
+not come back. Clear the outputs before committing the notebook.
+
+To save the notebook as one interactive HTML page, run it once with:
+
+```bash
+uv run --with nbconvert jupyter nbconvert --execute --to html notebooks/experiments.ipynb --output-dir results/final
+```
+
+Your own runs are saved in the `nested-cv/` and `api/` folders. Saved runs that match the
+notebook's data, settings, and code are reused; anything else is run again. Reruns give
+the same models on the same machine and worker count.
+
+To continue after an interruption, run all cells again. A stopped download continues
+where it was. Finished runs are reused. An unfinished network also keeps its finished
+trials and refits, in the `unfinished/` folder, and ends with the same result as
+without the interruption; only the trial or refit each worker was training is
+repeated. Changing the data, settings, code, packages, or `WORKERS` in between starts
+the unfinished network over.
+
+### Why these settings
+
+| Setting | Values | Reason |
+| --- | --- | --- |
+| Splits | 3 | Scores depend on who is held out; repeating splits is recommended [1]. |
+| Folds | 5 outer × 3 inner, by participant | Tuning needs its own inner folds; holding out 10–20% for testing is recommended [1]. |
+| Refits | 10 per network | A network's score also depends on its random start, so the final predictions average ten trainings. |
+| LLMs | all 40 training participants as labeled examples, same fixed prompt | The LLMs see the same labeled participants as the trained models; nothing is tuned. |
+| TimEE | pretrained; tunes subsampling (20, 40, 80), the missingness mask, and 8, 16, or 32 random trials of each training participant as labeled examples; averages 3 draws | TimEE learns from the examples in one pass [11]; its inputs are tuned like the 1D CNN's, with every combination tried as for the baselines. |
+| Trials | 40 per outer fold | 40 random draws have a 95% chance of reaching the best 7% of settings (1 − 0.93⁴⁰); the search also learns from earlier trials. |
+| Epochs, patience | up to 100, 10 | With a limit of 50, 15% of earlier fits were cut off before they stopped improving. |
+| Learning rate | 1e-4–1e-2 (LSTM from 3e-4), log | Upper part of the LSTM study's 1e-6–1e-2 [2]; lower rates would not finish in 100 epochs. |
+| Batch size | 2, 4, 8 participants | Small batches of 2–32 generalize best [3]; an inner fit trains on about 27 participants. |
+| Dropout | 0–0.5 | From none to the common maximum. |
+| Subsampling, CNNs | 20, 40, 80 (50–12.5 Hz) | 20 Hz is enough to compare conditions [4]; 100 Hz was left out because it trains about 8 times slower. |
+| Subsampling, LSTM | 80, 160 (12.5–6.25 Hz) | Short sequences suit an LSTM and train faster; earlier folds all chose 80, the largest value then, so 160 was added [5]. |
+| CNN kernels | four profiles, 3 to 39 wide | Cover the common 8/5/3 [6] and 10/20/40 [7] kernels. |
+| CNN size | 2–6 layers, 8–64 base filters | Small to medium networks for 50 participants. |
+| LSTM size | 1–2 layers, 16–64 units | Lower part of the 20–200 units of the LSTM study [2], to limit the training time for 50 participants. |
+| Trial pooling | attention, mean | Standard options for bags of trials [8]. |
+| SVM | C 1e-3–1e3, gamma 1e-4–0.1, linear/RBF | Log grids within published ranges [9, 10]; larger gammas overfit with 172 features. |
+| Logistic regression | C 1e-5–100, L1 to L2 mix | Elastic net suits many correlated features; its mix is commonly tuned [10]. |
+
+Patience and epochs stay fixed: they control training and are not model
+choices. The image CNN always uses the missingness mask and mean pooling. Some ranges
+were widened after looking at earlier runs on the same participants, so describe the
+setup as informed by pilot runs.
+
+1. Varoquaux et al. (2017), [Assessing and tuning brain decoders](https://arxiv.org/abs/1606.05201)
+2. Greff et al. (2017), [LSTM: A search space odyssey](https://arxiv.org/abs/1503.04069)
+3. Masters and Luschi (2018), [Revisiting small batch training](https://arxiv.org/abs/1804.07612)
+4. Mathôt and Vilotijević (2022), [Methods in cognitive pupillometry](https://pmc.ncbi.nlm.nih.gov/articles/PMC10556184)
+5. Bengio (2012), [Practical recommendations for gradient-based training](https://arxiv.org/abs/1206.5533): extend a range when its best value is at the edge
+6. Wang et al. (2017), [Time series classification from scratch](https://arxiv.org/abs/1611.06455)
+7. Ismail Fawaz et al. (2020), [InceptionTime](https://arxiv.org/abs/1909.04939)
+8. Ilse et al. (2018), [Attention-based deep multiple instance learning](https://arxiv.org/abs/1802.04712)
+9. Hsu et al. (2003), [A practical guide to support vector classification](https://www.csie.ntu.edu.tw/~cjlin/papers/guide/guide.pdf)
+10. Probst et al. (2019), [Tunability](https://arxiv.org/abs/1802.09596)
+11. Küken and Hoo (2026), [TimEE](https://github.com/automl/timee)
+
 ## Report tables and figures
 
 ```python
@@ -439,6 +554,8 @@ from adhd_dlip.services.experiments import reports
 
 runs, _ = load_nested_cv_runs(Path("results"))
 run = runs[0]
+reports.split_figure([run])  # ROC curve, scores, and confusion, also over splits
+reports.score_figure({"Model": run})  # score distributions of several models
 reports.fold_table(run)  # outer-fold scores
 reports.candidate_table(run)  # every candidate, selected marked
 reports.selected_parameter_table(run)  # tuned values per fold

@@ -29,7 +29,7 @@ class TrainingProgress:
     updates carry the selected trial and no inner fold. ``parameters`` holds a
     scored candidate's searched values, and fold-complete updates carry the
     outer test ``metrics``. ``skipped_fits`` reports work removed from the run
-    plan when a candidate is pruned before fitting.
+    plan, because a candidate was pruned or finished before an interruption.
     """
 
     outer_fold: int

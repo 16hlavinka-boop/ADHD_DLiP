@@ -18,8 +18,8 @@
   "codeRepository": "https://github.com/16hlavinka-boop/ADHD_DLiP",
   "continuousIntegration": "https://github.com/16hlavinka-boop/ADHD_DLiP/actions",
   "license": "https://spdx.org/licenses/Apache-2.0.html",
-  "url": "https://16hlavinka-boop.github.io/adhd_dlip",
-  "softwareHelp": {"@type": "CreativeWork", "url": "https://16hlavinka-boop.github.io/adhd_dlip"},
+  "url": "https://16hlavinka-boop.github.io/ADHD_DLiP",
+  "softwareHelp": {"@type": "CreativeWork", "url": "https://16hlavinka-boop.github.io/ADHD_DLiP"},
   "operatingSystem": ["Platform independent"],
   "referencePublication": [{"@type": "ScholarlyArticle", "@id": "https://doi.org/10.1038/s41598-021-95673-5", "name": "A Robust Machine Learning Based Framework for the Automated Detection of ADHD Using Pupillometric Biomarkers and Time Series Analysis"}, {"@type": "ScholarlyArticle", "@id": "https://doi.org/10.6084/m9.figshare.7218725.v3", "name": "Pupil Size, Eye-tracking and Neuropsychological Dataset from ADHD-diagnosed and control participants performing a cognitive task."}]
 }

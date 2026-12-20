@@ -11,6 +11,7 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_INNER_FOLDS,
     DEFAULT_OUTER_FOLDS,
     DEFAULT_RANDOM_STATE,
+    DEFAULT_REFITS,
     DEFAULT_TRIALS,
     DEFAULT_WORKERS,
 )
@@ -55,8 +56,10 @@ def run_nested_experiment(
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     n_trials: int = DEFAULT_TRIALS,
+    refits: int = DEFAULT_REFITS,
     workers: int = DEFAULT_WORKERS,
     search_space: SearchSpace | None = None,
+    checkpoint_dir: Path | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> NestedCVRunResult:
     """Tune and evaluate a Keras model with nested participant folds.
@@ -65,8 +68,12 @@ def run_nested_experiment(
     their ``config`` values. ``None`` uses the default search and ``{}``
     evaluates the fixed configuration once per outer fold. ``on_progress``
     receives transient fold, trial, and epoch updates on the calling thread.
-    ``workers`` runs up to four outer folds in separate processes by default;
-    use 1 for sequential execution. Each fold's Optuna trials remain sequential.
+    ``refits`` trains each fold's winner that many times with different seeds and
+    averages their predictions. ``workers`` runs up to four outer folds in
+    separate processes by default; use 1 for sequential execution. Each fold's
+    Optuna trials remain sequential. ``checkpoint_dir`` keeps finished trials and
+    refits, so the same call after an interruption continues there and gives the same
+    result; delete the folder once the returned run is saved.
     """
     from adhd_dlip.services.modeling.keras.validate import run_nested_keras_cv
 
@@ -79,8 +86,10 @@ def run_nested_experiment(
             outer_folds=outer_folds,
             inner_folds=inner_folds,
             n_trials=n_trials,
+            refits=refits,
             workers=workers,
             search_space=search_space,
+            checkpoint_dir=checkpoint_dir,
             on_progress=on_progress,
         )
 

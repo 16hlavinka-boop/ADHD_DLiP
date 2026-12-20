@@ -7,6 +7,7 @@ DEFAULT_TRIALS = 30
 DEFAULT_OUTER_FOLDS = 5
 DEFAULT_INNER_FOLDS = 3
 DEFAULT_WORKERS = 4
+DEFAULT_REFITS = 1
 
 
 def effective_workers(workers: int, outer_folds: int) -> int:

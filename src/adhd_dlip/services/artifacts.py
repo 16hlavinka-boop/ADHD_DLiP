@@ -1,5 +1,7 @@
 """Atomic writes for prepared artifacts and experiment records."""
 
+import shutil
+from collections.abc import Callable
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -17,3 +19,16 @@ def atomic_write(path: Path, content: bytes) -> None:
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def atomic_directory(path: Path, build: Callable[[Path], object]) -> Path:
+    """Build a new directory under a temporary name and rename it once complete.
+
+    An interruption then never leaves a partial directory that looks finished.
+    """
+    if path.exists():
+        raise FileExistsError(f"Choose a new output directory; {path} exists.")
+    partial = path.with_name(path.name + ".part")
+    shutil.rmtree(partial, ignore_errors=True)
+    build(partial)
+    return partial.rename(path)

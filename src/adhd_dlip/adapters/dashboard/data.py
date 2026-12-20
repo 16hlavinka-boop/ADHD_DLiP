@@ -14,6 +14,7 @@ from adhd_dlip.services.data import (
 )
 from adhd_dlip.services.data.heatmaps import HEATMAP_ROW_SEED, row_order_seeds
 from adhd_dlip.services.data.images import IMAGE_MANIFEST, image_directory
+from adhd_dlip.services.data.inspection import summary_table
 from adhd_dlip.services.data.provenance import (
     dataset_fingerprint,
     feature_dataset_fingerprint,
@@ -50,18 +51,6 @@ def _fingerprint(directory: Path) -> str:
     stats = [(directory / name).stat() for name in ("X.npy", "trials.parquet")]
     state = tuple((stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns) for stat in stats)
     return _cached_fingerprint(str(directory.resolve()), state)
-
-
-def _dataset_summary(report: InspectionReport) -> dict[str, str]:
-    counts = report.subjects["label"].value_counts()
-    return {
-        "Trials": f"{report.summary['trials']:,}",
-        "Participants": str(report.summary["subjects"]),
-        "Control / ADHD participants": f"{counts.get(0, 0)} / {counts.get(1, 0)}",
-        "Samples / trial": f"{report.summary['samples_per_trial']:,}",
-        "Fully missing trials": str(report.summary["fully_missing_trials"]),
-        "Missing samples": f"{report.summary['missing_fraction']:.1%}",
-    }
 
 
 def render_data() -> Path:
@@ -270,7 +259,7 @@ def render_data() -> Path:
         try:
             with st.spinner(f"Inspecting {path}…"):
                 report = _inspect(str(path.resolve()), _fingerprint(path))
-            summaries[label] = _dataset_summary(report)
+            summaries[label] = summary_table(report)
         except (OSError, ValueError, KeyError) as error:
             st.error(f"Cannot inspect {path}: {error}")
     if summaries:

@@ -8,7 +8,7 @@ from adhd_dlip.services.data.ingestion.prepare import prepare_dataset
 from adhd_dlip.services.data.inspection import (
     InspectionReport,
     inspect_dataset,
-    plot_inspection,
+    plot_inspections,
 )
 from adhd_dlip.services.data.loading import load_trial_data
 from adhd_dlip.services.data.preprocessing.cleaning import clean_dataset, clean_trials
@@ -24,7 +24,7 @@ __all__ = [
     "inspect_dataset",
     "load_image_dataset",
     "load_trial_data",
-    "plot_inspection",
+    "plot_inspections",
     "prepare_dataset",
     "prepare_image_dataset",
     "prepare_pupil_heatmap",

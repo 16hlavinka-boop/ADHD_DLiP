@@ -30,9 +30,13 @@ docs/build/
 /data/processed/
 /data/prepared/
 /data/cleaned/
+/data/feature_engineered/
 /data/inspection/
 /data/timee/
 /results/
+
+# Jupyter autosaves
+.ipynb_checkpoints/
 
 # Local research notes
 /.notes/

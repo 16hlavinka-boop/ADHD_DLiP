@@ -6,14 +6,23 @@ renderer, for example ``altair.Chart.from_dict(with_data(spec, rows))`` in a
 notebook. The dashboard renders the same tables and specifications.
 """
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from itertools import cycle
 from pathlib import Path
+from textwrap import wrap
 from typing import Any
 
+import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
 import plotly.graph_objects as go
+import plotly.io as pio
+from sklearn.metrics import roc_curve
 
-from adhd_dlip.services.experiments.evaluation import EvaluationRun
+from adhd_dlip.services.experiments.derived import combine_splits
+from adhd_dlip.services.experiments.evaluation import (
+    EvaluationRun,
+    evaluate_predictions,
+)
 from adhd_dlip.services.experiments.records import NestedCVRunResult
 
 LOSS_TITLE = "Binary cross-entropy"
@@ -25,6 +34,8 @@ _LABELS = {
 
 def confusion_figure(matrix: list[list[int]]) -> go.Figure:
     """Counts and row percentages; optionally include an unanswered column."""
+    import plotstyles
+
     labels = ["Non-ADHD (0)", "ADHD (1)", "Unanswered"]
     text = [
         [
@@ -33,6 +44,9 @@ def confusion_figure(matrix: list[list[int]]) -> go.Figure:
         ]
         for row in matrix
     ]
+    with plotstyles.using():
+        template = pio.templates[pio.templates.default]
+        colorscale = plotstyles.ramp(count=9)
     figure = go.Figure(
         go.Heatmap(
             z=matrix,
@@ -40,13 +54,262 @@ def confusion_figure(matrix: list[list[int]]) -> go.Figure:
             y=labels[:2],
             text=text,
             texttemplate="%{text}",
-            colorscale="Blues",
+            colorscale=colorscale,
             showscale=False,
             hovertemplate="Actual: %{y}<br>Predicted: %{x}<br>%{text}<extra></extra>",
         )
     )
-    figure.update_layout(xaxis_title="Predicted group", yaxis_title="Actual group")
+    figure.update_layout(
+        xaxis_title="Predicted group",
+        yaxis_title="Actual group",
+        width=120 + 95 * len(matrix[0]),
+        height=210,
+        margin={"l": 105, "r": 15, "t": 10, "b": 50},
+        template=template,
+        font={"size": 11},
+    )
     figure.update_yaxes(autorange="reversed")
+    return figure
+
+
+def pooled_confusion(run: NestedCVRunResult | EvaluationRun) -> list[list[int]]:
+    """Actual by predicted groups of all held-out participants of one run."""
+    return evaluate_predictions(
+        np.asarray([value for fold in run.folds for value in fold.y_true], np.int64),
+        np.asarray([p for fold in run.folds for p in fold.y_prob], dtype=np.float64),
+        allow_unanswered=True,
+    )[1]
+
+
+def participant_scores(run: NestedCVRunResult | EvaluationRun) -> pd.DataFrame:
+    """Every participant's group and mean held-out score, over repeated splits."""
+    rows = [
+        (subject, "ADHD" if label else "Control", score)
+        for fold in run.folds
+        for subject, label, score in zip(
+            fold.test_subjects, fold.y_true, fold.y_prob, strict=True
+        )
+    ]
+    table = pd.DataFrame(rows, columns=["Participant", "Group", "Score"])
+    return table.groupby(["Participant", "Group"], as_index=False)["Score"].mean()
+
+
+def score_figure(runs: Mapping[str, NestedCVRunResult | EvaluationRun]) -> go.Figure:
+    """Distribution of the participants' scores per model: control left, ADHD right."""
+    import plotstyles
+
+    with plotstyles.using():
+        figure = go.Figure()
+        colors = plotstyles.palette(2, tier="strong")
+        for name, run in runs.items():
+            scores = participant_scores(run)
+            for group, side, color in zip(
+                ("Control", "ADHD"), ("negative", "positive"), colors, strict=True
+            ):
+                values = scores.loc[scores["Group"] == group, "Score"]
+                figure.add_violin(
+                    x=["<br>".join(wrap(name, 15))] * len(values),
+                    y=values,
+                    name=group,
+                    legendgroup=group,
+                    showlegend=name == next(iter(runs)),
+                    side=side,
+                    width=0.95,
+                    spanmode="manual",
+                    span=[0, 1],
+                    points=False,
+                    meanline={"visible": True},
+                    fillcolor=plotstyles.rgba(color, 0.35),
+                    line={"color": color, "width": 1.5},
+                    hoverinfo="skip",
+                )
+        neutral = plotstyles.theme().color.semantic.neutral
+        figure.add_hline(y=0.5, line={"dash": "dot", "color": neutral, "width": 1})
+        plotstyles.finish(figure)
+        figure.update_layout(
+            height=270,
+            autosize=True,
+            violinmode="overlay",
+            margin={"l": 45, "r": 100, "t": 10, "b": 45, "autoexpand": False},
+            font_size=11,
+            legend={"x": 1.01, "y": 1},
+        )
+        figure.update_yaxes(
+            title_text="ADHD score",
+            title_font_size=11,
+            title_standoff=4,
+            range=[-0.02, 1.02],
+        )
+    return figure
+
+
+def split_figure(
+    runs: Sequence[NestedCVRunResult | EvaluationRun],
+    importance: pd.DataFrame | None = None,
+) -> go.Figure:
+    """One model over its splits: ROC curves, participant scores, and confusion.
+
+    Confusion cells show the mean share of the actual group ± sample SD over splits.
+    ``importance`` adds a panel with the drop in ROC-AUC per feature group.
+    """
+    import plotstyles
+    from plotly.subplots import make_subplots
+
+    combined = combine_splits(runs)
+    scores = participant_scores(combined)
+    counts = np.asarray([pooled_confusion(run) for run in runs], dtype=np.float64)
+    shares = counts / counts.sum(axis=2, keepdims=True)
+    spread = shares.std(axis=0, ddof=1) if len(runs) > 1 else None
+    cells = [
+        [
+            f"{shares.mean(axis=0)[row, column]:.0%}"
+            + ("" if spread is None else f" ± {spread[row, column]:.0%}")
+            for column in range(shares.shape[2])
+        ]
+        for row in range(2)
+    ]
+    with plotstyles.using():
+        colors = plotstyles.palette(2, tier="strong")
+        _, _, _, butter, orchid, mint, indigo, amber, wine, blush = plotstyles.palette()
+        shades = cycle((amber, orchid, mint, butter, wine, blush))
+        splits = {number: next(shades) for number in range(1, len(runs) + 1)}
+        titles = ["ROC curve", "Score per participant", "Confusion matrix"]
+        panels: list[dict[str, Any] | None] = [{}, {}, {}]
+        widths = [1.0, 1.0, 1.0]
+        if importance is not None:
+            # The empty column leaves room for the names of the feature groups.
+            titles.append("Feature importance")
+            panels += [None, {}]
+            widths += [0.5, 1.5]
+        figure = make_subplots(
+            rows=1,
+            cols=len(panels),
+            specs=[panels],
+            column_widths=widths,
+            subplot_titles=titles,
+            horizontal_spacing=0.06,
+        )
+        for name, run, line in (
+            *(
+                (f"Split {number}", run, {"color": splits[number], "width": 1.5})
+                for number, run in enumerate(runs, 1)
+            ),
+            ("All splits", combined, {"color": indigo, "width": 2.5}),
+        ):
+            answered = [
+                (label, score)
+                for fold in run.folds
+                for label, score in zip(fold.y_true, fold.y_prob, strict=True)
+                if score is not None
+            ]
+            fpr, tpr, _ = roc_curve(*zip(*answered, strict=True))
+            figure.add_scatter(
+                x=fpr, y=tpr, name=name, mode="lines", line=line, row=1, col=1
+            )
+        neutral = plotstyles.theme().color.semantic.neutral
+        chance = {"dash": "dot", "color": neutral, "width": 1}
+        figure.add_shape(type="line", x0=0, y0=0, x1=1, y1=1, line=chance, row=1, col=1)
+        figure.add_hline(y=0.5, line=chance, row=1, col=2)
+        for group, color in zip(("Control", "ADHD"), colors, strict=True):
+            members = scores[scores["Group"] == group]
+            figure.add_trace(
+                go.Box(
+                    y=members["Score"],
+                    text=[
+                        f"Participant {subject}" for subject in members["Participant"]
+                    ],
+                    name=group,
+                    showlegend=False,
+                    boxpoints="all",
+                    pointpos=0,
+                    jitter=0.5,
+                    fillcolor=plotstyles.rgba(color, 0.25),
+                    marker={"color": color, "size": 5},
+                    line={"color": color, "width": 1.5},
+                ),
+                row=1,
+                col=2,
+            )
+        figure.add_heatmap(
+            z=shares.mean(axis=0),
+            x=["Control", "ADHD", "Unanswered"][: shares.shape[2]],
+            y=["Control", "ADHD"],
+            text=cells,
+            texttemplate="%{text}",
+            colorscale=plotstyles.ramp(count=9),
+            zmin=0,
+            zmax=1,
+            showscale=False,
+            hovertemplate="Actual: %{y}<br>Predicted: %{x}<br>%{text}<extra></extra>",
+            row=1,
+            col=3,
+        )
+        if importance is not None:
+            table = importance.assign(
+                Label=importance["Group"]
+                + " ("
+                + importance["Features"].astype(str)
+                + ")"
+            )
+            means = table.groupby("Label")["Drop"].mean().sort_values()
+            figure.add_bar(
+                x=means,
+                y=means.index,
+                orientation="h",
+                showlegend=False,
+                marker_color=plotstyles.rgba(indigo, 0.35),
+                hovertemplate="%{y}<br>All splits: %{x:.3f}<extra></extra>",
+                row=1,
+                col=5,
+            )
+            for number, color in splits.items():
+                drops = table[table["Split"] == number].groupby("Label")["Drop"].mean()
+                figure.add_scatter(
+                    x=drops,
+                    y=drops.index,
+                    mode="markers",
+                    showlegend=False,
+                    marker={"color": color, "size": 6},
+                    hovertemplate=f"Split {number}: %{{x:.3f}}<extra></extra>",
+                    row=1,
+                    col=5,
+                )
+        plotstyles.finish(figure)
+        figure.update_layout(
+            height=240,
+            autosize=True,
+            legend={
+                "x": figure.layout.xaxis.domain[1],
+                "y": 0.02,
+                "xanchor": "right",
+                "yanchor": "bottom",
+                "bgcolor": "rgba(255, 255, 255, 0.7)",
+                "font_size": 10,
+                "title_text": "",
+            },
+            margin={"l": 45, "r": 10, "t": 25, "b": 35, "autoexpand": False},
+            font_size=11,
+        )
+        figure.update_annotations(font_size=12)
+        axis = {"range": [-0.02, 1.02], "title_font_size": 11, "title_standoff": 4}
+        figure.update_xaxes(title_text="False positive rate", **axis, row=1, col=1)
+        figure.update_yaxes(title_text="True positive rate", **axis, row=1, col=1)
+        figure.update_yaxes(title_text="ADHD score", **axis, row=1, col=2)
+        title = {"title_font_size": 11, "title_standoff": 4}
+        figure.update_xaxes(title_text="Predicted", **title, row=1, col=3)
+        figure.update_yaxes(
+            title_text="Actual",
+            **title,
+            autorange="reversed",
+            tickangle=-90,
+            row=1,
+            col=3,
+        )
+        if importance is not None:
+            figure.update_xaxes(
+                title_text="Drop in ROC-AUC", **title, showgrid=True, row=1, col=5
+            )
+            figure.update_yaxes(tickfont_size=10, showgrid=False, row=1, col=5)
     return figure
 
 
@@ -186,6 +449,7 @@ _PROTOCOL = {
     "n_trials",
     "search_space",
     "epoch_selection",
+    "refits",
     "input_length",
     "input_height",
     "input_channels",
@@ -233,9 +497,11 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
         "Random seed": parameters.get("random_state"),
         "Outer fold split": run.comparison_key[:8],
         "Candidates per fold": parameters["n_trials"],
-        "Aggregation": parameters.get("input_representation")
-        or parameters.get("feature_aggregation", "participant trial bag"),
+        "Aggregation": parameters.get("feature_aggregation")
+        or parameters.get("input_representation", "participant trial bag"),
     }
+    if "refits" in parameters:
+        settings["Refits averaged"] = parameters["refits"]
     if "workers" in parameters:
         settings["Outer-fold workers"] = parameters["workers"]
         settings["TF threads per worker"] = (
@@ -394,12 +660,56 @@ def chart_colors() -> list[str]:
         return list(plotstyles.palette())
 
 
+def trained_color() -> str:
+    """A pale fill for the parts of a network that are trained."""
+    import plotstyles
+
+    with plotstyles.using():
+        return str(plotstyles.tint("lavender"))
+
+
+def _ink() -> str:
+    """The project's secondary text color."""
+    import plotstyles
+
+    with plotstyles.using():
+        return str(plotstyles.theme().color.ink_subtle)
+
+
+def _vega_style() -> dict[str, Any]:
+    """The project's fonts, inks, and grid as a Vega-Lite configuration."""
+    import plotstyles
+
+    with plotstyles.using():
+        theme = plotstyles.theme()
+    inks = theme.color
+    text = {
+        "labelColor": inks.ink_muted,
+        "titleColor": inks.ink,
+        "titleFontWeight": "normal",
+    }
+    return {
+        "font": ", ".join([*theme.typography.family, "sans-serif"]),
+        "background": inks.background,
+        "view": {"stroke": None},
+        "axis": text
+        | {"gridColor": inks.rule, "domainColor": inks.rule, "tickColor": inks.rule},
+        "legend": text,
+    }
+
+
 def loss_chart(colors: list[str] | None = None) -> dict[str, Any]:
     """Loss per epoch: one line per fit, one color per trial, dotted training."""
     return {
+        # Make room for the legend again whenever the number of trials changes.
+        "autosize": {"type": "fit-x", "contains": "padding", "resize": True},
         "mark": {"type": "line", "point": {"size": 16}},
         "encoding": {
-            "x": {"field": "Epoch", "type": "quantitative"},
+            "x": {
+                "field": "Epoch",
+                "type": "quantitative",
+                "axis": {"tickMinStep": 1, "format": "d"},
+            },
             "y": {
                 "field": "Loss",
                 "type": "quantitative",
@@ -411,13 +721,21 @@ def loss_chart(colors: list[str] | None = None) -> dict[str, Any]:
                 "type": "nominal",
                 "title": None,
                 "sort": {"field": "Order", "op": "min"},
+                # List every trial: the default legend stops after 30 entries.
+                "legend": {"orient": "bottom", "columns": 10, "symbolLimit": 0},
                 "scale": {"range": colors or chart_colors()},
             },
             "strokeDash": {
                 "field": "Curve",
                 "type": "nominal",
                 "title": "Loss",
-                "legend": {"symbolType": "stroke"},
+                "legend": {
+                    "symbolType": "stroke",
+                    "symbolStrokeColor": _ink(),
+                    "symbolSize": 400,
+                    "symbolStrokeWidth": 2,
+                    "symbolFillColor": "transparent",
+                },
                 "scale": {
                     "domain": ["validation", "training"],
                     "range": [[1, 0], [2, 3]],
@@ -467,7 +785,13 @@ def search_chart(unit: str, colors: list[str] | None = None) -> dict[str, Any]:
                 "field": "Series",
                 "type": "nominal",
                 "title": None,
-                "legend": {"symbolType": "stroke"},
+                "legend": {
+                    "symbolType": "stroke",
+                    "symbolStrokeColor": _ink(),
+                    "symbolSize": 400,
+                    "symbolStrokeWidth": 2,
+                    "symbolFillColor": "transparent",
+                },
                 "scale": {
                     "domain": ["candidate", "best so far"],
                     "range": [[1, 0], [4, 3]],
@@ -508,8 +832,23 @@ def metric_ranking(
     return table.reset_index(drop=True)
 
 
-def ranking_chart(metric: str, color: str | None = None) -> dict[str, Any]:
-    """Mean ± 1 SD per run as a dot with an error bar, best first."""
+def ranking_chart(
+    metric: str, colors: Mapping[str, str] | None = None
+) -> dict[str, Any]:
+    """Mean ± 1 SD per run as a dot with an error bar, best first.
+
+    ``colors`` gives every run its own color, for example as in another chart.
+    """
+    color: dict[str, Any] = (
+        {
+            "field": "Run",
+            "type": "nominal",
+            "legend": None,
+            "scale": {"domain": list(colors), "range": list(colors.values())},
+        }
+        if colors
+        else {"value": chart_colors()[0]}
+    )
     y = {
         "field": "Run",
         "type": "nominal",
@@ -523,12 +862,12 @@ def ranking_chart(metric: str, color: str | None = None) -> dict[str, Any]:
         {"field": "SD", "type": "quantitative", "format": ".3f"},
         {"field": "Outer folds", "type": "quantitative"},
     ]
-    color = color or chart_colors()[0]
     return {
         "layer": [
             {
-                "mark": {"type": "rule", "strokeWidth": 2, "color": color},
+                "mark": {"type": "rule", "strokeWidth": 2},
                 "encoding": {
+                    "color": color,
                     "y": y,
                     "x": {
                         "field": "Low",
@@ -541,8 +880,9 @@ def ranking_chart(metric: str, color: str | None = None) -> dict[str, Any]:
                 },
             },
             {
-                "mark": {"type": "point", "filled": True, "size": 110, "color": color},
+                "mark": {"type": "point", "filled": True, "size": 110, "opacity": 1},
                 "encoding": {
+                    "color": color,
                     "y": y,
                     "x": {"field": "Mean", "type": "quantitative"},
                     "tooltip": tooltip,
@@ -557,6 +897,7 @@ def with_data(spec: dict[str, Any], rows: pd.DataFrame) -> dict[str, Any]:
     """A complete Vega-Lite specification with the rows inlined."""
     return {
         "$schema": "https://vega.github.io/schema/vega-lite/v5.json",
+        "config": _vega_style(),
         **spec,
         "data": {"values": rows.to_dict("records")},
     }

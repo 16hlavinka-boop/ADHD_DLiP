@@ -1,13 +1,15 @@
 # ADHD_DLiP
 
 [![CI](https://github.com/16hlavinka-boop/ADHD_DLiP/actions/workflows/tests.yml/badge.svg)](https://github.com/16hlavinka-boop/ADHD_DLiP/actions/workflows/tests.yml)
-[![Documentation](https://img.shields.io/badge/docs-online-blue?labelColor=gray)](https://16hlavinka-boop.github.io/adhd_dlip)
+[![Documentation](https://img.shields.io/badge/docs-online-blue?labelColor=gray)](https://16hlavinka-boop.github.io/ADHD_DLiP)
 [![License](https://img.shields.io/badge/license-view-blue?labelColor=gray)](https://github.com/16hlavinka-boop/ADHD_DLiP/blob/HEAD/LICENSE)
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/16hlavinka-boop/ADHD_DLiP/blob/main/notebooks/experiments.ipynb)
+[![Open in Kaggle](https://kaggle.com/static/images/open-in-kaggle.svg)](https://kaggle.com/kernels/welcome?src=https://github.com/16hlavinka-boop/ADHD_DLiP/blob/main/notebooks/experiments.ipynb)
 ![Tool Type](https://img.shields.io/badge/tool%20type-Python%20library-blue?labelColor=gray)
 
 A research prototype comparing neural networks and an LLM on ADHD classification from children's pupil responses.
 
-Homepage: https://16hlavinka-boop.github.io/adhd_dlip
+Homepage: https://16hlavinka-boop.github.io/ADHD_DLiP
 
 ## Purpose
 
@@ -107,7 +109,7 @@ note: "Planned: compare predictive performance using balanced accuracy and ROC-A
 
 ## Documentation
 
-Read the [project documentation](https://16hlavinka-boop.github.io/adhd_dlip).
+Read the [project documentation](https://16hlavinka-boop.github.io/ADHD_DLiP).
 
 - User guide: installation, configuration, usage, and examples
 - Developer guide: development, tests, contribution, and reference

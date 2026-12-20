@@ -1,0 +1,41 @@
+.adhd { background: #fff; color: #1f2430; font: 14px/1.5 system-ui, sans-serif; }
+.adhd h3 { font-size: 17px; margin: 18px 0 6px; }
+.adhd img { max-width: 100%; }
+.adhd summary { cursor: pointer; font-weight: 600; margin: 6px 0; }
+.adhd .caption { color: #667085; font-size: 12.5px; margin: 4px 0 10px; }
+.adhd .note { background: #fff7e0; padding: 8px 12px; }
+.adhd .split { border-top: 1px solid #e4e7ec; }
+.adhd .prompt { font-size: 12px; max-height: 170px; overflow: auto; white-space: pre-wrap; }
+.adhd .bar { background: #eef0f3; margin: 2px 0 10px; }
+.adhd .bar div { height: 8px; }
+.adhd .chart { width: 100%; }
+.adhd .chart label, .adhd .vega-bind-name { margin-right: 10px; }
+
+/* Content side by side, or below each other on a narrow screen. */
+.adhd .columns { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.adhd .columns > div { flex: 1 1 440px; min-width: 0; }
+.adhd .columns h3 { margin-top: 0; }
+.adhd .summary > :first-child { flex: 0 0 auto; min-width: 370px; width: min-content; }
+.adhd .folds > :last-child { flex: 0 0 320px; }
+
+/* Tables scroll inside their frame and keep their header in view. */
+.adhd .scroll { max-height: 420px; overflow: auto; }
+.adhd table { border-collapse: collapse; font-size: 13px; margin: 0; min-width: 100%; }
+.adhd th, .adhd td { border: 0; border-bottom: 1px solid #eef0f3; padding: 5px 10px;
+  text-align: left !important; white-space: nowrap; }
+.adhd th { background: #f7f8fa; position: sticky; top: 0; }
+.adhd .wrap td, .adhd .wrap th { white-space: normal; }
+.adhd .total td, .adhd .total th { padding: 5px; }
+.adhd .total td { white-space: nowrap; }
+.adhd .total tr:last-child td { font-weight: 700; }
+.adhd .fixed table { font-size: 11px; table-layout: fixed; width: 100%; }
+.adhd .fixed td, .adhd .fixed th { overflow-wrap: anywhere; padding: 4px;
+  white-space: normal; }
+
+/* Network blocks; a dashed frame holds the steps that every trial passes. */
+.adhd .network, .adhd .network .shared { align-items: center; display: flex; gap: 5px; }
+.adhd .network { flex-wrap: wrap; }
+.adhd .network .shared { border: 1px dashed #98a2b3; padding: 6px; }
+.adhd .network .step { align-self: stretch; border: 1px solid #e4e7ec;
+  font-size: 11.5px; padding: 5px 8px; }
+.adhd .network .step b { display: block; }

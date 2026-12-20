@@ -43,7 +43,9 @@ class NestedCVFoldResult:
     parameters: dict[str, Any]
     study: dict[str, Any]
     histories: list[dict[str, Any]] = field(default_factory=list)
-    """Per-epoch losses of each inner fit and the refit (``inner_fold`` is None)."""
+    """Per-epoch losses of each inner fit and the first refit (no ``inner_fold``)."""
+    refit_probs: list[list[float]] = field(default_factory=list)
+    """Each network refit's own predictions; ``y_prob`` is their mean."""
 
 
 @dataclass
@@ -229,6 +231,11 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             for history in fold.histories
         ):
             raise ValueError("Invalid loss histories.")
+        if fold.refit_probs and not (
+            len(fold.refit_probs) == result.parameters["refits"]
+            and np.allclose(np.mean(fold.refit_probs, axis=0), fold.y_prob, atol=1e-6)
+        ):
+            raise ValueError("Predictions must average the saved refits.")
         if result.grid_search:
             _validate_grid_search(result, fold)
         else:

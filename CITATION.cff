@@ -5,7 +5,7 @@ type: software
 version: "0.1.0"
 abstract: "This project investigates whether learned features from pupil-diameter time series can distinguish children with ADHD from controls and how these predictions compare with a hand-engineered-feature baseline and a general-purpose LLM. The proposal specifies a 1D CNN, with an LSTM variant, using the public ADHD Pupil Size Dataset. Balanced accuracy, ROC-AUC, cross-validation, and bootstrap confidence intervals are planned for evaluation. Medication-state classification and an autoencoder trained on control trials are optional extensions. "
 repository-code: "https://github.com/16hlavinka-boop/ADHD_DLiP"
-url: "https://16hlavinka-boop.github.io/adhd_dlip"
+url: "https://16hlavinka-boop.github.io/ADHD_DLiP"
 authors:
   - family-names: "Hlavinka"
     given-names: "Filip"
