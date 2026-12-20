@@ -25,6 +25,7 @@ from adhd_dlip.services.experiments import (
 from adhd_dlip.services.experiments.api import APIResponse
 from adhd_dlip.services.experiments.api_evaluation import api_evaluation
 from adhd_dlip.services.experiments.evaluation import EvaluationRun
+from adhd_dlip.services.experiments.published import PublishedResults
 from adhd_dlip.services.features import FEATURE_DATA_FILENAME, prepare_feature_dataset
 from adhd_dlip.services.modeling import (
     APIConfig,
@@ -72,11 +73,12 @@ class Experiments:
     """Every model of the notebook, run once per split.
 
     A split is a seed that assigns participants to folds; tuning starts over on every
-    split. Saved runs in ``output_dir`` that match are reused. Each new run is saved as
-    soon as it finishes, and an interrupted network continues after its last finished
-    trials.
+    split. Runs in ``published_dir`` or ``output_dir`` that match are reused. Each new
+    run is saved as soon as it finishes, and an interrupted network continues after its
+    last finished trials.
     """
 
+    prepared: Path
     cleaned: Path
     features: Path
     _: KW_ONLY
@@ -91,10 +93,14 @@ class Experiments:
     refits: int
     output_dir: Path
     workers: int = DEFAULT_WORKERS
+    published_dir: Path | None = None
 
     def __post_init__(self) -> None:
         self.feature_id = feature_dataset_fingerprint(self.features)
         self.dataset_id = dataset_fingerprint(self.cleaned)
+        self.published = PublishedResults()
+        if self.published_dir:
+            self.published = PublishedResults.load(self.published_dir, self.prepared)
         self.saved, errors = load_nested_cv_runs(self.output_dir)
         for error in errors:
             print(f"Skipped unreadable nested-CV run: {error}")
@@ -155,6 +161,14 @@ class Experiments:
         self.view.clear()
         return {name: [runs[name, split] for split in self.splits] for name in models}
 
+    def _find(
+        self,
+        matches: Callable[[list[NestedCVRunResult]], NestedCVRunResult | None],
+        metadata: Path,
+        dataset_id: str,
+    ) -> NestedCVRunResult | None:
+        return self.published.find(matches, metadata, dataset_id) or matches(self.saved)
+
     def _baseline(
         self, classifier: str, grid: BaselineGrid, split: int
     ) -> NestedCVRunResult:
@@ -167,7 +181,8 @@ class Experiments:
             random_state=split,
             grid=grid,
         )
-        run = matches(self.saved)
+        metadata = self.features / FEATURE_DATA_FILENAME
+        run = self._find(matches, metadata, self.feature_id)
         if run is None:
             run = run_nested_baseline_experiment(
                 self.features,
@@ -182,7 +197,12 @@ class Experiments:
 
     def _timee(self, config: TimEEConfig, split: int) -> NestedCVRunResult:
         config = replace(config, random_state=split)
-        return run_timee_experiment(
+        return self.published.find_timee(
+            self.cleaned,
+            config,
+            outer_folds=self.outer_folds,
+            inner_folds=self.inner_folds,
+        ) or run_timee_experiment(
             self.cleaned,
             config=config,
             outer_folds=self.outer_folds,
@@ -209,7 +229,7 @@ class Experiments:
             n_trials=self.n_trials,
             refits=self.refits,
         )
-        run = matches(self.saved)
+        run = self._find(matches, self.cleaned / "trials.parquet", self.dataset_id)
         if run is None:
             fits = (self.n_trials if space else 1) * self.inner_folds + self.refits
             self.view.tracker = ProgressTracker(
@@ -239,6 +259,9 @@ class Experiments:
         config = replace(config, random_state=split, outer_folds=self.outer_folds)
         self.view.report("Preparing the participants' heatmaps…", 0)
         prepare_image_dataset(self.cleaned, row_order_seed=config.row_order_seed)
+        published = self.published.find_llm(self.cleaned, config)
+        if published:
+            return published
         for _ in range(LLM_ATTEMPTS):
             answers: list[APIResponse] = []
             for answer in run_api_batch(

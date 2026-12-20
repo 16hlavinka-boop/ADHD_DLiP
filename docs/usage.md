@@ -428,8 +428,19 @@ features is shuffled between them. Features are grouped because many are nearly 
 each other, so shuffling one at a time changes little; `FEATURE_GROUPS` in
 `services/modeling/sklearn/importance.py` defines the groups. Both combine all splits.
 
-Start the [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy) first: running the
-notebook sends the LLM requests, 30 in total (one per model, outer fold, and split; each takes two
+`RUN_EVERYTHING_AGAIN` in the setup cell decides where the results come from:
+
+- `False` (default) downloads our saved runs (5 MB) from the
+  [`report` release](https://github.com/16hlavinka-boop/ADHD_DLiP/releases/tag/report).
+  Only the original data is still downloaded and prepared. A run from the release is used
+  if the original data, the settings, and the model code are the same; package versions
+  may differ. Without a match, or without the release, a run starts on your computer.
+- `True` trains everything on your computer, in about 10 hours, and saves it in
+  `results/final/rerun/`.
+
+To ask the LLMs yourself, start the
+[UvA AI proxy](https://github.com/immischein/UvA-AI-proxy) first: the notebook then sends
+the LLM requests, 30 in total (one per model, outer fold, and split; each takes two
 chats). They come first, while the sign-in is fresh. If they stop, for example at a quota
 limit, the training continues and they are tried again at the end. To leave an LLM out,
 remove it from `LLM_EXPERIMENTS` and `ORDER`, and delete its section.
@@ -451,7 +462,7 @@ To save the notebook as one interactive HTML page, run it once with:
 uv run --with nbconvert jupyter nbconvert --execute --to html notebooks/experiments.ipynb --output-dir results/final
 ```
 
-Runs are saved in `results/final/nested-cv/` and `results/final/api/`. Saved runs that match the
+Your own runs are saved in the `nested-cv/` and `api/` folders. Saved runs that match the
 notebook's data, settings, and code are reused; anything else is run again. Reruns give
 the same models on the same machine and worker count.
 
