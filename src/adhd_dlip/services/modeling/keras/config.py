@@ -8,7 +8,6 @@ from typing import Any
 
 from optuna.distributions import FloatDistribution, IntDistribution
 
-from adhd_dlip.services.data.heatmaps import HEATMAP_BIN_SIZE
 from adhd_dlip.services.modeling.config import DEFAULT_RANDOM_STATE
 
 
@@ -28,7 +27,7 @@ class TrainingConfig:
 
     dropout: float = 0.3
     learning_rate: float = 0.001
-    batch_size: int = 1
+    batch_size: int = 4
     epochs: int = 50
     patience: int = 5
     random_state: int = DEFAULT_RANDOM_STATE
@@ -40,9 +39,9 @@ class SequenceConfig(TrainingConfig):
 
     input_length: int = 1600
     input_channels: int = 2
-    subsample_factor: int = 5
+    subsample_factor: int = 20
     include_missingness_mask: bool = True
-    pooling: TrialPooling = TrialPooling.attention
+    pooling: TrialPooling = TrialPooling.mean
 
     def __post_init__(self) -> None:
         self.input_channels = 2 if self.include_missingness_mask else 1
@@ -53,10 +52,10 @@ class SequenceConfig(TrainingConfig):
 class CNNConfig(SequenceConfig):
     """Convolutional architecture and shared fitting defaults."""
 
-    n_layers: int = 3
+    n_layers: int = 4
     filters: tuple[int, ...] = cnn_filter_profile(16, 10)
     kernel_sizes: tuple[int, ...] = (7, 5) + (3,) * 8
-    activation: str = "relu"
+    activation: str = "elu"
     pool_size: int = 2
 
 
@@ -64,7 +63,10 @@ class CNNConfig(SequenceConfig):
 class LSTMConfig(SequenceConfig):
     """Recurrent architecture and shared fitting defaults."""
 
-    n_layers: int = 1
+    subsample_factor: int = 80
+    learning_rate: float = 0.003
+    dropout: float = 0.2
+    n_layers: int = 2
     units: int = 32
 
 
@@ -75,7 +77,7 @@ class ImageCNNConfig(TrainingConfig):
     input_length: int = 1600
     input_height: int = 160
     input_channels: int = 2
-    subsample_factor: int = HEATMAP_BIN_SIZE
+    subsample_factor: int = 16
     n_layers: int = 3
     filters: tuple[int, ...] = (8, 16, 32)
     kernel_sizes: tuple[int, ...] = (3, 3, 3)
@@ -100,15 +102,24 @@ _CONTROLS = {"epochs", "random_state", "input_height"}
 def default_search_space(config: KerasConfig) -> SearchSpace:
     """Return the standard search ranges for this model and source length."""
     space: SearchSpace = {
-        "learning_rate": {"type": "float", "low": 1e-4, "high": 1e-2, "log": True},
-        "dropout": {"type": "float", "low": 0.1, "high": 0.5, "step": 0.1},
-        "batch_size": {"type": "categorical", "choices": [1, 2, 4]},
+        "learning_rate": {
+            "type": "float",
+            "low": 3e-4 if isinstance(config, LSTMConfig) else 1e-4,
+            "high": 1e-2,
+            "log": True,
+        },
+        "dropout": {"type": "float", "low": 0.0, "high": 0.5, "step": 0.1},
+        "batch_size": {"type": "categorical", "choices": [1, 2, 4, 8]},
     }
+    if isinstance(config, ImageCNNConfig):
+        factor_choices = (8, 16, 20, 32, 40)
+    elif isinstance(config, LSTMConfig):
+        factor_choices = (16, 20, 40, 50, 80)
+    else:
+        factor_choices = (5, 16, 20, 40, 80)
     factors = [
         factor
-        for factor in (
-            (8, 16, 32) if isinstance(config, ImageCNNConfig) else (5, 16, 20)
-        )
+        for factor in factor_choices
         if factor <= config.input_length
         and (config.input_length + factor - 1) // factor
         >= (config.pool_size if isinstance(config, (CNNConfig, ImageCNNConfig)) else 1)
@@ -121,17 +132,22 @@ def default_search_space(config: KerasConfig) -> SearchSpace:
             "type": "categorical",
             "choices": [
                 list(cnn_filter_profile(width, len(config.kernel_sizes)))
-                for width in (8, 16, 32)
+                for width in (8, 16, 32, 64)
             ],
         }
         space["n_layers"] = {
             "type": "int",
-            "low": 1,
-            "high": min(10, len(config.kernel_sizes)),
+            "low": min(2, len(config.kernel_sizes))
+            if isinstance(config, CNNConfig)
+            else 1,
+            "high": min(6, len(config.kernel_sizes)),
         }
+        if isinstance(config, CNNConfig):
+            space["activation"] = {"type": "categorical", "choices": ["relu", "elu"]}
+            space["pool_size"] = {"type": "categorical", "choices": [2, 4]}
     else:
-        space["units"] = {"type": "categorical", "choices": [16, 32, 64]}
-        space["n_layers"] = {"type": "int", "low": 1, "high": 5}
+        space["units"] = {"type": "categorical", "choices": [16, 32, 64, 128]}
+        space["n_layers"] = {"type": "int", "low": 1, "high": 4}
     return space
 
 

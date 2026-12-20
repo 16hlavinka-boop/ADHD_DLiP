@@ -26,6 +26,8 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_INNER_FOLDS,
     DEFAULT_OUTER_FOLDS,
     DEFAULT_TRIALS,
+    DEFAULT_WORKERS,
+    effective_workers,
 )
 from adhd_dlip.services.modeling.keras.config import (
     KerasConfig,
@@ -71,11 +73,13 @@ def _experiment_dataset(input_dir: Path, *, key: str) -> tuple[Path, str]:
 
 def _configuration(
     input_dir: Path, fingerprint: str, *, key: str, prefix: str
-) -> tuple[KerasConfig, SearchSpace, int] | None:
+) -> tuple[KerasConfig, SearchSpace, int, int] | None:
     """One reactive configuration drives record lookup and the next action."""
     defaults = CONFIG_TYPES[key]
     choices = parameter_controls(input_dir if fingerprint else None, key=key)
-    controls = st.expander("Run settings").columns(3)
+    controls = st.expander("Run settings").columns(
+        4 if any(row["Tune"] for row in choices) else 3
+    )
     epochs = controls[0].number_input(
         "Maximum epochs", min_value=1, value=defaults.epochs, key=f"{prefix}_epochs"
     )
@@ -86,6 +90,16 @@ def _configuration(
         max_value=2**32 - 1,
         value=defaults.random_state,
         key=f"{prefix}_seed",
+    )
+    workers = controls[-1].number_input(
+        "Outer-fold workers",
+        min_value=1,
+        value=DEFAULT_WORKERS,
+        key=f"{prefix}_workers",
+        help=(
+            "Separate processes for independent outer folds, capped by folds and CPUs. "
+            "Use 1 for sequential execution. Matching saved runs can still be reused."
+        ),
     )
     try:
         parameters, space = selected_parameters(choices)
@@ -108,7 +122,7 @@ def _configuration(
         if space
         else 1
     )
-    return config, space, trials
+    return config, space, trials, int(workers)
 
 
 def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
@@ -142,7 +156,7 @@ def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
     selected = _configuration(input_dir, fingerprint, key=key, prefix=prefix)
     if selected is None or not fingerprint:
         return
-    config, space, trials = selected
+    config, space, trials, workers = selected
     runs, errors = load_nested_cv_runs(output_dir)
     for error in errors:
         st.warning(f"Skipped unreadable nested-CV run: {error}")
@@ -173,7 +187,8 @@ def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
     st.markdown(
         f"**Run plan:** {f'tunes {tuned}' if space else 'all parameters fixed'} · "
         f"{outer_folds} outer folds × {candidates} × {inner_folds} inner folds, "
-        f"plus one refit per outer fold = {fits} model fits."
+        f"plus one refit per outer fold = {fits} model fits · "
+        f"up to {effective_workers(workers, outer_folds)} outer folds at once."
     )
     if st.button(label, key=f"run_{prefix}"):
         monitor = TrainingMonitor(
@@ -187,13 +202,14 @@ def _nested_experiment(input_dir: Path, fingerprint: str, *, key: str) -> None:
                     outer_folds=outer_folds,
                     inner_folds=inner_folds,
                     n_trials=trials,
+                    workers=workers,
                     search_space=space,
                     on_progress=monitor,
                 )
                 save_nested_cv_run(run, output_dir)
             st.session_state[f"latest_{key}_nested_run"] = run.run_id
             st.rerun()
-        except (OSError, ValueError, TypeError, KeyError) as error:
+        except (OSError, ValueError, TypeError, KeyError, RuntimeError) as error:
             monitor.clear()
             st.error(f"Nested-CV experiment failed: {error}")
 

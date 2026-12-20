@@ -11,6 +11,7 @@ from adhd_dlip.services.modeling.config import (
     DEFAULT_OUTER_FOLDS,
     DEFAULT_RANDOM_STATE,
     DEFAULT_TRIALS,
+    DEFAULT_WORKERS,
 )
 from adhd_dlip.services.modeling.keras.config import (
     CNNConfig,
@@ -52,6 +53,7 @@ def run_nested_experiment(
     outer_folds: int = DEFAULT_OUTER_FOLDS,
     inner_folds: int = DEFAULT_INNER_FOLDS,
     n_trials: int = DEFAULT_TRIALS,
+    workers: int = DEFAULT_WORKERS,
     search_space: SearchSpace | None = None,
     on_progress: ProgressCallback | None = None,
 ) -> NestedCVRunResult:
@@ -60,7 +62,9 @@ def run_nested_experiment(
     Parameters in ``search_space`` are tuned on inner folds; the others keep
     their ``config`` values. ``None`` uses the default search and ``{}``
     evaluates the fixed configuration once per outer fold. ``on_progress``
-    receives transient fold, trial, and epoch updates.
+    receives transient fold, trial, and epoch updates on the calling thread.
+    ``workers`` runs up to four outer folds in separate processes by default;
+    use 1 for sequential execution. Each fold's Optuna trials remain sequential.
     """
     from adhd_dlip.services.modeling.keras.validate import run_nested_keras_cv
 
@@ -73,6 +77,7 @@ def run_nested_experiment(
             outer_folds=outer_folds,
             inner_folds=inner_folds,
             n_trials=n_trials,
+            workers=workers,
             search_space=search_space,
             on_progress=on_progress,
         )

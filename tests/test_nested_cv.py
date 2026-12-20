@@ -47,14 +47,7 @@ def test_nested_cv_records_round_trip(tmp_path):
     )
     config = CNNConfig(input_length=1600, epochs=5)
     trial_parameters = {
-        name: getattr(config, name)
-        for name in (
-            "learning_rate",
-            "dropout",
-            "batch_size",
-            "subsample_factor",
-            "n_layers",
-        )
+        name: getattr(config, name) for name in default_search_space(config)
     }
     folds = [
         NestedCVFoldResult(
@@ -70,7 +63,8 @@ def test_nested_cv_records_round_trip(tmp_path):
             parameters=asdict(
                 replace(
                     config,
-                    input_length=320,
+                    input_length=(config.input_length + config.subsample_factor - 1)
+                    // config.subsample_factor,
                     epochs=selected,
                     random_state=config.random_state + index * 2,
                 )

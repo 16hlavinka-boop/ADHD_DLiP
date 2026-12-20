@@ -175,6 +175,8 @@ _PROTOCOL = {
     "model_family",
     "classifier",
     "feature_aggregation",
+    "workers",
+    "threads_per_worker",
 }
 
 
@@ -217,6 +219,11 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
         "Aggregation": parameters.get("input_representation")
         or parameters.get("feature_aggregation", "participant trial bag"),
     }
+    if "workers" in parameters:
+        settings["Outer-fold workers"] = parameters["workers"]
+        settings["TF threads per worker"] = (
+            parameters["threads_per_worker"] or "caller settings"
+        )
     if "input_height" in parameters:
         settings["Input trial height"] = parameters["input_height"]
     if parameters.get("model_family") == "baseline":

@@ -11,9 +11,16 @@ BASELINE_CLASSIFIERS = {
 type BaselineGrid = dict[str, tuple[Any, ...] | list[Any]]
 
 DEFAULT_BASELINE_GRIDS: dict[str, BaselineGrid] = {
-    "naive_bayes": {"var_smoothing": (1e-11, 1e-9, 1e-7, 1e-5)},
-    "logistic_regression": {"C": (0.01, 0.1, 1.0, 10.0, 100.0)},
-    "support_vector_machine": {"C": (0.1, 1.0, 10.0), "gamma": ("scale", "auto")},
+    "naive_bayes": {
+        "var_smoothing": (1e-11, 1e-9, 1e-7, 1e-5, 1e-3, 0.01, 0.1, 1.0, 10.0)
+    },
+    "logistic_regression": {"C": (1e-5, 1e-4, 1e-3, 0.01, 0.1, 1.0, 10.0, 100.0)},
+    "support_vector_machine": {
+        "C": (0.001, 0.01, 0.1, 1.0, 10.0, 100.0),
+        "kernel": ("linear", "rbf"),
+        "gamma": ("scale",),
+        "class_weight": (None, "balanced"),
+    },
 }
 
 
