@@ -4,6 +4,7 @@ from adhd_dlip.adapters.notebook.html import setup
 from adhd_dlip.adapters.notebook.report import (
     show_comparison,
     show_data,
+    show_fit,
     show_heatmaps,
     show_model,
 )
@@ -15,6 +16,7 @@ __all__ = [
     "setup",
     "show_comparison",
     "show_data",
+    "show_fit",
     "show_heatmaps",
     "show_model",
 ]

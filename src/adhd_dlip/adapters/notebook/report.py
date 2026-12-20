@@ -416,6 +416,42 @@ def show_model(splits: Sequence[Run]) -> None:
     html.show("".join(parts))
 
 
+def show_fit(models: Mapping[str, Sequence[NestedCVRunResult]]) -> None:
+    """Training against validation loss of the chosen settings on the inner folds."""
+    rows = []
+    for name, splits in models.items():
+        curves = [
+            (np.array(history["loss"]), np.array(history["val_loss"]))
+            for run in splits
+            for fold in run.folds
+            for history in fold.histories
+            if history["trial"] == fold.study["best_trial"]
+            and history["inner_fold"] is not None
+        ]
+        best = [int(np.argmin(validation)) for _, validation in curves]
+        pairs = list(zip(curves, best, strict=True))
+        rows.append(
+            {
+                "Model": name,
+                "Training loss": np.median([loss[b] for (loss, _), b in pairs]),
+                "Validation loss": np.median([val[b] for (_, val), b in pairs]),
+                "Best epoch": np.median(best) + 1,
+                "Validation loss rise after it": np.median(
+                    [val[-1] - val[b] for (_, val), b in pairs]
+                ),
+            }
+        )
+    table = pd.DataFrame(rows)
+    formats = {column: "{:.2f}" for column in table.columns[1:]}
+    html.show(
+        html.table(table, formats | {"Best epoch": "{:.0f}"})
+        + html.caption(
+            "Medians over the inner folds of each outer fold's chosen settings, at "
+            "the epoch with the lowest validation loss. Guessing gives a loss of 0.69."
+        )
+    )
+
+
 def _ranking(runs: Mapping[str, Run]) -> str:
     """The dashboard's ranking chart with its metric selector."""
     names = {run.run_id: name for name, run in runs.items()}
