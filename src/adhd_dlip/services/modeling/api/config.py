@@ -20,13 +20,12 @@ def default_proxy_url() -> str:
 
 @dataclass(frozen=True)
 class APIConfig:
-    """Model, fold/reference settings, and the exact prompt sent with fold images."""
+    """Model, fold settings, and the exact prompt sent with fold images."""
 
     model: str = "claude-sonnet-4.6"
     proxy_url: str = field(default_factory=default_proxy_url)
     outer_folds: int = DEFAULT_OUTER_FOLDS
     random_state: int = DEFAULT_RANDOM_STATE
-    references_per_group: int = 3
     row_order_seed: int = HEATMAP_ROW_SEED
     prompt: str = (
         "You are assisting with an exploratory research analysis of pupillometry "
@@ -102,8 +101,8 @@ class APIConfig:
         object.__setattr__(self, "proxy_url", self.proxy_url.strip().rstrip("/"))
         if not self.model.strip() or not self.prompt.strip():
             raise ValueError("Model and prompt must not be empty.")
-        if self.outer_folds < 2 or self.references_per_group < 1:
-            raise ValueError("Use at least two folds and one reference per group.")
+        if self.outer_folds < 2:
+            raise ValueError("Use at least two folds.")
         if not 0 <= self.random_state < 2**32:
             raise ValueError("Random state must be between 0 and 2**32 - 1.")
         if type(self.row_order_seed) is not int or not 0 <= self.row_order_seed < 2**32:

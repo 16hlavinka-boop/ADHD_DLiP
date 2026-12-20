@@ -17,12 +17,15 @@ from adhd_dlip.services.data.provenance import dataset_fingerprint
 from adhd_dlip.services.modeling.api.config import APIConfig
 from adhd_dlip.services.modeling.split import split_subjects_cv
 
+NamedImage = tuple[str, ParticipantImage, int | None]
+
 
 @dataclass(frozen=True)
 class APIFold:
     """Labeled training references and unlabeled assessments for one outer fold.
 
-    Assessments show every test participant twice, in two trial orders.
+    Assessments show every test participant twice: first everyone in one trial
+    order, then everyone in another. Each half is judged in its own chat.
     """
 
     outer_fold: int
@@ -36,10 +39,11 @@ class APIFold:
     def __post_init__(self) -> None:
         reference_ids = [image.subject_id for image, _ in self.references]
         assessment_ids = [image.subject_id for image in self.assessments]
-        orders = {
-            (image.subject_id, image.representation["row_order_seed"])
-            for image in self.assessments
-        }
+        half = len(self.test_subjects)
+        orders = [
+            {image.representation["row_order_seed"] for image in images}
+            for images in (self.assessments[:half], self.assessments[half:])
+        ]
         if (
             self.outer_fold < 1
             or not self.assessments
@@ -48,11 +52,12 @@ class APIFold:
                 type(label) is not int or label not in (0, 1) for label in self.y_true
             )
             or {label for _, label in self.references} != {0, 1}
-            or len(set(reference_ids)) != len(reference_ids)
-            or len(set(self.test_subjects)) != len(self.test_subjects)
-            or sorted(assessment_ids) != sorted(2 * self.test_subjects)
-            or len(orders) != len(assessment_ids)
-            or not set(reference_ids).issubset(self.train_subjects)
+            or sorted(reference_ids) != sorted(set(self.train_subjects))
+            or len(set(self.test_subjects)) != half
+            or sorted(assessment_ids[:half]) != sorted(self.test_subjects)
+            or sorted(assessment_ids[half:]) != sorted(self.test_subjects)
+            or any(len(seeds) != 1 for seeds in orders)
+            or orders[0] == orders[1]
             or set(self.train_subjects) & set(assessment_ids)
         ):
             raise ValueError(
@@ -62,7 +67,7 @@ class APIFold:
             raise ValueError("All fold images must come from the same dataset.")
 
     @property
-    def named_images(self) -> list[tuple[str, ParticipantImage, int | None]]:
+    def named_images(self) -> list[NamedImage]:
         """Stable request-local names; assessment labels are never included."""
         return [
             (f"reference_{index}", image, label)
@@ -76,13 +81,13 @@ class APIFold:
 def prepare_api_folds(
     input_dir: Path, *, config: APIConfig, outer_fold: int | None = None
 ) -> Iterator[APIFold]:
-    """Use shared outer splits and seeded, balanced training-only references.
+    """Use shared outer splits, with every training participant as a reference.
 
-    References per group are capped at the smaller available training class.
-    Every held-out participant is shown twice: the second image has the same trials
-    in another order, and all images are mixed, to see how consistent the model is.
+    The model learns from the same participants as the other models. Every held-out
+    participant is shown twice: the second image has the same trials in another
+    order, to see how consistent the model is. Images are always mixed.
     Saved images are loaded once and reused across folds within this iterator.
-    No prompt or reference selection is tuned on held-out participants.
+    The prompt is not tuned on held-out participants.
     """
     images = load_image_dataset(input_dir, row_order_seed=config.row_order_seed)
     copy_seed = row_order_seeds(config.row_order_seed)[1]
@@ -104,21 +109,14 @@ def prepare_api_folds(
     for index, (train, test) in enumerate(partitions, start=1):
         if outer_fold is not None and index != outer_fold:
             continue
-        by_group = [
-            [int(subject) for subject in train if subject_labels[subject] == label]
-            for label in (0, 1)
-        ]
-        count = min(config.references_per_group, *(len(group) for group in by_group))
         rng = np.random.default_rng((config.random_state + index) % 2**32)
-        references = [
-            int(subject)
-            for group in by_group
-            for subject in rng.choice(group, size=count, replace=False)
-        ]
-        rng.shuffle(references)
+        references = rng.permutation(train).tolist()
         tests = [int(subject) for subject in test]
-        shown = [source[subject] for source in (images, copies) for subject in tests]
-        mixed = [shown[position] for position in rng.permutation(len(shown))]
+        shown = [
+            source[subject]
+            for source in (images, copies)
+            for subject in rng.permutation(tests).tolist()
+        ]
         if dataset_fingerprint(input_dir) != fingerprint:
             raise ValueError("Dataset changed while preparing API folds.")
         yield APIFold(
@@ -128,7 +126,7 @@ def prepare_api_folds(
                 (images[subject], int(subject_labels[subject]))
                 for subject in references
             ],
-            assessments=mixed,
+            assessments=shown,
             test_subjects=tests,
             y_true=[int(subject_labels[subject]) for subject in tests],
             dataset_path=str(input_dir.resolve()),

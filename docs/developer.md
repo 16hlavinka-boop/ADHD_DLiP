@@ -93,12 +93,12 @@ See the [Python API](api.md), [documentation setup](documentation.md), and
 
 API experiments use the [UvA AI proxy](https://github.com/immischein/UvA-AI-proxy)
 and reuse generic data loading, provenance, and outer participant splits. The API
-backend loads participant PNGs from `services.data.images`, selects balanced,
-seeded training references, and sends their labeled
-heatmaps together with one entire unlabeled held-out fold, every participant twice
-with the trials in another order. Anonymous image names
-are mapped to local participant IDs only in the saved manifest. No reference or
-prompt settings are selected on held-out data. `experiments.api` validates complete
+backend loads participant PNGs from `services.data.images` and sends the labeled
+heatmaps of all training participants together with one entire unlabeled held-out
+fold. Two separate chats do this, the second with the held-out trials in another
+order. Anonymous image names
+are mapped to local participant IDs only in the saved manifest. The
+prompt is not selected on held-out data. `experiments.api` validates complete
 assessment prediction sets and owns response storage and matching. Held-out labels
 are stored separately from request metadata and are never transmitted.
 `experiments.api_evaluation` derives comparable runs from complete saved fold sets;
@@ -122,7 +122,7 @@ without selecting a seed or combining them into a CV run.
 The UvA client attaches PNGs to `/v1/chat/completions` messages as `image_url` blocks
 with `data:` URLs, each directly after a text block with its name and role. It never
 uses the proxy's `/upload`, which only gives the model a text description of an image.
-`fold_messages` splits a fold into messages of at most 10 images. The first message
+`fold_chats` splits each chat into messages of at most 10 images. The first message
 sets `new_thread`, and the next ones repeat its `thread_id`. The proxy's `images_sent`
 must match the attached images.
 Every attempt starts a fresh conversation, keeping folds and retries isolated.

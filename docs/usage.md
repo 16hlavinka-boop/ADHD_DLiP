@@ -157,18 +157,16 @@ for both single-fold and batch runs. Temporary HTTP 408, 500, 502, 503, and 504 
 and connection/read timeouts receive up to three retries with 2, 4, and 8 second base
 waits plus 0–2 seconds of jitter. Authentication and quota errors stop immediately.
 Each message uses a 300-second network timeout. The proxy ignores temperature and
-token-limit settings, so none are sent. Each request contains:
+token-limit settings, so none are sent. A fold takes two chats. Each contains:
 
-- A balanced, seeded sample of labeled **training** participants: three per group
-  by default, capped at the smaller available training class.
-- Every **held-out** participant in one outer fold, with labels withheld. Each is shown
-  twice, the second time with the trials in another order (the next row-order seed).
+- All labeled **training** participants, the same ones the other models learn from.
+- Every **held-out** participant in one outer fold, with labels withheld. The second
+  chat shows their trials in another order (the next row-order seed).
 
 Outer folds use the shared stratified participant splitter, matching CNN/LSTM when the
 dataset, fold count, and seed match. Training and assessment participants are disjoint
 within each request. All trials of a participant stay together, and each participant
-is assessed in one fold. Its two images are mixed among the others, and the model is
-not told about them. Prompt and reference settings are fixed before evaluation; there
+is assessed in one fold. The prompt is fixed before evaluation; there
 is no inner tuning for these API requests. Images use request-local names
 (`reference_1`, `assessment_1`, etc.); participant IDs are attached locally, never
 sent. The preview includes every reference and assessment image and shows reference
@@ -235,7 +233,7 @@ from adhd_dlip.services.modeling import (
     run_api_experiment,
 )
 
-config = APIConfig(outer_folds=5, references_per_group=3, random_state=42)
+config = APIConfig(outer_folds=5, random_state=42)
 prepare_image_dataset(Path("data/cleaned"), row_order_seed=config.row_order_seed)
 fold = next(prepare_api_folds(Path("data/cleaned"), config=config, outer_fold=1))
 response = run_api_experiment(fold, config=config)

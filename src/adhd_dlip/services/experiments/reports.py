@@ -220,7 +220,6 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
             "Random seed": str(parameters["random_state"]),
             "Row-order seed": str(parameters["row_order_seed"]),
             "Outer fold split": run.comparison_key[:8],
-            "References per group": str(parameters["references_per_group"]),
             "Prompt": parameters["prompt"],
             "Image encoding": str(parameters["image_encoding"]),
             "Proxy URL": parameters["proxy_url"],

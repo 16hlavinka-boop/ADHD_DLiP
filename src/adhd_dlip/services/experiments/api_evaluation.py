@@ -39,7 +39,6 @@ def _settings(record: APIResponse) -> dict[str, Any]:
             "outer_folds",
             "random_state",
             "row_order_seed",
-            "references_per_group",
             "api_protocol",
         )
     }
@@ -195,7 +194,6 @@ def load_api_runs(output_dir: Path) -> tuple[list[APIRun], list[str]]:
     for path in sorted((output_dir / "api").glob("*/*.json")):
         try:
             record = load_api_response(path)
-            # Older protocols asked a different question, e.g. without shuffled copies.
             current = record.request["api_protocol"] == API_PROTOCOL
             if not current or not record.complete:
                 continue

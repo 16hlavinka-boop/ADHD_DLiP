@@ -26,10 +26,11 @@ from adhd_dlip.services.modeling.api.models.uva import (
 
 @dataclass
 class APIResponse:
-    """Exact request settings and provider response; credentials are never stored."""
+    """Exact request settings and provider responses; credentials are never stored."""
 
     request: dict[str, Any]
-    response: dict[str, Any]
+    responses: list[dict[str, Any]]
+    """One per chat: the held-out fold in each trial order."""
     run_id: str = field(default_factory=lambda: uuid4().hex)
     created_at: str = field(default_factory=lambda: datetime.now(UTC).isoformat())
     y_true: list[int] = field(default_factory=list)
@@ -42,7 +43,7 @@ class APIResponse:
 
     @property
     def text(self) -> str:
-        return response_text(self.response)
+        return "\n\n".join(response_text(response) for response in self.responses)
 
     @property
     def predictions(self) -> dict[str, dict[str, Any]]:
@@ -62,19 +63,28 @@ class APIResponse:
         return None
 
     def _validated_predictions(self) -> dict[str, dict[str, Any]]:
-        text = self.text.strip()
-        if self.response.get("model") != self.request["model"]:
+        names = [
+            image["name"]
+            for image in self.request["images"]
+            if image["role"] == "assessment"
+        ]
+        half = len(names) // 2
+        first, second = self.responses
+        return self._chat_predictions(first, set(names[:half])) | (
+            self._chat_predictions(second, set(names[half:]))
+        )
+
+    def _chat_predictions(
+        self, response: dict[str, Any], expected: set[str]
+    ) -> dict[str, dict[str, Any]]:
+        text = response_text(response).strip()
+        if response.get("model") != self.request["model"]:
             raise ValueError("Returned model does not match the requested model.")
-        if self.response["choices"][0].get("finish_reason") != "stop":
+        if response["choices"][0].get("finish_reason") != "stop":
             raise ValueError("The completion did not finish normally.")
         payload = _answer_object(text)
         if not isinstance(payload["predictions"], list):
             raise ValueError("Response must contain a predictions array.")
-        expected = {
-            image["name"]
-            for image in self.request["images"]
-            if image["role"] == "assessment"
-        }
         parsed = {}
         for prediction in payload["predictions"]:
             if not isinstance(prediction, dict):
@@ -173,7 +183,6 @@ def _request_metadata(fold: APIFold, config: APIConfig) -> dict[str, Any]:
         "outer_folds": config.outer_folds,
         "random_state": config.random_state,
         "row_order_seed": config.row_order_seed,
-        "references_per_group": config.references_per_group,
         "train_subjects": fold.train_subjects,
         "test_subjects": fold.test_subjects,
         "images": [
@@ -230,9 +239,10 @@ def find_api_response(
 def load_api_response(path: Path) -> APIResponse:
     """Read a response and verify its request identity and saved PNG hashes."""
     record = APIResponse(**json.loads(path.read_text(encoding="utf-8")))
-    if not isinstance(record.response, dict) or not isinstance(record.request, dict):
+    if len(record.responses) != 2 or not isinstance(record.request, dict):
         raise ValueError("Invalid saved API response.")
-    response_text(record.response)
+    for response in record.responses:
+        response_text(response)
     if not isinstance(record.run_id, str) or not isinstance(record.created_at, str):
         raise ValueError("Invalid response identifier or timestamp.")
     datetime.fromisoformat(record.created_at)
@@ -273,13 +283,13 @@ def prepare_api_response_directory(
 def save_api_response(
     fold: APIFold,
     config: APIConfig,
-    response: dict[str, Any],
+    responses: list[dict[str, Any]],
     output_dir: Path,
 ) -> APIResponse:
-    """Save the provider envelope and exact images, including incomplete responses."""
+    """Save the provider envelopes and exact images, including incomplete responses."""
     record = APIResponse(
         _request_metadata(fold, config),
-        response,
+        responses,
         y_true=fold.y_true,
         dataset_path=fold.dataset_path,
     )
@@ -291,8 +301,8 @@ def save_api_response(
 def api_response_rows(records: Sequence[APIResponse]) -> list[dict[str, Any]]:
     """Return one row per held-out participant, averaging its two answers.
 
-    Each participant was shown twice with the trials in another order; ``same_group``
-    tells whether both answers chose the same group.
+    Each participant was shown in two chats, with the trials in another order;
+    ``same_group`` tells whether both answers chose the same group.
     """
     rows = []
     for record in records:

@@ -5,16 +5,16 @@ import json
 import random
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
 
 from adhd_dlip.services.modeling.api.config import APIConfig
-from adhd_dlip.services.modeling.api.inputs import APIFold
+from adhd_dlip.services.modeling.api.inputs import APIFold, NamedImage
 
-API_PROTOCOL = "uva-image-chat-v2"  # v2 shows every participant twice
+API_PROTOCOL = "uva-image-chat-v3"  # v3 shows all training participants, twice
 IMAGES_PER_MESSAGE = 10  # UvA refuses more
 NETWORK_TIMEOUT = 300
 RETRY_DELAYS = (2, 4, 8)
@@ -35,17 +35,31 @@ def _post(url: str, payload: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def fold_messages(fold: APIFold, prompt: str) -> list[list[dict[str, Any]]]:
+def fold_chats(fold: APIFold, prompt: str) -> list[list[list[dict[str, Any]]]]:
+    """Two chats with the same references, one per trial order of the held-out fold.
+
+    A chat shows every held-out participant once, so the two answers are independent.
+    """
+    images = fold.named_images
+    first = len(fold.references)
+    second = first + len(fold.test_subjects)
+    return [
+        _messages(images[:first], assessments, prompt)
+        for assessments in (images[first:second], images[second:])
+    ]
+
+
+def _messages(
+    references: Sequence[NamedImage], assessments: Sequence[NamedImage], prompt: str
+) -> list[list[dict[str, Any]]]:
     """Message contents of one chat: references first, then the held-out images.
 
     Each image directly follows its name, because the model never sees filenames.
     Only the last message asks for the answer.
     """
-    images = fold.named_images
-    split = len(fold.references)
     batches = [
         group[start : start + IMAGES_PER_MESSAGE]
-        for group in (images[:split], images[split:])
+        for group in (references, assessments)
         for start in range(0, len(group), IMAGES_PER_MESSAGE)
     ]
     messages = []
@@ -81,23 +95,35 @@ def fold_messages(fold: APIFold, prompt: str) -> list[list[dict[str, Any]]]:
     return messages
 
 
-def generate_response(
+def generate_responses(
     fold: APIFold,
     config: APIConfig,
     *,
     on_status: Callable[[str], None] | None = None,
+) -> list[dict[str, Any]]:
+    """Judge the held-out fold in two separate chats; labels stay training-only."""
+    chats = fold_chats(fold, config.prompt)
+    responses = []
+    for number, messages in enumerate(chats, start=1):
+
+        def report(message: str, *, chat: int = number) -> None:
+            if on_status is not None:
+                on_status(f"Chat {chat}/{len(chats)}: {message}")
+
+        responses.append(_chat(messages, config, report))
+    return responses
+
+
+def _chat(
+    messages: list[list[dict[str, Any]]],
+    config: APIConfig,
+    report: Callable[[str], None],
 ) -> dict[str, Any]:
-    """Show every named image in one chat, then classify; labels stay training-only.
+    """Show every image of one chat, then classify.
 
     A fresh conversation per attempt prevents context crossing folds or retries.
     The proxy manages the UvA session; this client never receives its credentials.
     """
-
-    def report(message: str) -> None:
-        if on_status is not None:
-            on_status(message)
-
-    messages = fold_messages(fold, config.prompt)
     retries = len(RETRY_DELAYS)
     for attempt in range(retries + 1):
         thread = uuid4().hex
