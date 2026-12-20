@@ -3,6 +3,7 @@
 import hashlib
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,13 @@ from adhd_dlip.services.experiments.api import (
     load_api_response,
 )
 from adhd_dlip.services.experiments.evaluation import EvaluationFold, EvaluationRun
+
+
+@dataclass
+class APIRun(EvaluationRun):
+    """An API evaluation with the saved answers it was built from."""
+
+    responses: list[APIResponse] = field(default_factory=list)
 
 
 def _settings(record: APIResponse) -> dict[str, Any]:
@@ -113,7 +121,7 @@ def row_order_stability(
     return rows
 
 
-def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
+def api_evaluation(records: Sequence[APIResponse]) -> APIRun:
     """Require a consistent complete fold set, including explicit abstentions."""
     if not records:
         raise ValueError("API evaluation requires saved fold responses.")
@@ -172,7 +180,7 @@ def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
             )
         )
     response_ids = [record.run_id for record in ordered]
-    return EvaluationRun(
+    return APIRun(
         model=f"LLM: {settings['model']}",
         run_id=hashlib.sha256(json.dumps(response_ids).encode()).hexdigest()[:12],
         created_at=max(record.created_at for record in ordered),
@@ -181,10 +189,11 @@ def api_evaluation(records: Sequence[APIResponse]) -> EvaluationRun:
         source_id=settings["source_id"],
         parameters={**settings, "model_family": "api", "response_ids": response_ids},
         folds=folds,
+        responses=ordered,
     )
 
 
-def load_api_runs(output_dir: Path) -> tuple[list[EvaluationRun], list[str]]:
+def load_api_runs(output_dir: Path) -> tuple[list[APIRun], list[str]]:
     """Group the latest valid response per fold, keeping distinct settings separate.
 
     Partial fold sets are not comparative runs. Unreadable records and inconsistent

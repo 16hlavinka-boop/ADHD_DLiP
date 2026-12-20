@@ -312,6 +312,7 @@ def api_response_rows(records: Sequence[APIResponse]) -> list[dict[str, Any]]:
                     "true_group": truth,
                     "predicted_group": prediction.get("predicted_group"),
                     "adhd_score": prediction.get("adhd_score"),
+                    "explanation": prediction.get("explanation"),
                     "status": "completed" if predictions else "incomplete_or_invalid",
                 }
             )
