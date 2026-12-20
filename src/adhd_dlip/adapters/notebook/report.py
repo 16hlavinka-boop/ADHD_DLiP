@@ -11,6 +11,7 @@ from typing import Any
 
 import numpy as np
 import pandas as pd  # type: ignore[import-untyped]
+import pyarrow.parquet as pq
 
 from adhd_dlip.adapters.notebook import html
 from adhd_dlip.services.data.images import image_directory
@@ -41,6 +42,11 @@ from adhd_dlip.services.modeling.sklearn.importance import feature_importance
 
 type Run = NestedCVRunResult | EvaluationRun
 
+HEATMAP_CAPTION = (
+    "One row per trial, shuffled; time runs left to right. Yellow is a large pupil "
+    "and purple a small one (-4 to +4); gray is missing."
+)
+
 
 def show_data(prepared: Path, cleaned: Path, features: Path) -> None:
     """The Data tab: one summary of all datasets and the missingness plots."""
@@ -57,6 +63,31 @@ def show_data(prepared: Path, cleaned: Path, features: Path) -> None:
     html.show(
         html.table(summary.T, index=True, wrap=True)
         + html.plotly(plot_inspections(inspections))
+    )
+
+
+def _heatmap(folder: Path, subject_id: int, css_class: str = "") -> str:
+    """A participant's saved PNG: the exact image the LLMs receive."""
+    data = base64.b64encode((folder / f"{subject_id}.png").read_bytes()).decode()
+    return f'<img class="{css_class}" src="data:image/png;base64,{data}">'
+
+
+def show_heatmaps(cleaned: Path) -> None:
+    """The first ADHD and the first non-ADHD participant's heatmaps side by side."""
+    trials = pq.read_table(
+        cleaned / "trials.parquet", columns=["subject_id", "adhd_label"]
+    ).to_pandas()
+    first = trials.groupby("adhd_label")["subject_id"].min()
+    folder = image_directory(cleaned)
+    html.show(
+        html.columns(
+            *(
+                _heatmap(folder, first[label], "heatmap")
+                + html.caption(f"Participant {first[label]} ({group})")
+                for label, group in ((1, "ADHD"), (0, "Non-ADHD"))
+            )
+        )
+        + html.caption(HEATMAP_CAPTION)
     )
 
 
@@ -150,10 +181,8 @@ def _answers(run: APIRun) -> str:
     images = []
     for label, group in ((1, "ADHD"), (0, "Non-ADHD")):
         for image in [image for image in references if image["label"] == label][:2]:
-            png = (folder / f"{image['subject_id']}.png").read_bytes()
-            data = base64.b64encode(png).decode()
             images.append(
-                f'<div><img src="data:image/png;base64,{data}">'
+                f"<div>{_heatmap(folder, image['subject_id'])}"
                 f"{html.caption(group)}</div>"
             )
     answers = pd.DataFrame(api_response_rows(run.responses)).drop(columns="status")
@@ -163,7 +192,7 @@ def _answers(run: APIRun) -> str:
             html.section(
                 "Example reference images",
                 f'<div class="columns">{"".join(images)}</div>',
-                html.caption("One row per trial, shuffled; gray is missing."),
+                html.caption(HEATMAP_CAPTION),
             ),
             html.section(
                 "Answers",
