@@ -16,7 +16,9 @@ import vl_convert
 from IPython.display import HTML, display
 from plotly.offline import get_plotlyjs, get_plotlyjs_version
 
-from adhd_dlip.services.experiments import reports
+from adhd_dlip.services.experiments import (
+    reports,
+)
 
 RESIZE = "window.dispatchEvent(new Event('resize'))"
 """Charts measure their width too early next to other content or in closed sections."""

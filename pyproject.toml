@@ -57,8 +57,8 @@ adhd-dlip-dashboard = "adhd_dlip.adapters.dashboard.launcher:main"
 
 [project.urls]
 "Source Code" = "https://github.com/16hlavinka-boop/ADHD_DLiP"
-Homepage = "https://16hlavinka-boop.github.io/adhd_dlip"
-Documentation = "https://16hlavinka-boop.github.io/adhd_dlip"
+Homepage = "https://16hlavinka-boop.github.io/ADHD_DLiP"
+Documentation = "https://16hlavinka-boop.github.io/ADHD_DLiP"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
