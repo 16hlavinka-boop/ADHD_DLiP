@@ -46,8 +46,8 @@ def _show_results(records: list[APIResponse]) -> None:
         column_config={"predicted_group": st.column_config.NumberColumn(format="%d")},
     )
     st.caption(
-        "Research groups: ADHD = 1, non-ADHD = 0. Blank predictions mean abstention "
-        "or an incomplete/invalid response. Scores are uncalibrated, not diagnoses."
+        "Research groups: ADHD = 1, non-ADHD = 0. Blank predictions mean an "
+        "incomplete or invalid response. Scores are uncalibrated, not diagnoses."
     )
     with st.expander("Inspect a fold response"):
         selected = st.selectbox(
@@ -173,7 +173,7 @@ def _row_order_check(
                 hide_index=True,
             )
             st.caption(
-                "Group 1 = ADHD, group 0 = non-ADHD. Abstentions are explicit; "
+                "Group 1 = ADHD, group 0 = non-ADHD; "
                 "incomplete checks cannot establish agreement. "
                 "Responses are saved with their seed in the usual results folder."
             )

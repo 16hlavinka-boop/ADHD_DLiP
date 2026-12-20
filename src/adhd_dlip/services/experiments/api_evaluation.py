@@ -59,7 +59,7 @@ def _settings(record: APIResponse) -> dict[str, Any]:
 def row_order_stability(
     records: Sequence[APIResponse], *, base_seed: int = HEATMAP_ROW_SEED
 ) -> list[dict[str, Any]]:
-    """Compare group assignments/abstentions, keeping missing variants explicit.
+    """Compare group assignments, keeping missing variants explicit.
 
     This is a sensitivity diagnostic, not validation or seed selection. Provider
     variability can also affect agreement. No held-out scores rank the seeds.
@@ -88,11 +88,7 @@ def row_order_stability(
         expected = signature
         by_seed[seed] = {
             row["participant_id"]: (
-                "Invalid"
-                if not record.complete
-                else "Abstained"
-                if row["predicted_group"] is None
-                else f"Group {row['predicted_group']}"
+                f"Group {row['predicted_group']}" if record.complete else "Invalid"
             )
             for row in api_response_rows([record])
         }
@@ -105,8 +101,6 @@ def row_order_stability(
             if {"Pending", "Invalid"}.intersection(predictions)
             else "Disagreement"
             if len(set(predictions)) > 1
-            else "Consistent abstention"
-            if predictions[0] == "Abstained"
             else "Consistent group"
         )
         rows.append(
@@ -123,7 +117,7 @@ def row_order_stability(
 
 
 def api_evaluation(records: Sequence[APIResponse]) -> APIRun:
-    """Require a consistent complete fold set, including explicit abstentions."""
+    """Require a consistent complete fold set."""
     if not records:
         raise ValueError("API evaluation requires saved fold responses.")
     ordered = sorted(records, key=lambda record: record.request["outer_fold"])

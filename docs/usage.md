@@ -108,7 +108,7 @@ To inspect sensitivity, select **Prepare three row orders for a sensitivity chec
 in Data, then **Exp: LLM → Row-order check → Check row orders** after previewing a
 fold. This explicitly sends one request at each of three predeclared seeds
 (default: 42, 43, 44), reusing completed matches. The fold, references, and prompt
-stay fixed. The table shows group agreement, disagreements, and abstentions;
+stay fixed. The table shows group agreement and disagreements;
 partial checks stay marked incomplete. Responses are saved normally. This does
 not select a best seed, and model variability can also affect agreement.
 Library users can call `run_api_row_order_check` and report
@@ -184,21 +184,21 @@ active proxy session. Editing controls never starts a request.
 The default prompt describes the encoding and reference-based task. It requests one
 JSON object with a `predictions` array: exactly one entry per assessment image, with
 its request-local name as `participant_id`, `predicted_group` (ADHD = 1, non-ADHD =
-0), an uncalibrated `adhd_score`, and a brief `explanation`. Abstentions use null for
-both group and score. Text around the JSON object is ignored. Missing, duplicate, or
-unexpected IDs and invalid groups or scores make the response incomplete for reuse;
-raw outputs remain inspectable. The participant table shows only held-out participants
-and maps names back to local IDs. Blank predictions mean abstention or an
-incomplete/invalid response. **Inspect a fold response** shows the full record. The
-prompt restricts judgments to reference-supported visible patterns and forbids
-inferring eye movements or making unsupported precise measurements. These are
+0), an uncalibrated `adhd_score`, and a brief `explanation`. Every participant must be
+judged; weak evidence shows as a score near 0.5. Text around the JSON object is
+ignored. Missing, duplicate, or unexpected IDs and invalid groups or scores make the
+response incomplete for reuse; raw outputs remain inspectable. The participant table
+shows only held-out participants and maps names back to local IDs. Blank predictions
+mean an incomplete or invalid response. **Inspect a fold response** shows the full
+record. The prompt restricts judgments to reference-supported visible patterns and
+forbids inferring eye movements or making unsupported precise measurements. These are
 exploratory research outputs, not diagnoses.
 
-Held-out accuracy and prediction coverage summarize the displayed folds. Accuracy
-uses every held-out participant as its denominator: abstentions and invalid
-outputs count as unanswered failures. The confusion matrix shows counts and
-percentages within each actual group, with an unanswered column when needed.
-True labels are attached locally for scoring and never enter the UvA proxy request.
+Held-out accuracy and prediction coverage summarize the displayed folds. Accuracy uses
+every held-out participant as its denominator: invalid outputs count as unanswered
+failures. The confusion matrix shows counts and percentages within each actual group,
+with an unanswered column when needed. True labels are attached locally for scoring
+and never enter the UvA proxy request.
 
 Responses and all input PNGs are saved under `results/api/<request-id>/`.
 Matching requires the exact ordered images, reference labels, partitions, fold
@@ -213,15 +213,13 @@ API revision, token limit, timestamps, and the full provider response including
 any usage information. Local evaluation fields also retain held-out labels and
 the dataset path, separately from the request. Keys are never saved.
 
-The **Compare** tab includes complete LLM outer-fold evaluations alongside CNN,
-LSTM, and baselines from the same source, participants, and true labels. It groups
-the latest valid response per fold under identical model, prompt, reference,
-split, and image settings; incomplete fold sets are omitted. Comparison scores
-are fold means and sample SDs, while the LLM tab shows pooled accuracy for the
-displayed folds. Coverage makes abstentions explicit. ROC-AUC and ROC curves are
-available only with scores for every participant; rankings omit unavailable
-metrics. API evaluations keep their own response records without artificial
-inner folds or fitted-model metadata.
+The **Compare** tab includes complete LLM outer-fold evaluations alongside CNN, LSTM,
+and baselines from the same source, participants, and true labels. It groups the
+latest valid response per fold under identical model, prompt, reference, split, and
+image settings; incomplete fold sets are omitted. Comparison scores are fold means and
+sample SDs, while the LLM tab shows pooled accuracy for the displayed folds. API
+evaluations keep their own response records without artificial inner folds or
+fitted-model metadata.
 
 From a notebook or report:
 

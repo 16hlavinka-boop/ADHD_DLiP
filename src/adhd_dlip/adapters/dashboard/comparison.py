@@ -10,7 +10,7 @@ from adhd_dlip.services.experiments import (
     load_nested_cv_runs,
 )
 from adhd_dlip.services.experiments.api_evaluation import load_api_runs
-from adhd_dlip.services.experiments.comparison import ComparisonRun, prediction_coverage
+from adhd_dlip.services.experiments.comparison import ComparisonRun
 from adhd_dlip.services.experiments.reports import (
     differences_table,
     metric_ranking,
@@ -74,12 +74,6 @@ def render_comparison() -> None:
         st.info("Select at least two saved runs.")
         return
     chosen = [compatible[key] for key in selected]
-    if any(prediction_coverage(run) < 1 for run in chosen):
-        st.warning(
-            "Some LLM predictions are unanswered. Accuracy and balanced accuracy "
-            "count them as failures. ROC-AUC and ROC curves require full coverage; "
-            "rankings omit unavailable metrics."
-        )
     if not folds_paired(chosen):
         st.warning(
             "Outer folds differ between runs, so scores are not paired per fold; "
@@ -95,7 +89,6 @@ def render_comparison() -> None:
                 "Accuracy SD": "{:.1%}",
                 "Balanced accuracy SD": "{:.1%}",
                 "ROC-AUC SD": "{:.3f}",
-                "Coverage": "{:.1%}",
             },
             na_rep="—",
         ),

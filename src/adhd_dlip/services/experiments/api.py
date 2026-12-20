@@ -95,25 +95,17 @@ class APIResponse:
             if not isinstance(prediction["explanation"], str):
                 raise ValueError(f"{name}: explanation must be text.")
             group, score = prediction["predicted_group"], prediction["adhd_score"]
-            if group is None:
-                if score is not None:
-                    raise ValueError(f"{name}: abstentions require a null adhd_score.")
-            else:
-                if type(group) is not int or group not in (0, 1):
-                    raise ValueError(f"{name}: predicted_group must be 0, 1, or null.")
-                if (
-                    not isinstance(score, (int, float))
-                    or isinstance(score, bool)
-                    or not 0 <= score <= 1
-                    or not math.isfinite(score)
-                ):
-                    raise ValueError(
-                        f"{name}: adhd_score must be a number from 0 to 1."
-                    )
-                if group != int(score >= 0.5):
-                    raise ValueError(
-                        f"{name}: group disagrees with score threshold 0.5."
-                    )
+            if type(group) is not int or group not in (0, 1):
+                raise ValueError(f"{name}: predicted_group must be 0 or 1.")
+            if (
+                not isinstance(score, (int, float))
+                or isinstance(score, bool)
+                or not 0 <= score <= 1
+                or not math.isfinite(score)
+            ):
+                raise ValueError(f"{name}: adhd_score must be a number from 0 to 1.")
+            if group != int(score >= 0.5):
+                raise ValueError(f"{name}: group disagrees with score threshold 0.5.")
             parsed[name] = prediction
         if set(parsed) != expected:
             raise ValueError(
@@ -324,7 +316,7 @@ def api_response_rows(records: Sequence[APIResponse]) -> list[dict[str, Any]]:
 def evaluate_api_responses(
     records: Sequence[APIResponse],
 ) -> tuple[dict[str, float], list[list[int]]]:
-    """Pool held-out results; abstentions and invalid outputs count as unanswered.
+    """Pool held-out results; invalid outputs count as unanswered.
 
     Duplicate held-out participants are rejected to prevent scoring reruns twice.
     """
@@ -338,6 +330,6 @@ def evaluate_api_responses(
     metrics, matrix = evaluate_predictions(
         np.asarray([row["true_group"] for row in rows], dtype=np.int64),
         scores,
-        allow_abstentions=True,
+        allow_unanswered=True,
     )
     return {**metrics, "Coverage": float(np.isfinite(scores).mean())}, matrix

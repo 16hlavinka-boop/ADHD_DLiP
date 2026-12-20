@@ -103,8 +103,8 @@ are stored separately from request metadata and are never transmitted.
 `experiments.api_evaluation` derives comparable runs from complete saved fold sets;
 `experiments.evaluation` shares metrics and cohort/fold identities with fitted
 models. API evaluations have no artificial fitting or inner-search fields.
-Abstentions count as accuracy failures, with coverage reported and ROC-AUC withheld
-unless all participants have scores. The dashboard previews each exact PNG sent
+A response without a valid score for every participant is incomplete and never compared.
+The dashboard previews each exact PNG sent
 by the library. The proxy owns authentication; the library needs only its root
 URL. Matching includes the ordered images, reference labels, partitions, split
 settings, model, prompt, data identity, proxy URL, and client protocol version. The only extra dependency is
@@ -117,7 +117,7 @@ changes invalidate cached PNGs as well as CNN runs. API settings and saved image
 metadata record the row seed separately from the fold/reference seed.
 `run_api_row_order_check` holds all other request settings fixed and checks one
 fold at three predeclared row seeds. `row_order_stability` reports assignments
-and abstentions without selecting a seed or combining them into a CV run.
+without selecting a seed or combining them into a CV run.
 The UvA client attaches PNGs to `/v1/chat/completions` messages as `image_url` blocks
 with `data:` URLs, each directly after a text block with its name and role. It never
 uses the proxy's `/upload`, which only gives the model a text description of an image.
