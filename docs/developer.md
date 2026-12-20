@@ -27,6 +27,7 @@ controls and presentation. Services do not import adapters.
 | `services.modeling` | Public configuration, fitting, tuning, and validation entry points. |
 | `services.modeling.keras` | 1D/2D CNN and LSTM inputs, shared fitting, Optuna search, and refitting. |
 | `services.modeling.api` | Reference/assessment fold images and isolated UvA proxy requests; provider code lives in `models/`. |
+| `services.modeling.timee` | Weights download, tuning, and evaluation of the pretrained TimEE, which is not trained here and gets the networks' trial inputs. |
 | `services.modeling.sklearn` | Engineered feature inputs, classical fitting, and grid search. |
 | `services.experiments` | Record validation, persistence, saved-run reuse checks, comparisons, and report tables and charts. |
 | `adapters.dashboard` | Data controls, experiment controls, and result views. |

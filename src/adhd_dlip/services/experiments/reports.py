@@ -79,7 +79,7 @@ def candidate_unit(run: NestedCVRunResult) -> str:
 
 def fold_table(run: NestedCVRunResult) -> pd.DataFrame:
     """Outer-fold scores with the inner-fold selection summary."""
-    if run.parameters.get("model_family") == "baseline":
+    if run.grid_search:
         rows = [
             {
                 "Outer fold": fold.outer_fold,
@@ -105,7 +105,25 @@ def fold_table(run: NestedCVRunResult) -> pd.DataFrame:
 
 
 def candidate_table(run: NestedCVRunResult) -> pd.DataFrame:
-    """Every evaluated CNN or LSTM candidate with its searched values and loss."""
+    """Every evaluated candidate with its searched values and inner score."""
+    if run.grid_search:
+        return pd.DataFrame(
+            [
+                {"Outer fold": fold.outer_fold, "Candidate": trial["trial"] + 1}
+                | {
+                    name: format_cell(value)
+                    for name, value in trial["parameters"].items()
+                }
+                | {
+                    "Mean inner ROC-AUC": trial["validation_score"],
+                    "Selected": "✓"
+                    if trial["trial"] == fold.study["best_trial"]
+                    else "",
+                }
+                for fold in run.folds
+                for trial in fold.study["trials"]
+            ]
+        )
     searched = run.parameters["search_space"]
     unit = candidate_unit(run)
     rows = []
@@ -137,7 +155,7 @@ def candidate_table(run: NestedCVRunResult) -> pd.DataFrame:
 
 def selected_parameter_table(run: NestedCVRunResult) -> pd.DataFrame:
     """Values each outer fold selected: tuned settings, or the baseline grid."""
-    if run.parameters.get("model_family") == "baseline":
+    if run.grid_search:
         return pd.DataFrame(
             [
                 {"Outer fold": fold.outer_fold}
@@ -226,14 +244,16 @@ def run_settings(run: NestedCVRunResult | EvaluationRun) -> dict[str, str]:
         )
     if "input_height" in parameters:
         settings["Input trial height"] = parameters["input_height"]
-    if parameters.get("model_family") == "baseline":
+    if run.grid_search:
         grid: dict[str, list[Any]] = {}
         for trial in run.folds[0].study["trials"]:
             for name, value in trial["parameters"].items():
                 if value not in grid.setdefault(name, []):
                     grid[name].append(value)
         for name, values in grid.items():
-            settings[name] = "grid: " + ", ".join(map(str, values))
+            settings[parameter_label(name)] = "grid: " + ", ".join(map(str, values))
+        for name in sorted(set(parameters) - _PROTOCOL):
+            settings[parameter_label(name)] = format_cell(parameters[name])
     else:
         space = parameters["search_space"]
         # Fixed profiles show the layers built; a tuned depth keeps them whole.

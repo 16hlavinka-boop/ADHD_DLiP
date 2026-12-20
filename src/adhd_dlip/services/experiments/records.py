@@ -67,6 +67,11 @@ class NestedCVRunResult:
     )
 
     @property
+    def grid_search(self) -> bool:
+        """Baselines and TimEE compare a grid by inner ROC-AUC; networks are trained."""
+        return self.parameters.get("model_family") in {"baseline", "timee"}
+
+    @property
     def source_key(self) -> str:
         """Group runs evaluated on the same source data, participants, and labels."""
         return self._evaluation_keys()[0]
@@ -101,6 +106,15 @@ def save_nested_cv_run(result: NestedCVRunResult, output_dir: Path) -> Path:
     return path
 
 
+def load_nested_cv_run(path: Path) -> NestedCVRunResult:
+    """Load and validate one nested-CV record."""
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["folds"] = [NestedCVFoldResult(**fold) for fold in payload["folds"]]
+    result = NestedCVRunResult(**payload)
+    _validate_nested_cv_run(result)
+    return result
+
+
 def load_nested_cv_runs(
     output_dir: Path,
 ) -> tuple[list[NestedCVRunResult], list[str]]:
@@ -110,11 +124,7 @@ def load_nested_cv_runs(
     errors = []
     for path in sorted(nested_dir.glob("*.json")):
         try:
-            payload = json.loads(path.read_text(encoding="utf-8"))
-            payload["folds"] = [NestedCVFoldResult(**fold) for fold in payload["folds"]]
-            result = NestedCVRunResult(**payload)
-            _validate_nested_cv_run(result)
-            runs.append(result)
+            runs.append(load_nested_cv_run(path))
         except (OSError, ValueError, TypeError, KeyError) as error:
             errors.append(f"{path.name}: {error}")
     return sorted(runs, key=lambda run: run.created_at, reverse=True), errors
@@ -125,8 +135,7 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
         raise ValueError("Unsupported nested-CV result format.")
     if result.threshold != 0.5:
         raise ValueError("Unsupported nested-CV prediction threshold.")
-    is_baseline = result.parameters.get("model_family") == "baseline"
-    if not is_baseline and (
+    if not result.grid_search and (
         not isinstance(result.implementation_id, str)
         or len(result.implementation_id) != 64
         or any(
@@ -148,7 +157,7 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
         or type(n_trials) is not int
         or n_trials < 1
         or (
-            is_baseline
+            result.parameters.get("model_family") == "baseline"
             and result.parameters.get("classifier")
             not in {
                 "naive_bayes",
@@ -156,7 +165,10 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
                 "support_vector_machine",
             }
         )
-        or (not is_baseline and (not isinstance(max_epochs, int) or max_epochs < 1))
+        or (
+            not result.grid_search
+            and (not isinstance(max_epochs, int) or max_epochs < 1)
+        )
     ):
         raise ValueError("Invalid nested-CV parameters.")
 
@@ -190,9 +202,12 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             or held_out_subjects & test_subjects
             or len(test_subjects) != len(fold.test_subjects)
             or len(fold.y_true) != len(fold.test_subjects)
-            or (is_baseline and (fold.inner_best_epochs or fold.selected_epochs != 0))
             or (
-                not is_baseline
+                result.grid_search
+                and (fold.inner_best_epochs or fold.selected_epochs != 0)
+            )
+            or (
+                not result.grid_search
                 and (
                     not isinstance(max_epochs, int)
                     or max_epochs < 1
@@ -214,8 +229,8 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
             for history in fold.histories
         ):
             raise ValueError("Invalid loss histories.")
-        if is_baseline:
-            _validate_nested_baseline_search(result, fold)
+        if result.grid_search:
+            _validate_grid_search(result, fold)
         else:
             _validate_nested_tuning(result, fold)
         held_out_subjects.update(test_subjects)
@@ -232,11 +247,9 @@ def _validate_nested_cv_run(result: NestedCVRunResult) -> None:
         raise ValueError("Outer test folds must cover every participant exactly once.")
 
 
-def _validate_nested_baseline_search(
-    result: NestedCVRunResult, fold: NestedCVFoldResult
-) -> None:
+def _validate_grid_search(result: NestedCVRunResult, fold: NestedCVFoldResult) -> None:
     if not isinstance(fold.study, dict) or not isinstance(fold.parameters, dict):
-        raise ValueError("Invalid baseline nested search metadata.")
+        raise ValueError("Invalid grid search metadata.")
     study = fold.study
     trials = study.get("trials")
     if (
@@ -257,14 +270,14 @@ def _validate_nested_baseline_search(
             for trial in trials
         )
     ):
-        raise ValueError("Incomplete or invalid baseline nested search.")
+        raise ValueError("Incomplete or invalid grid search.")
     best = max(trials, key=lambda trial: trial["validation_score"])
     if (
         study.get("best_trial") != best["trial"]
         or study.get("best_validation_score") != best["validation_score"]
         or fold.parameters != best["parameters"]
     ):
-        raise ValueError("Baseline parameters do not match the inner-CV winner.")
+        raise ValueError("Selected parameters do not match the inner-CV winner.")
 
 
 def _validate_nested_tuning(

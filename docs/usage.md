@@ -288,6 +288,34 @@ image_run = run_nested_experiment(cleaned, config=ImageCNNConfig(), search_space
 save_nested_cv_run(image_run, Path("results"))
 ```
 
+TimEE is a pretrained network that classifies trials by comparing them with labeled
+examples. It sees random trials of the training participants and scores every trial of a
+held-out participant, so the network itself is not trained. Like the baselines, it tries
+every combination of a small grid on the inner folds: how far trials are averaged down,
+whether missing samples count, and how many example trials each training participant gives:
+
+```python
+from adhd_dlip.services.modeling import TimEEConfig, run_timee_experiment
+
+timee_run = run_timee_experiment(cleaned, config=TimEEConfig())
+```
+
+It uses the same participant folds and the same prepared trials as the 1D CNN. TimEE scores
+the pupil signal and the missing samples separately and averages the two; without the
+missingness mask, only the pupil signal counts. `TimEEConfig` holds the options, and a
+single value is simply used: `TimEEConfig(subsample_factor=(20,))`. It uses the GPU when
+there is one; the saved run names the device.
+
+The default grid averages trials down by 20, 40, or 80 samples (50–12.5 Hz), with and
+without the missingness mask, and shows 8, 16, or 32 random trials of each training
+participant. The held-out scores average three random draws of these examples.
+`reports.candidate_table(timee_run)` lists every combination tried. The network and its
+weights come from [TimEE](https://github.com/automl/timee) (Küken and Hoo, 2026).
+
+Nothing has to be installed or downloaded by hand. The first run downloads one fixed
+version of the weights (18 MB) to `data/timee/` and verifies its checksum. Runs are saved
+in `results/nested-cv/` and reused when the data, settings, and code match.
+
 Nested CV selects parameters on inner participant folds and evaluates on outer
 folds. The trial budget applies per outer fold. Each model setting is either fixed
 or tuned. Results include selected parameters, studies, predictions, and fold

@@ -28,6 +28,7 @@ dependencies = [
     "scikit-learn>=1.9.1",
     "scipy>=1.18.1",
     "tensorflow>=2.22.0",
+    "timee-ts>=0.1.1",
 ]
 keywords = ["ADHD", "pupillometry", "pupil diameter", "time series", "deep learning", "CNN", "LSTM", "LLM comparison", "medication state", "Machine learning", "Neurobiology", "Statistics and probability"]
 classifiers = ["Programming Language :: Python :: 3", "Operating System :: OS Independent"]
@@ -84,6 +85,7 @@ module = [
   "pyarrow.*",
   "plotly.*",
   "sklearn.*",
+  "timee.*",
 ]
 ignore_missing_imports = true
 

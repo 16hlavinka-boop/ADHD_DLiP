@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING
@@ -22,6 +23,7 @@ from adhd_dlip.services.modeling.keras.config import (
 )
 from adhd_dlip.services.modeling.progress import ProgressCallback
 from adhd_dlip.services.modeling.sklearn.config import BaselineGrid
+from adhd_dlip.services.modeling.timee.config import TimEEConfig
 
 if TYPE_CHECKING:
     import keras
@@ -102,4 +104,33 @@ def run_nested_baseline_experiment(
         inner_folds=inner_folds,
         random_state=random_state,
         parameter_grids=parameter_grids,
+    )
+
+
+def run_timee_experiment(
+    input_dir: Path,
+    *,
+    config: TimEEConfig,
+    outer_folds: int = DEFAULT_OUTER_FOLDS,
+    inner_folds: int = DEFAULT_INNER_FOLDS,
+    output_dir: Path = Path("results"),
+    weights_dir: Path = Path("data/timee"),
+    on_status: Callable[[str, float], None] | None = None,
+) -> NestedCVRunResult:
+    """Choose TimEE's inputs and examples on inner folds and evaluate the outer folds.
+
+    The pretrained network itself is not trained. A saved run in ``output_dir`` with
+    the same data, settings, and code is reused. The weights are downloaded once to
+    ``weights_dir``. ``on_status`` receives a message and the finished share.
+    """
+    from adhd_dlip.services.modeling.timee.validate import run_timee_cv
+
+    return run_timee_cv(
+        input_dir,
+        config=config,
+        outer_folds=outer_folds,
+        inner_folds=inner_folds,
+        output_dir=output_dir,
+        weights_dir=weights_dir,
+        on_status=on_status,
     )
